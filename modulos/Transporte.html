@@ -644,15 +644,15 @@ function relPdf() {
   const w = window.open("", "_blank"); if (!w) return toast("Permita a abertura de janelas para gerar o PDF.");
   w.document.open(); w.document.write(html); w.document.close();
 }
-// aba Fiorino: Registros (os dias da Fiorino, com fotos e quilometragem) e Celular da Fiorino
-function telaFiorino() {
-  const v = S.fioV || "reg";
-  const abinha = '<div class="filtros cfgv">' + [["reg", "Registros"], ["cel", "Celular da Fiorino"]].map(([k, t]) => '<button class="' + (v === k ? "on" : "") + '" data-a="fioV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
+// abas Motoboys e Fiorino: Registros (os dias de trabalho do período, com fotos e quilometragem) e o celular
+function telaVeiculo() {
+  const fio = S.D.conta === "cvh" && S.aba === "fio", v = (fio ? S.fioV : S.motoV) || "reg";
+  const abinha = '<div class="filtros cfgv">' + [["reg", "Registros"], ["cel", fio ? "Celular da Fiorino" : "Celulares dos motoboys"]].map(([k, t]) => '<button class="' + (v === k ? "on" : "") + '" data-a="veicV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
   if (v === "cel") return abinha + telaMotoboys();
-  const ehFio = (tk) => (S.D.motoboys.find((m) => m.token === tk) || {}).veiculo === "utilitario";
+  const doVeiculo = (tk) => { const m = S.D.motoboys.find((x) => x.token === tk); return S.D.conta !== "cvh" || (!!m && (m.veiculo === "utilitario") === fio); };
   const f = S.per, filtro = '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="fIni" value="' + f.ini + '"></div><div><label>Até</label><input type="date" id="fFim" value="' + f.fim + '"></div></div><div class="bts" style="margin-top:10px"><button class="btn" data-a="consultar">Consultar</button></div></div>';
   if (!S.P) return abinha + filtro + '<div class="cx vazio">Carregando…</div>';
-  return abinha + filtro + '<p class="nota" style="margin:0 0 10px">Cada vez que a Fiorino foi usada, com quem dirigiu, a quilometragem, as fotos do hodômetro e as fotos do carro por fora. Toque no dia para ver tudo.</p>' + blocoDiasHtml(S.P, ehFio);
+  return abinha + filtro + '<p class="nota" style="margin:0 0 10px">' + (fio ? "Cada vez que a Fiorino foi usada, com quem dirigiu, a quilometragem, as fotos do hodômetro e as fotos do carro por fora." : "Cada dia de trabalho de cada motoboy, com a quilometragem, as paradas e as fotos.") + " Toque no dia para ver tudo.</p>" + blocoDiasHtml(S.P, doVeiculo);
 }
 function telaMotoboys() {
   // CVH: aba Motoboys (motos) e aba Fiorino (veículo utilitário) separadas; nas outras contas, só motoboys
@@ -686,7 +686,7 @@ function pintar() {
   const cts = [...new Set((S.D.contas || []).map((x) => x.conta))];
   const verConta = cts.length ? '<div class="filtros" style="margin:6px 0 0">' + ["cvh"].concat(cts).map((k) => '<button class="' + (S.D.conta === k ? "on" : "") + '" data-a="contaVer" data-v="' + esc(k) + '">' + esc(k.toUpperCase()) + "</button>").join("") + "</div>" : "";
   $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + ABAS.filter(([k]) => !(ext && (k === "ped" || k === "fio"))).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
-    ({ hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaMotoboys, fio: telaFiorino, cfg: telaCfg }[S.aba] || telaHoje)();
+    ({ hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, cfg: telaCfg }[S.aba] || telaHoje)();
   tiqueRelogios();
 }
 /* links dos celulares (Mini Estação e Motoboy): sempre à mão para entrar, copiar ou enviar */
@@ -768,7 +768,7 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (ev.target.id === "veu") return fecharGaveta(); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   try {
     if (a === "fechar") return fecharGaveta();
-    if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); if (["par", "reg", "km", "fuel", "rel", "fio"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
+    if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); if (["par", "reg", "km", "fuel", "rel", "fio", "moto"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
     if (a === "seg") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
     if (a === "consultar") { b.disabled = true; S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); return; }
     if (a === "pNova") return abrirGaveta("Nova parada", formParada());
@@ -857,7 +857,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "amBusca") { b.disabled = true; try { const r = await est("estAmostraBusca", b.dataset.id, { acao: v, via: (S.viaAm && S.viaAm[b.dataset.id]) || ((S.at.find((x) => x.id === b.dataset.id) || {}).amostra || {}).via || "uber", link: ($("#amUber") || {}).value || "", hora: ($("#amHora") || {}).value || "" }); const i = S.at.findIndex((x) => x.id === r.id); if (i >= 0) S.at[i] = r; pintar(); abrirAtendimento(r.id); toast(v === "transito" ? "Amostra em trânsito." : "A Intensivet foi avisada.", 4000); } catch (e) { toast(e.message || String(e), 7000); b.disabled = false; } return; }
   if (a === "hcPrep") return ponte("hemocalcPreparo", v);
   if (a === "cfgV") { S.cfgV = v; pintar(); return; }
-  if (a === "fioV") { S.fioV = v; pintar(); if (v === "reg" && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
+  if (a === "veicV") { if (S.D.conta === "cvh" && S.aba === "fio") S.fioV = v; else S.motoV = v; pintar(); if (v === "reg" && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
   if (a === "fkm" || a === "fcar") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "mVeic") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "atNovo") { abrirGaveta("Novo atendimento", formAtendimento({})); ligarClinica(); return; }
