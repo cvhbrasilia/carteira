@@ -2,9 +2,8 @@
 (function () {
   // tubo ao lado do título: começa encostado no fim do título e vai até a margem, na proporção do desenho.
   // Título em uma linha: a ponta do tubo fica na altura do meio do título.
-  // Título que quebra em duas linhas: o tubo sai do fim da última linha; usa o desenho mais alto que couber.
+  // Título que quebra em duas linhas: o tubo sai do fim da última linha, com o mesmo desenho fino.
   var titulos = document.querySelectorAll('.tit[data-y]');
-  var ALTOS = [['d1', 1.8, .844, 1], ['d4', 1.37, .986, 1], ['d2', 1.36, .94, 1], ['w1', 3.76, .447, 0]];
   var linhas = function (h) {
     var r = document.createRange(); r.selectNodeContents(h); var ls = [];
     [].forEach.call(r.getClientRects(), function (q) { if (q.width < 2) return; var l = ls.filter(function (x) { return Math.abs(x.top - q.top) < q.height / 2; })[0];
@@ -24,10 +23,7 @@
     t.classList.add('esq'); h.style.maxWidth = h.getBoundingClientRect().width + 'px'; t.classList.add('quebra');
     ls = linhas(h); var tr = t.getBoundingClientRect(), ult = ls[ls.length - 1];
     var x0 = ult.right - tr.left + 8, w = tr.width - x0, ym = (ult.top + ult.bottom) / 2 - tr.top;
-    var teto = -40; ls.slice(0, -1).forEach(function (l) { if (l.right > ult.right + 8) teto = Math.max(teto, l.bottom - tr.top + 4); });
-    var sobe = ym - teto, desce = ult.bottom - tr.top + 18 - ym;
-    var esc = ALTOS.concat([[t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0]]).filter(function (c) { var H = w / c[1]; return H * c[2] <= sobe && H * (1 - c[2]) <= desce; })[0]
-      || [t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0];
+    var esc = [t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0];
     var H = w / esc[1];
     if (esc[0] !== t.dataset.t) im.setAttribute('src', 'img/tubos/' + esc[0] + '.png');
     im.style.transform = esc[3] ? 'scaleY(-1)' : '';
