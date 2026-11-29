@@ -405,6 +405,8 @@ function gruposUnidade(u) {
       if (cx) S2.push(["saidaCx", "Confirmar a saída da caixa " + cx.id, "A caixa com esta bolsa sai agora para " + cx.destino + ". Escolha quem leva; a " + cx.destino + " é avisada no app."]);
       else if (u.situacao === "reservada" && u.local === "CVH") S2.push(["saidaCx", "Criar a caixa e dar a saída", "Cria a caixa de isopor com esta bolsa (com o QR e o código de barras de recebimento) e registra a saída."]); }
     if (!["bloqueada", "producao_crio"].includes(u.situacao)) S2.push(["transf", "Transfundida (saída manual)", "Dá saída de bolsa já transfundida que não passou pelo HemoPlusVet nem pela Mini Estação."]);
+    // guarda confirmada pelo painel (equipe da clínica sem a Mini Estação): o administrador anexa a foto da bolsa no equipamento
+    if (S.admin && u.local && u.local !== "CVH" && D.guarda && !/^cvh/.test(String(D.guarda.foto || ""))) S2.push(["fotoGuarda", "Anexar a foto da guarda", "Foto da bolsa no equipamento da " + u.local + ", quando a equipe de lá não registrou pela Mini Estação."]);
     S2.push(["mover", "Mudar de local", "Corrige onde a bolsa está guardada (CVH, Intensivet, refrigerador ou freezer) sem fazer remessa."]);
     if (u.situacao !== "bloqueada" && u.situacao !== "retirada") S2.push(["bloquear", "Bloquear", "Tira a bolsa de uso por um tempo, com motivo (ex.: aguardando conferência). Não aparece como disponível nem na HemoCalculadora. Desbloquear volta à situação de antes."]);
     if (!D.indicacaoDescarte && !D.qcPendente) S2.push(["indicar", "Indicar para descarte", "Avisa o administrador para decidir no controle de qualidade. A bolsa sai das sugestões."]);
@@ -512,6 +514,11 @@ async function acaoUnidade(acao, o) {
     const t = $("#uTxt"); if (t) t.focus(); return;
   }
   if (acao === "indicar") a = "indicarDescarte";
+  if (acao === "fotoGuarda") { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*";
+    i.onchange = async () => { if (!i.files.length) return; try { const f = i.files[0], img = await new Promise((ok, erro) => { const x = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(x); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = x; });
+      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      toast("Enviando a foto…"); const r = await est("estFotoGuarda", u.id, cv.toDataURL("image/jpeg", 0.8).split(",")[1]); Object.assign(u, r); toast("Foto da guarda anexada.", 4000); pintar(); abrirUnidade(u.id); } catch (e) { toast(e.message, 7000); } };
+    i.click(); return; }
   if (acao === "desleuco") { $("#uForm").innerHTML = formDesleuco(u); calcDesleuco(); return; }
   if (acao === "cor") { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>Coloração de ' + esc(u.id) + '</h2><p><small>Foto do ' + esc(u.componente) + ' sobre fundo branco, com boa luz e sem reflexo. A foto não vai para a galeria do celular.</small></p><input type="file" id="corArq" accept="image/*" capture="environment" hidden><button class="btn" data-a="corFoto">Tirar a foto</button><div id="corRes"></div></div>'; return; }
   if (acao === "reservar" && !o.reserva) { $("#uForm").innerHTML = formReserva(u); $("#rvPara").focus(); return; }
