@@ -282,7 +282,8 @@ function telaTransporte() {
 function formAtendimento(a) {
   a = a || {}; const rems = S.rem.filter((r) => ["preparo", "transito"].includes(r.situacao) || r.id === a.remessa_id);
   return '<label>Destino</label><input type="text" id="atDest" value="' + esc(a.destino || "") + '" placeholder="Clínica ou Intensivet" autocomplete="off"><label>Endereço</label><input type="text" id="atEnd" value="' + esc(a.endereco || (destinoDe(a.destino) || {}).endereco || "") + '"><p class="nota" id="atMapa"></p><label>Paciente</label><input type="text" id="atPac" value="' + esc(a.paciente || "") + '"><label>Médico veterinário solicitante</label><input type="text" id="atSol" value="' + esc(a.solicitante || "") + '">' +
-    '<label>Transporte</label><div class="filtros" style="margin:0"><button class="' + (a.modalidade !== "uber" ? "on" : "") + '" data-a="atMod" data-v="motoboy">Motoboy terceirizado</button><button class="' + (a.modalidade === "uber" ? "on" : "") + '" data-a="atMod" data-v="uber">Uber</button></div>' +
+    // transporte escolhido só na abertura; depois, na saída da embalagem (Uber ou motoboy)
+    (a.id ? '' : '<label>Transporte</label><div class="filtros" style="margin:0"><button class="' + (a.modalidade !== "uber" ? "on" : "") + '" data-a="atMod" data-v="motoboy">Motoboy terceirizado</button><button class="' + (a.modalidade === "uber" ? "on" : "") + '" data-a="atMod" data-v="uber">Uber</button></div>') +
     '<label>Caixa da remessa (opcional)</label><select id="atRem"><option value="">Sem remessa</option>' + rems.map((r) => '<option value="' + esc(r.id) + '"' + (r.id === a.remessa_id ? " selected" : "") + ">" + esc(r.id) + " · " + esc(r.destino) + " · " + r.unidades.length + " bolsa(s)</option>").join("") + "</select>" +
     '<div class="bts" style="margin-top:12px"><button class="btn" data-a="atSalvar" data-v="' + esc(a.id || "") + '">' + (a.id ? "Salvar" : "Abrir atendimento") + "</button></div>";
 }
@@ -869,7 +870,7 @@ document.addEventListener("click", async (ev) => {
     try { const link = ($("#embUber") || {}).value || "", at = S.at.find((x) => x.id === M.at) || {};
       await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link, foto: M.foto ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa } });
       if (["testes", "fracionamento", "preparo"].includes(at.etapa)) await est("estAtendimentoEtapa", M.at, "pronta", {}).catch(() => null);
-      if (M.via === "uber" && link) await est("estAtendimentoEtapa", M.at, "uber", { link }).catch(() => null);
+      if (M.via === "uber") await est("estAtendimentoEtapa", M.at, "uber", { link }).catch(() => null);
       await est("estAtendimentoEtapa", M.at, "retirada", {}).catch(() => null);
       S.emb = null; await recarregar(); abrirAtendimento(M.at); toast("Saída registrada. A caixa está em trânsito e a Intensivet foi avisada.", 7000); } catch (e) { b.disabled = false; toast(e.message, 8000); } return; }
   if (a === "novaProva") { S.novaProva = b.dataset.id; return abrirAtendimento(b.dataset.id); }
@@ -901,7 +902,7 @@ document.addEventListener("click", async (ev) => {
     try {
       b.disabled = true; let r;
       const iso = (id) => { const el = $("#" + id); return el && el.value ? new Date(el.value).toISOString() : null; };
-      if (a === "atSalvar") { const m = (document.querySelector('[data-a="atMod"].on') || {}).dataset || {}; r = await est("estAtendimentoSalvar", { id: v || undefined, destino: $("#atDest").value, endereco: $("#atEnd").value, paciente: $("#atPac").value, solicitante: $("#atSol").value, modalidade: m.v || "motoboy", remessa: $("#atRem").value }); }
+      if (a === "atSalvar") { const m = (document.querySelector('[data-a="atMod"].on') || {}).dataset || {}; r = await est("estAtendimentoSalvar", { id: v || undefined, destino: $("#atDest").value, endereco: $("#atEnd").value, paciente: $("#atPac").value, solicitante: $("#atSol").value, modalidade: m.v || ((S.at.find((x) => x.id === v) || {}).modalidade) || "motoboy", remessa: $("#atRem").value }); }
       if (a === "atPagoOk") r = await est("estAtendimentoEtapa", v, "pago", { buscar: $("#pgBuscar").checked, local: $("#pgLocal").value, prazoBusca: iso("pgPrazo"), previsaoChegada: iso("pgCheg"), previsaoTestes: iso("pgTestes") });
       if (a === "atEt" && v === "guardadaConcluir" && !b.dataset.ok) { $("#atForm").innerHTML = '<div class="cx" style="margin-top:8px"><h2>A bolsa já está guardada?</h2><p>Confirme só se a bolsa já está no refrigerador ou no freezer da Intensivet. A guarda fica registrada como confirmada no painel por você, e o atendimento é concluído.</p><div class="bts" style="margin-top:8px"><button class="btn peq" data-a="atEt" data-id="' + esc(b.dataset.id) + '" data-v="guardadaConcluir" data-ok="1">Confirmar a guarda e concluir</button></div></div>'; $("#atForm").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
       if (a === "atEt" && v === "cancelar" && !b.dataset.ok) { $("#atForm").innerHTML = '<div class="cx" style="margin-top:8px"><h2>Por que não seguiu?</h2><div class="filtros" style="margin:0 0 8px">' + [["sem_bolsa", "Sem bolsa"], ["nao_quiseram", "Não quiseram"], ["outro", "Outro motivo"]].map(([k, t], i) => '<button class="' + (i === 1 ? "on" : "") + '" data-a="cancMot" data-v="' + k + '">' + t + "</button>").join("") + '</div><input type="text" id="cancObs" placeholder="Observação (opcional)"><div class="bts" style="margin-top:8px"><button class="btn peq perigo" data-a="atEt" data-id="' + esc(b.dataset.id) + '" data-v="cancelar" data-ok="1">Confirmar o cancelamento</button></div><p><small>O motivo entra no relatório de orçamentos que não viraram transfusão.</small></p></div>'; $("#atForm").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
@@ -1083,6 +1084,48 @@ window.CVH_VOLTAR = () => { if (S.sairJa || S.daHome) { S.sairJa = false; S.daHo
     try { var N = W.navigator; if (N.serviceWorker && N.serviceWorker.getRegistration) N.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {}).then(fim); else fim(); } catch (_) { fim(); }
     setTimeout(fim, 2500);
   }, { passive: true });
+})();
+
+// Painel CVH · todo campo de CRMV vira "CRMV" + estado (DF já escolhido) + só o número.
+// O campo original continua no formulário (escondido) com o valor completo "CRMV-DF 1234", então o resto do código não muda.
+(function () {
+  if (window.__cvhCrmv) return; window.__cvhCrmv = 1;
+  var UFS = ['DF', 'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+  var PULAR = { i_sCrmv: 1 };   // a ficha de doação já tem o estado ao lado
+  var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function partes(v) {
+    v = String(v || '').toUpperCase();
+    var m = v.match(/CRMV\s*[-/]?\s*([A-Z]{2})\b/) || v.match(/\b([A-Z]{2})\b/), uf = m && UFS.indexOf(m[1]) >= 0 ? m[1] : '';
+    return { uf: uf, num: v.replace(/CRMV/g, '').replace(/\D/g, '') };
+  }
+  function eh(el) {
+    if (!el || el.tagName !== 'INPUT' || el.__crmv || PULAR[el.id] || /^(hidden|checkbox|radio|button|submit)$/i.test(el.type || '')) return false;
+    return /crmv/i.test([el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k')].join(' '));
+  }
+  function montar(el) {
+    el.__crmv = 1;
+    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;gap:6px;align-items:stretch;width:100%';
+    var pre = document.createElement('span'); pre.textContent = 'CRMV'; pre.style.cssText = 'display:flex;align-items:center;font-weight:700;font-size:15px;padding:0 2px;flex:none';
+    var uf = document.createElement('select'); uf.className = el.className; uf.setAttribute('aria-label', 'Estado do CRMV');
+    ['flex:0 0 76px', 'width:76px', 'min-width:0', 'max-width:76px', 'padding-left:10px', 'padding-right:22px'].forEach(function (d) { var k = d.split(':'); uf.style.setProperty(k[0], k[1], 'important'); });
+    UFS.forEach(function (u) { var o = document.createElement('option'); o.value = u; o.textContent = u; uf.appendChild(o); });
+    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 auto', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    if (el.readOnly) { n.readOnly = true; uf.disabled = true; }
+    var temRot = el.id && document.querySelector('label[for="' + el.id + '"]') || (el.closest('label') && /crmv/i.test(el.closest('label').textContent)) || (el.previousElementSibling && /crmv/i.test(el.previousElementSibling.textContent || ''));
+    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n);
+    el.parentNode.insertBefore(cx, el); el.style.display = 'none';
+    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; }
+    function gravar() { var num = n.value.replace(/\D/g, '').slice(0, 7); if (n.value !== num) n.value = num; desc.set.call(el, num ? 'CRMV-' + uf.value + ' ' + num : '');
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    // o código que preenche o campo (cadastro, sugestão do médico veterinário, pedido) continua escrevendo nele: a tela acompanha
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
+    uf.value = 'DF'; mostrar(desc.get.call(el));
+    n.addEventListener('input', gravar); uf.addEventListener('change', gravar);
+    new MutationObserver(function () { n.readOnly = el.readOnly; uf.disabled = el.readOnly; n.classList.toggle('lido', el.classList.contains('lido')); uf.classList.toggle('lido', el.classList.contains('lido')); }).observe(el, { attributes: true, attributeFilter: ['readonly', 'class'] });
+  }
+  function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
+  function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
 })();
 
 </script>

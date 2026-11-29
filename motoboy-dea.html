@@ -47,7 +47,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261129180433';
+  var VERSAO = '20261129181046';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -241,8 +241,50 @@
   }, { passive: true });
 })();
 
+// Painel CVH · todo campo de CRMV vira "CRMV" + estado (DF já escolhido) + só o número.
+// O campo original continua no formulário (escondido) com o valor completo "CRMV-DF 1234", então o resto do código não muda.
+(function () {
+  if (window.__cvhCrmv) return; window.__cvhCrmv = 1;
+  var UFS = ['DF', 'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+  var PULAR = { i_sCrmv: 1 };   // a ficha de doação já tem o estado ao lado
+  var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function partes(v) {
+    v = String(v || '').toUpperCase();
+    var m = v.match(/CRMV\s*[-/]?\s*([A-Z]{2})\b/) || v.match(/\b([A-Z]{2})\b/), uf = m && UFS.indexOf(m[1]) >= 0 ? m[1] : '';
+    return { uf: uf, num: v.replace(/CRMV/g, '').replace(/\D/g, '') };
+  }
+  function eh(el) {
+    if (!el || el.tagName !== 'INPUT' || el.__crmv || PULAR[el.id] || /^(hidden|checkbox|radio|button|submit)$/i.test(el.type || '')) return false;
+    return /crmv/i.test([el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k')].join(' '));
+  }
+  function montar(el) {
+    el.__crmv = 1;
+    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;gap:6px;align-items:stretch;width:100%';
+    var pre = document.createElement('span'); pre.textContent = 'CRMV'; pre.style.cssText = 'display:flex;align-items:center;font-weight:700;font-size:15px;padding:0 2px;flex:none';
+    var uf = document.createElement('select'); uf.className = el.className; uf.setAttribute('aria-label', 'Estado do CRMV');
+    ['flex:0 0 76px', 'width:76px', 'min-width:0', 'max-width:76px', 'padding-left:10px', 'padding-right:22px'].forEach(function (d) { var k = d.split(':'); uf.style.setProperty(k[0], k[1], 'important'); });
+    UFS.forEach(function (u) { var o = document.createElement('option'); o.value = u; o.textContent = u; uf.appendChild(o); });
+    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 auto', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    if (el.readOnly) { n.readOnly = true; uf.disabled = true; }
+    var temRot = el.id && document.querySelector('label[for="' + el.id + '"]') || (el.closest('label') && /crmv/i.test(el.closest('label').textContent)) || (el.previousElementSibling && /crmv/i.test(el.previousElementSibling.textContent || ''));
+    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n);
+    el.parentNode.insertBefore(cx, el); el.style.display = 'none';
+    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; }
+    function gravar() { var num = n.value.replace(/\D/g, '').slice(0, 7); if (n.value !== num) n.value = num; desc.set.call(el, num ? 'CRMV-' + uf.value + ' ' + num : '');
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    // o código que preenche o campo (cadastro, sugestão do médico veterinário, pedido) continua escrevendo nele: a tela acompanha
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
+    uf.value = 'DF'; mostrar(desc.get.call(el));
+    n.addEventListener('input', gravar); uf.addEventListener('change', gravar);
+    new MutationObserver(function () { n.readOnly = el.readOnly; uf.disabled = el.readOnly; n.classList.toggle('lido', el.classList.contains('lido')); uf.classList.toggle('lido', el.classList.contains('lido')); }).observe(el, { attributes: true, attributeFilter: ['readonly', 'class'] });
+  }
+  function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
+  function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+})();
+
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261129180433">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261129181046">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy DEA+</title>
 <style>

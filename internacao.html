@@ -47,7 +47,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261129180433';
+  var VERSAO = '20261129181046';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -239,6 +239,48 @@
     try { var N = W.navigator; if (N.serviceWorker && N.serviceWorker.getRegistration) N.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {}).then(fim); else fim(); } catch (_) { fim(); }
     setTimeout(fim, 2500);
   }, { passive: true });
+})();
+
+// Painel CVH · todo campo de CRMV vira "CRMV" + estado (DF já escolhido) + só o número.
+// O campo original continua no formulário (escondido) com o valor completo "CRMV-DF 1234", então o resto do código não muda.
+(function () {
+  if (window.__cvhCrmv) return; window.__cvhCrmv = 1;
+  var UFS = ['DF', 'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+  var PULAR = { i_sCrmv: 1 };   // a ficha de doação já tem o estado ao lado
+  var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function partes(v) {
+    v = String(v || '').toUpperCase();
+    var m = v.match(/CRMV\s*[-/]?\s*([A-Z]{2})\b/) || v.match(/\b([A-Z]{2})\b/), uf = m && UFS.indexOf(m[1]) >= 0 ? m[1] : '';
+    return { uf: uf, num: v.replace(/CRMV/g, '').replace(/\D/g, '') };
+  }
+  function eh(el) {
+    if (!el || el.tagName !== 'INPUT' || el.__crmv || PULAR[el.id] || /^(hidden|checkbox|radio|button|submit)$/i.test(el.type || '')) return false;
+    return /crmv/i.test([el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k')].join(' '));
+  }
+  function montar(el) {
+    el.__crmv = 1;
+    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;gap:6px;align-items:stretch;width:100%';
+    var pre = document.createElement('span'); pre.textContent = 'CRMV'; pre.style.cssText = 'display:flex;align-items:center;font-weight:700;font-size:15px;padding:0 2px;flex:none';
+    var uf = document.createElement('select'); uf.className = el.className; uf.setAttribute('aria-label', 'Estado do CRMV');
+    ['flex:0 0 76px', 'width:76px', 'min-width:0', 'max-width:76px', 'padding-left:10px', 'padding-right:22px'].forEach(function (d) { var k = d.split(':'); uf.style.setProperty(k[0], k[1], 'important'); });
+    UFS.forEach(function (u) { var o = document.createElement('option'); o.value = u; o.textContent = u; uf.appendChild(o); });
+    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 auto', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    if (el.readOnly) { n.readOnly = true; uf.disabled = true; }
+    var temRot = el.id && document.querySelector('label[for="' + el.id + '"]') || (el.closest('label') && /crmv/i.test(el.closest('label').textContent)) || (el.previousElementSibling && /crmv/i.test(el.previousElementSibling.textContent || ''));
+    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n);
+    el.parentNode.insertBefore(cx, el); el.style.display = 'none';
+    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; }
+    function gravar() { var num = n.value.replace(/\D/g, '').slice(0, 7); if (n.value !== num) n.value = num; desc.set.call(el, num ? 'CRMV-' + uf.value + ' ' + num : '');
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    // o código que preenche o campo (cadastro, sugestão do médico veterinário, pedido) continua escrevendo nele: a tela acompanha
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
+    uf.value = 'DF'; mostrar(desc.get.call(el));
+    n.addEventListener('input', gravar); uf.addEventListener('change', gravar);
+    new MutationObserver(function () { n.readOnly = el.readOnly; uf.disabled = el.readOnly; n.classList.toggle('lido', el.classList.contains('lido')); uf.classList.toggle('lido', el.classList.contains('lido')); }).observe(el, { attributes: true, attributeFilter: ['readonly', 'class'] });
+  }
+  function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
+  function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
 })();
 
 </script>
@@ -556,7 +598,7 @@ window.addEventListener("pagehide", () => { if (OP) { const r = capturarRasc(OP.
 function cadastro() {
   const campo = (id, rot, extra) => '<label>' + rot + '</label><input type="text" id="' + id + '" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore ' + (extra || "") + '>';
   modal('<h2>Criar meu usuário</h2><p>Com o seu usuário, os pedidos, as transfusões e o acompanhamento ficam no seu nome. O CVH recebe um aviso do cadastro.</p>' +
-    campo("cdNome", "Nome e sobrenome", 'autocapitalize="words"') + '<label class="op"><input type="checkbox" id="cdVet"> Sou médico veterinário</label><div id="cdCrmvW" hidden>' + campo("cdCrmv", "CRMV-DF (número)", 'inputmode="numeric"') + '</div>' +
+    campo("cdNome", "Nome e sobrenome", 'autocapitalize="words"') + '<label class="op"><input type="checkbox" id="cdVet"> Sou médico veterinário</label><div id="cdCrmvW" hidden>' + campo("cdCrmv", "CRMV", 'inputmode="numeric"') + '</div>' +
     campo("cdEmail", "E-mail (para recuperar a senha)", 'inputmode="email" autocapitalize="none"') + campo("cdUsu", "Usuário para entrar", 'autocapitalize="none"') +
     campo("cdSen", "Senha", 'class="mascara" autocapitalize="none"') + campo("cdSen2", "Repita a senha", 'class="mascara" autocapitalize="none"') +
     '<p><small>Pelo menos 8 caracteres, sem o seu nome e sem senhas que já vazaram na internet. Este celular é de uso comum: a senha não fica salva.</small></p>' +
@@ -799,7 +841,7 @@ function sugerir(inp, lista, aoEscolher) {
 const crmvNum = (v) => String(v || "").replace(/^\s*CRMV\s*[-/]?\s*[A-Z]{2}\s*/i, "").replace(/\D/g, "");
 const crmvTxt = (v) => { const m = String(v || "").match(/CRMV\s*[-/]?\s*([A-Z]{2})/i), n = crmvNum(v); return n ? "CRMV-" + (m ? m[1].toUpperCase() : "DF") + " " + n : ""; };
 function todosVets() { const L = [], visto = new Set(); vets().concat(D.vets || []).forEach((v) => { const k = String(v.nome || "").toLowerCase().trim(); if (!k || visto.has(k)) return; visto.add(k); L.push({ nome: v.nome.trim(), crmv: v.crmv || "" }); }); return L; }
-function ligarVet() { sugerir($("#tVet"), () => todosVets().map((v) => ({ t: v.nome, s: crmvTxt(v.crmv), v })), (r) => { $("#tCrmv").value = crmvNum(r.v.crmv); }); }
+function ligarVet() { sugerir($("#tVet"), () => todosVets().map((v) => ({ t: v.nome, s: crmvTxt(v.crmv), v })), (r) => { $("#tCrmv").value = crmvTxt(r.v.crmv); }); }
 function checarVet(nome) { const conhecido = todosVets().some((v) => v.nome.toLowerCase() === nome.toLowerCase()); return conhecido || nome.trim().split(/\s+/).filter((w) => w.length > 1).length >= 2; }
 function guardarVet(nome, crmv) { try { const V = vets().filter((v) => v.nome.toLowerCase() !== nome.toLowerCase()); V.unshift({ nome, crmv }); localStorage.setItem("cvh_int_vets", JSON.stringify(V.slice(0, 30))); } catch (e) {} }
 function blocoOrienta() { return '<div class="orienta">' + ORIENTA_TXT + "</div>" + escolha("contato", Object.values(CONTATO_TXT)); }
@@ -853,7 +895,7 @@ function aplicarExame(d) {
   // nome: a requisição ou o print do SimplesVet com o nome completo completa o nome curto que veio antes (ex.: "Ana Carolina" do hemograma)
   const preNome = (id, v) => { const el = $("#" + id); if (!el || !v) return; const nz = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(), a = nz(el.value), b = nz(v);
     if (a && b.length > a.length && (b + " ").startsWith(a + " ")) { el.value = String(v).trim(); el.classList.add("lido"); marcados.push(id); } else pre(id, v); };
-  preNome("sResp", R.nome); pre("tTel", R.telefone); preNome("tVet", V.nome); pre("tCrmv", crmvNum(V.crmv));
+  preNome("sResp", R.nome); pre("tTel", R.telefone); preNome("tVet", V.nome); pre("tCrmv", crmvTxt(V.crmv));
   // Transfundido: o mesmo exame ou print do SimplesVet preenche o paciente, o peso, o Ht e o telefone
   pre("tAn", P.nome); pre("tPeso", String(P.peso || "").replace(/[^\d.,]/g, "")); pre("tHt", String(X.ht || "").replace(/[^\d.,]/g, ""));
   if ($("#tAn") && P.especie && !ESC.espT) marcar("espT", /fel|gat/i.test(P.especie) ? "Felino" : "Canino", true);
@@ -936,14 +978,13 @@ function formSolicitar() {
     '<label>Indicação clínica e diagnóstico (opcional)</label><textarea id="sInd" rows="3" style="width:100%" placeholder="ex.: anemia hemolítica imunomediada, hemorragia por trauma"></textarea>' +
     '<h2 style="margin-top:14px">Responsável</h2><label>Nome</label><input type="text" id="sResp"><label>Telefone ou WhatsApp</label><input type="tel" id="tTel">' + blocoOrienta() +
     '<h2 style="margin-top:14px">Médico veterinário solicitante</h2>' +
-    '<label>Nome e sobrenome</label><input type="text" id="tVet" placeholder="digite a primeira letra"><label>CRMV-DF</label><input type="text" inputmode="numeric" id="tCrmv" placeholder="00000">' +
+    '<label>Nome e sobrenome</label><input type="text" id="tVet" placeholder="digite a primeira letra"><label>CRMV</label><input type="text" inputmode="numeric" id="tCrmv" placeholder="00000">' +
     '<label>Assinatura da requisição</label><p><small>Assine com o dedo no quadro. Se já tiver a requisição em PDF, anexe no lugar da assinatura.</small></p><canvas id="sAss" width="600" height="200" style="width:100%;height:140px;border:1px dashed #C6B098;border-radius:12px;touch-action:none;background:#fff"></canvas>' +
     '<div class="bts" style="margin-top:4px"><button class="btn sec peq" data-a="assLimpar">Limpar assinatura</button><button class="btn sec peq" data-a="sAnexar">Anexar requisição em PDF</button></div><input type="file" id="sArq" accept="application/pdf,image/*" hidden><p id="sArqNome"></p>' +
     '<label>Observações</label><p style="margin:0 0 4px"><small>Alguma observação que considera importante para o CVH?</small></p><textarea id="sObs" rows="4" style="width:100%"></textarea>' +
     '<div class="bts"><button class="btn" data-a="solicitarOk">Enviar pedido ao CVH</button><button class="btn sec" data-a="fechar">Voltar</button></div>');
   EXAMES = []; pintarTipagem(); ligarNumeros(); ligarVet(); vigiarCaixa();
   sugerir($("#sRaca"), () => (ESC.esp === "Felina" ? RACAS_GATO : RACAS_CAO).map((t) => ({ t })));
-  $("#tCrmv").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); });
   ASS = { tracos: 0, anexo: null }; const cv = $("#sAss"), cx = cv.getContext("2d"); cx.lineWidth = 3; cx.lineCap = "round"; cx.strokeStyle = "#2b2320";
   let des = false; const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
   cv.onpointerdown = (e) => { des = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); cx.beginPath(); cx.moveTo(x, y); };
@@ -987,14 +1028,14 @@ function formTransfusao(uid) {
   modal("<h2>Transfundido · " + esc(uid) + '</h2>' +
     '<div class="ganhe"><b>Ganhe tempo: comece pelo PDF ou pelo print</b><p>Anexe o hemograma ou a requisição do SimplesVet, ou cole o print da ficha do paciente. O nome, a espécie, o peso, o hematócrito e o telefone do responsável são preenchidos sozinhos. Depois é só conferir o que ficou em dourado.</p><button class="btn" data-a="exAnexar">Anexar hemograma ou requisição</button><button class="btn" data-a="exColar" style="margin-top:8px;background:#fff;color:var(--vinho);border:1px solid var(--cara)">Colar imagem copiada (print)</button><div id="exColarZona" contenteditable="true" class="colar" data-ph="ou toque e segure aqui e escolha Colar" aria-label="Toque e segure aqui e escolha Colar"></div></div><input type="file" id="exArq" accept="application/pdf,image/*" multiple hidden><div id="exLista"></div>' +
     '<label>Nome do animal que recebeu a bolsa</label><input type="text" id="tAn"><label>O paciente é</label>' + escolha("espT", ["Canino", "Felino"]) + '<label>Peso (kg)</label><input type="text" inputmode="decimal" id="tPeso" data-num="peso" placeholder="ex.: 2,43 ou 2.43"><span class="pesoV" id="tPesoV"></span><label>Hematócrito do paciente (%)</label><input type="text" inputmode="decimal" id="tHt" data-num="ht"><label>Telefone ou WhatsApp do responsável</label><input type="tel" id="tTel">' +
-    '<label>Nome e sobrenome do médico veterinário</label><input type="text" id="tVet" placeholder="digite a primeira letra"><label>CRMV-DF</label><input type="text" inputmode="numeric" id="tCrmv" placeholder="00000">' +
+    '<label>Nome e sobrenome do médico veterinário</label><input type="text" id="tVet" placeholder="digite a primeira letra"><label>CRMV</label><input type="text" inputmode="numeric" id="tCrmv" placeholder="00000">' +
     "<label>Responsável</label>" + blocoOrienta() +
     '<div class="bts"><button class="btn" data-a="transfOk" data-v="' + esc(uid) + '">TRANSFUNDIDO</button><button class="btn sec" data-a="fechar">Voltar</button></div>');
-  ligarNumeros(); ligarVet(); $("#tCrmv").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); });
+  ligarNumeros(); ligarVet();
   vetFixo(); vigiarCaixa();
 }
 // com alguém logado, nome e CRMV vêm do usuário e não podem ser trocados
-function vetFixo() { if (!OP) return; const n = $("#tVet"), c = $("#tCrmv"); if (n) { n.value = OP.nome; n.readOnly = true; } if (c && OP.crmv) { c.value = crmvNum(OP.crmv); c.readOnly = true; } }
+function vetFixo() { if (!OP) return; const n = $("#tVet"), c = $("#tCrmv"); if (n) { n.value = OP.nome; n.readOnly = true; } if (c && OP.crmv) { c.value = crmvTxt(OP.crmv); c.readOnly = true; } }
 async function transfOk(uid, b) {
   const o = { animal: $("#tAn").value.trim(), peso: fmtPeso($("#tPeso").value), ht: $("#tHt").value.trim().replace(".", ","), telefone: $("#tTel").value.trim(), vet: $("#tVet").value.trim().replace(/\s+/g, " "), crmv: crmvTxt($("#tCrmv").value), contato: contatoEsc(), especie: ESC.espT || "", op: OP ? OP.op : "" };
   if (["animal", "peso", "ht", "telefone", "vet", "crmv"].some((k) => !o[k])) return toast("Preencha todos os dados do paciente e do médico veterinário.", 6000);
