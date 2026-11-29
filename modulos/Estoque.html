@@ -515,6 +515,7 @@ async function acaoUnidade(acao, o) {
   if (acao === "cor") { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>Coloração de ' + esc(u.id) + '</h2><p><small>Foto do ' + esc(u.componente) + ' sobre fundo branco, com boa luz e sem reflexo. A foto não vai para a galeria do celular.</small></p><input type="file" id="corArq" accept="image/*" capture="environment" hidden><button class="btn" data-a="corFoto">Tirar a foto</button><div id="corRes"></div></div>'; return; }
   if (acao === "reservar" && !o.reserva) { $("#uForm").innerHTML = formReserva(u); $("#rvPara").focus(); return; }
   if (acao === "corrProd") { abrirProducao(u.coleta); setTimeout(() => { const b = document.querySelector('[data-a="pReabrir"]'); if (b) b.click(); }, 80); return; }
+  if (acao === "fracionar" && PROD && !(S.fracAt && S.fracAt.unidade === u.id)) return fwAbrir(u.id);
   if (acao === "fracionar") { S.nFr = 1; $("#uForm").innerHTML = formFracionar(u); calcFracionar(); $("#fPI").focus(); return; }
   if (acao === "crio") { try { const r = await est("estCrioIniciar", u.id); Object.assign(u, r); toast("Plasma em produção de CRIO. Saiu do saldo de PFC."); pintar(); abrirUnidade(u.id); } catch (e) { toast(e.message, 6000); } return; }
   if (acao === "crioCancelar") { try { const r = await est("estCrioCancelar", u.id); Object.assign(u, r); toast("Produção de CRIO cancelada."); pintar(); abrirUnidade(u.id); } catch (e) { toast(e.message, 6000); } return; }
@@ -629,6 +630,64 @@ function formFracionar(u) {
   for (let i = 0; i < (S.nFr || 1); i++) h += '<div class="cx" style="margin:10px 0;background:var(--areia)"><b>Fração ' + (i + 1) + '</b><label>Volume a separar (mL)</label><input type="text" inputmode="decimal" id="fA' + i + '"><label>Modelo da bolsa filha</label><select id="fT' + i + '">' + optBolsas(c, "transferencia") + '</select><div id="fAlvo' + i + '" style="font-weight:800;color:var(--vinho);margin-top:6px"></div>' + campoPeso("fP" + i, "Peso final da fração (g)") + '<label>Identificação física (opcional)</label><input type="text" id="fI' + i + '" placeholder="ex.: 11001"></div>';
   return h + '</div><button class="btn sec peq" data-a="fMais">Mais uma fração</button>' + campoPeso("fPF", "Peso final da bolsa mãe (g)") + '<div id="fConc" style="margin-top:10px"></div><label>Observação (opcional)</label><input type="text" id="fObs"><div class="bts" style="margin-top:10px"><button class="btn" data-a="fConfirmar">Confirmar fracionamento</button><button class="btn sec" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button></div></div>';
 }
+// fracionamento guiado (Produção): bolsa mãe pelo código de barras, bolsa de transferência com o código e o segmento,
+// peso-alvo na balança pelo volume pedido e o volume que deu na pesagem
+function fwAbrir(maeId) { S.fw = { passo: maeId ? 2 : 1, mae: maeId || null, transf: null }; fwPintar(); }
+function fwPintar() {
+  const F = S.fw; if (!F) return; const u = F.mae ? S.uni.find((x) => x.id === F.mae) : null;
+  const cab = u ? '<div class="lin" style="margin-bottom:10px"><div class="t"><b>' + esc(u.id) + "</b><small>" + esc([(doadorDe(u) || {}).nome, tipoTxt(doadorDe(u)), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", "validade " + br(String(u.validade || "").slice(0, 10))].filter(Boolean).join(" · ")) + "</small></div></div>" : "";
+  let h = "";
+  if (F.passo === 1) h = '<h2>Qual bolsa você quer fracionar?</h2><p class="nota">Leia o código de barras da etiqueta da bolsa com a câmera ou com o leitor, ou digite o número.</p><label>Bolsa</label><input type="text" id="fwCod" autocomplete="off" autocapitalize="characters" placeholder="ex.: 578-9 CH"><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="fwLer" data-v="mae">Ler com a câmera</button><button class="btn" data-a="fwMae">Continuar</button></div>';
+  else if (F.passo === 2) h = cab + '<h2>Precisa de bolsa de transferência?</h2><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="fwTransf" data-v="nao">Não</button><button class="btn" data-a="fwTransf" data-v="sim">Sim</button></div>';
+  else if (F.passo === 3) h = cab + '<h2>Bolsa de transferência</h2><p class="nota">Leia o código de barras da bolsa de transferência. O segmento não tem código de barras: digite o número dele.</p><label>Código de barras da bolsa de transferência</label><input type="text" id="fwTCod" autocomplete="off" value="' + esc((F.transf || {}).codigo || "") + '"><label>Número do segmento</label><input type="text" id="fwSeg" autocomplete="off" value="' + esc((F.transf || {}).segmento || "") + '"><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="fwLer" data-v="transf">Ler com a câmera</button><button class="btn" data-a="fwTOk">Continuar</button></div>';
+  else if (F.passo === 4) { const c = u.componente;
+    h = cab + (F.transf ? '<p class="nota">Bolsa de transferência <b>' + esc(F.transf.codigo) + "</b> · segmento <b>" + esc(F.transf.segmento) + "</b></p>" : "") +
+      '<h2>Pesagem</h2><label>Modelo da bolsa mãe</label><select id="fwTM">' + optBolsas(c, c === "CH" ? "ch-final" : "satelite") + "</select>" + campoPeso("fwPI", "Peso da bolsa mãe antes (g)", u.peso_g != null ? "último registro " + fmt(u.peso_g, 1) + " g" : "g") + '<small id="fwPIv"></small>' +
+      '<label>Volume que você quer separar (mL)</label><input type="text" inputmode="decimal" id="fwA"><label>Modelo da bolsa ' + (F.transf ? "de transferência" : "filha") + '</label><select id="fwTT">' + optBolsas(c, F.transf ? "transferencia" : "satelite") + "</select>" +
+      '<div id="fwAlvo" style="font-weight:800;color:var(--vinho);font-size:20px;margin:8px 0"></div>' + campoPeso("fwP", "Peso que deu na balança (g)") + '<div id="fwDeu" style="font-weight:800;font-size:20px;margin:6px 0"></div>' +
+      campoPeso("fwPF", "Peso da bolsa mãe depois (g)") + '<div id="fwConc" style="margin-top:8px"></div><label>Observação (opcional)</label><input type="text" id="fwObs">' +
+      '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Cancelar</button><button class="btn" data-a="fwProduzir">Produzir</button></div>'; }
+  else if (F.passo === 5) h = F.res;
+  abrirGaveta("Fracionar bolsa", h);
+  setTimeout(() => { const i = $(F.passo === 1 ? "#fwCod" : F.passo === 3 ? (F.transf && F.transf.codigo ? "#fwSeg" : "#fwTCod") : F.passo === 4 ? "#fwPI" : "#x"); if (i) i.focus(); }, 60);
+  if (F.passo === 4) fwCalc();
+}
+function fwCalc() {
+  const F = S.fw, u = F && S.uni.find((x) => x.id === F.mae); if (!u || !$("#fwPI")) return;
+  const d = densDe(u.componente), tM = +$("#fwTM").value, tT = +$("#fwTT").value, pI = num($("#fwPI").value), a = num($("#fwA").value), p = num($("#fwP").value), pF = num($("#fwPF").value), L = S.P.limites || { fracionamentoMl: 30, criticoMl: 40 };
+  const vol = (x, t) => x == null ? null : (x - t) / d;
+  $("#fwPIv").textContent = pI != null ? (pI < tM ? "Peso menor que a tara: confira o modelo." : "Volume na bolsa mãe " + fmt(vol(pI, tM), 1) + " mL") : "";
+  $("#fwAlvo").textContent = a ? "Faça " + fmt(tT + a * d, 1) + " g na balança" : "";
+  $("#fwDeu").textContent = p != null ? (p < tT ? "Peso menor que a tara da bolsa: confira o modelo." : "Deu " + fmt(vol(p, tT), 1) + " mL") : "";
+  if (pI == null || pF == null || p == null) { $("#fwConc").innerHTML = ""; return; }
+  const vI = vol(pI, tM), vF = vol(pF, tM), dif = vI - vF - vol(p, tT), cl = dif > L.criticoMl ? "al" : dif > L.fracionamentoMl ? "av" : "ok";
+  $("#fwConc").innerHTML = '<dl class="dl"><dt>Fica na bolsa mãe</dt><dd>' + fmt(vF, 1) + ' mL</dd><dt>Diferença não conciliada</dt><dd><span class="chip ' + cl + '">' + fmt(dif, 1) + " mL</span></dd></dl>";
+}
+document.addEventListener("input", (e) => { if (e.target && /^fw/.test(e.target.id || "") && S.fw && S.fw.passo === 4) fwCalc(); });
+document.addEventListener("change", (e) => { if (e.target && /^fw(TM|TT)$/.test(e.target.id || "")) fwCalc(); });
+document.addEventListener("keydown", (e) => { if (e.key !== "Enter" || !S.fw) return; const id = (e.target || {}).id; if (id === "fwCod") { e.preventDefault(); fwAcao("fwMae"); } else if (id === "fwTCod") { e.preventDefault(); const sg = $("#fwSeg"); if (sg) sg.focus(); } else if (id === "fwSeg") { e.preventDefault(); fwAcao("fwTOk"); } });
+async function fwAcao(a, v) {
+  if (a === "fwNovo") return fwAbrir();
+  const F = S.fw; if (!F) return;
+  if (a === "fwSair") { S.fw = null; fecharGaveta(); return; }
+  if (a === "fwLer") { S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = k; bip(); const sg = $("#fwSeg"); if (sg) sg.focus(); } }; return abrirCamera(); }
+  if (a === "fwMae") { const c = String(($("#fwCod") || {}).value || "").trim().replace(/^.*[?&](?:u|c|e)=/, "").toUpperCase().replace(/\s+/g, " "); if (!c) return toast("Leia ou digite a bolsa.");
+    const u = S.uni.find((x) => x.id.toUpperCase() === c); if (!u) { bip(false); return toast("Bolsa não encontrada no estoque: " + c, 5000); }
+    if ((u.local || "CVH") !== "CVH" || !["disponivel", "reservada", "quarentena", "bloqueada"].includes(u.situacao)) { bip(false); return toast("Só dá para fracionar bolsa que está no CVH (" + (ROT_SIT[u.situacao] || u.situacao) + ").", 6000); }
+    bip(); F.mae = u.id; F.passo = 2; return fwPintar(); }
+  if (a === "fwTransf") { if (v === "sim") { F.passo = 3; } else { F.transf = null; F.passo = 4; } return fwPintar(); }
+  if (a === "fwTOk") { const cod = String(($("#fwTCod") || {}).value || "").trim(), seg = String(($("#fwSeg") || {}).value || "").trim();
+    if (!cod) return toast("Leia o código de barras da bolsa de transferência."); if (!seg) return toast("Digite o número do segmento.");
+    const ja = S.uni.find((x) => String(((x.dados || {}).bolsaTransferencia || {}).codigo || "").toUpperCase() === cod.toUpperCase()); if (ja) return toast("Esta bolsa de transferência já está associada à " + ja.id + ".", 6000);
+    F.transf = { codigo: cod.slice(0, 80), segmento: seg.slice(0, 30) }; F.passo = 4; return fwPintar(); }
+  if (a === "fwProduzir") { const u = S.uni.find((x) => x.id === F.mae); if (!u) return;
+    if (num($("#fwPI").value) == null) return toast("Informe o peso da bolsa mãe antes."); if (num($("#fwP").value) == null) return toast("Informe o peso que deu na balança."); if (num($("#fwPF").value) == null) return toast("Informe o peso da bolsa mãe depois.");
+    const r = await est("estFracionar", u.id, { pesoInicial: $("#fwPI").value, taraMae: $("#fwTM").value, pesoFinalMae: $("#fwPF").value, obs: $("#fwObs").value, fracoes: [{ peso: $("#fwP").value, tara: $("#fwTT").value, alvo: $("#fwA").value, identificacao: F.transf ? "Segmento " + F.transf.segmento : "", transferencia: F.transf }] });
+    Object.assign(u, r.mae); S.uni = S.uni.concat(r.filhas); pintar();
+    F.res = '<div class="cx" style="background:#E3F1E4"><b>Fração ' + esc(r.filhas[0].id) + " com " + fmt(r.filhas[0].volume_ml, 1) + " mL</b><br><small>Bolsa mãe " + esc(u.id) + " com " + fmt(r.mae.volume_ml, 1) + " mL · diferença " + fmt(r.conciliacao.diferenca, 1) + " mL" + (F.transf ? " · transferência " + esc(F.transf.codigo) + ", segmento " + esc(F.transf.segmento) : "") + "</small></div>" + escolherEtiqueta([r.filhas[0].id, u.id]) + '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Fechar</button><button class="btn" data-a="fwDeNovo">Fracionar de novo esta bolsa</button></div>';
+    F.passo = 5; fwPintar(); setTimeout(() => previaEtiqueta(r.filhas[0].id), 50); return; }
+  if (a === "fwDeNovo") { F.transf = null; F.passo = 2; return fwPintar(); }
+}
 function calcFracionar() {
   const u = S.uni.find((x) => x.id === S.uniAberta); if (!u || !$("#fPI")) return;
   const d = densDe(u.componente), tM = +$("#fTM").value, pI = num($("#fPI").value), pF = num($("#fPF").value), L = S.P.limites || { fracionamentoMl: 30, criticoMl: 40 };
@@ -740,7 +799,7 @@ function telaFrac() {
   const feitos = S.uni.filter((u) => (u.dados || {}).fracionamentos && u.dados.fracionamentos.length).flatMap((u) => u.dados.fracionamentos.map((c) => ({ u, c }))).sort((a, b) => String(b.c.em).localeCompare(String(a.c.em))).slice(0, 30);
   const lin = (u, fr) => '<div class="lin' + (fr ? '" style="margin-left:28px;background:#FBF3E8;border-left:3px solid var(--cara);padding-left:10px' : "") + '"><div class="t"><b>' + esc(u.id) + "</b><small>" + esc([(doadorDe(u) || {}).nome, tipoTxt(doadorDe(u)), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", "validade " + br(String(u.validade || "").slice(0, 10)), ROT_SIT[u.situacao]].filter(Boolean).join(" · ")) + '</small></div><button class="btn peq" data-a="fracAbrir" data-v="' + esc(u.id) + '">Fracionar</button></div>';
   const grupos = ORDEM_COMP.map((c) => { const G = ok.filter((u) => u.componente === c).sort((a, b) => a.id.localeCompare(b.id, "pt", { numeric: true })); if (!G.length) return ""; const ids = new Set(G.map((u) => u.id)); return '<div class="grupo-t">' + esc(NOME_COMP[c] || c) + "</div>" + G.filter((u) => !u.mae_id || !ids.has(u.mae_id)).map((u) => lin(u) + G.filter((f) => f.mae_id === u.id).map((f) => lin(f, true)).join("")).join(""); }).join("");
-  return '<div class="cx"><h2>Fracionar uma bolsa</h2><p class="nota">Sistema fechado. Escolha a bolsa: o app pede a pesagem da mãe, mostra o peso-alvo da fração, confere a diferença e gera as etiquetas novas.</p>' + (grupos || '<p class="vazio">Nenhuma bolsa no CVH.</p>') + "</div>" +
+  return '<button class="btn grande" data-a="fwNovo" style="margin-bottom:12px">Fracionar bolsa</button><div class="cx"><h2>Fracionar uma bolsa</h2><p class="nota">Sistema fechado. Escolha a bolsa: o app pede a pesagem da mãe, mostra o peso-alvo da fração, confere a diferença e gera as etiquetas novas.</p>' + (grupos || '<p class="vazio">Nenhuma bolsa no CVH.</p>') + "</div>" +
     '<div class="cx"><h2>Últimos fracionamentos</h2>' + (feitos.length ? feitos.map(({ u, c }) => '<div class="lin"><div class="t"><b>' + esc(u.id) + " → " + esc(c.fracoes.map((f) => f.id).join(", ")) + "</b><small>" + esc(hora(c.em)) + " · " + esc(c.por) + " · inicial " + fmt(c.volumeInicial, 1) + " mL · restante " + fmt(c.volumeRestante, 1) + " mL · frações " + c.fracoes.map((f) => fmt(f.volume, 1) + " mL").join(", ") + '</small><small><span class="chip ' + (c.nivel === "ok" ? "ok" : c.nivel === "alerta" ? "av" : "al") + '">diferença ' + fmt(c.diferenca, 1) + " mL (" + fmt(c.diferencaPct, 1) + '%)</span></small></div><button class="btn sec peq" data-a="fracEtq" data-v="' + esc([u.id].concat(c.fracoes.map((f) => f.id)).join("|")) + '">Etiquetas</button></div>').join("") + '<div id="fracEtqBox"></div>' : '<p class="vazio">Nenhum fracionamento ainda.</p>') + "</div>";
 }
 // CH produzidos: pesos, SAG, volume e micro-Ht de cada coleta, para conferir e corrigir a produção
@@ -1462,7 +1521,7 @@ function lido(txt) {
     if (C === M.uni.toUpperCase()) { M.bolsa = true; bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (C === M.rem.toUpperCase()) { M.caixa = true; bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é a bolsa " + M.uni + " nem a caixa " + M.rem + ". Confira.", 6000); } }
-  const u = S.uni.find((x) => x.id.toUpperCase() === C), r = S.rem.find((x) => x.id === C);
+  const u = S.uni.find((x) => x.id.toUpperCase() === C) || S.uni.find((x) => String(((x.dados || {}).bolsaTransferencia || {}).codigo || "").toUpperCase().replace(/\s+/g, " ") === C), r = S.rem.find((x) => x.id === C);
   // remessa em montagem: a leitura marca a bolsa
   const cx = document.querySelector('[data-sel="' + (u ? u.id.replace(/"/g, "") : "") + '"]');
   if (u && cx) { if (cx.checked) { bip(false); return toast(u.id + " já está na remessa."); } cx.checked = true; bip(); return toast(u.id + " marcada para a remessa.", 1500); }
@@ -1606,14 +1665,15 @@ async function abrirCamera() {
   const st = CAM = { vivo: true, fluxo: null, ult: {}, det: null, jq: null };
   if (!("BarcodeDetector" in window)) { carregarJsQR().catch(() => {}); carregarZX().catch(() => {}); }
   const fim = () => { st.vivo = false; CAM = null; cx.classList.remove("on"); if (st.pai) soltarCamPainel(); else if (st.fluxo) st.fluxo.getTracks().forEach((t) => t.stop()); v.srcObject = null; };
-  $("#camEsair").onclick = fim;
+  $("#camEsair").onclick = () => { S.lerPara = null; fim(); };
   try { const fp = await camDoPainel(); if (fp) { st.pai = true; st.fluxo = fp; } else st.fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false }); v.srcObject = st.fluxo; await v.play(); }
   catch (e) { fim(); return toast("Não consegui abrir a câmera. Libere o acesso à câmera para o Painel CVH.", 7000); }
-  try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); const q = ["qr_code", "code_128"].filter((x) => f.includes(x)); if (q.length) st.det = new BarcodeDetector({ formats: q }); } } catch (e) { st.det = null; }
+  try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); const q = (S.lerPara ? ["qr_code", "code_128", "ean_13", "code_39", "itf", "data_matrix"] : ["qr_code", "code_128"]).filter((x) => f.includes(x)); if (q.length) st.det = new BarcodeDetector({ formats: q }); } } catch (e) { st.det = null; }
   if (!st.det) { try { st.jq = await carregarJsQR(); } catch (e) { st.jq = null; } try { st.zx = leitorBarras(await carregarZX()); } catch (e) { st.zx = null; } if (!st.jq && !st.zx) { fim(); return toast("Leitor da câmera indisponível agora. Use o leitor de código de barras.", 7000); } }
   const cv = document.createElement("canvas"), c2 = cv.getContext("2d", { willReadFrequently: true });
   const achou = (txt) => {
     const k = String(txt).trim(); if (st.ult[k] && Date.now() - st.ult[k] < 2500) return; st.ult[k] = Date.now();
+    if (S.lerPara) { const cb = S.lerPara; S.lerPara = null; fim(); return cb(k); }
     const fl = cx.querySelector(".flash"); fl.classList.add("on"); setTimeout(() => fl.classList.remove("on"), 60); if (navigator.vibrate) navigator.vibrate(50);
     if (continua()) { lido(k); $("#camEl").insertAdjacentHTML("afterbegin", "<div>" + esc(k) + "</div>"); } else { fim(); lido(k); }
   };
@@ -1652,7 +1712,8 @@ document.addEventListener("click", async (ev) => {
     const o = { receptor: rec, clinica: ($("#tfCli") || {}).value || "" }; if (v === "transfundida") { o.data = ($("#tfData") || {}).value || ""; o.obs = ($("#tfObs") || {}).value || ""; }
     return acaoUnidade(v, o); }
   if (a === "camera") return abrirCamera();
-  if (a === "fracAbrir") { abrirUnidade(v); return acaoUnidade("fracionar"); }
+  if (/^fw/.test(a)) { try { b.disabled = true; await fwAcao(a, v); } catch (e) { toast(e.message || String(e), 6000); } finally { b.disabled = false; } return; }
+  if (a === "fracAbrir") { if (PROD) return fwAbrir(v); abrirUnidade(v); return acaoUnidade("fracionar"); }
   if (a === "fracEtq") { const el = $("#fracEtqBox"); if (el) { el.innerHTML = escolherEtiqueta(v.split("|")); previaEtiqueta(v.split("|")[1] || v.split("|")[0]); el.scrollIntoView({ block: "nearest" }); } return; }
   if (a === "eqNovo" || a === "eqEditar") { const e = S.eq.find((x) => x.id === v) || { id: "", nome: "", local: "CVH", aceita: [], ativo: true }; $("#eqQrBox").innerHTML = '<div class="cx" style="margin-top:10px"><h2>' + (e.id ? "Editar " + esc(e.id) : "Novo equipamento") + '</h2><label>Código do QR (letras, números e hífen)</label><input type="text" id="eqId" value="' + esc(e.id) + '"' + (e.id ? " readonly" : ' placeholder="ex.: CVH-GEL-01"') + '><label>Nome</label><input type="text" id="eqNome" value="' + esc(e.nome) + '" placeholder="ex.: Câmara de conservação de CH"><label>Local</label><input type="text" id="eqLocal" value="' + esc(e.local) + '" placeholder="CVH ou Intensivet"><label>Hemocomponentes que guarda</label><div style="display:flex;gap:10px;flex-wrap:wrap">' + ["CH", "PFC", "CRIO", "CP"].map((c) => '<label style="font-weight:600"><input type="checkbox" class="eqC" value="' + c + '"' + ((e.aceita || []).includes(c) ? " checked" : "") + "> " + c + "</label>").join("") + '</div><label style="font-weight:600"><input type="checkbox" id="eqAtivo"' + (e.ativo !== false ? " checked" : "") + '> Ativo</label><div class="bts" style="margin-top:10px"><button class="btn peq" data-a="eqSalvar">Salvar</button></div></div>'; return; }
   if (a === "eqSalvar") { try { b.disabled = true; S.eq = await est("estEquipamentoSalvar", { id: $("#eqId").value, nome: $("#eqNome").value, local: $("#eqLocal").value.trim() || "CVH", aceita: [...document.querySelectorAll(".eqC:checked")].map((x) => x.value), ativo: $("#eqAtivo").checked }); toast("Equipamento salvo. Imprima o QR e cole no equipamento.", 6000); pintar(); } catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } return; }
