@@ -472,9 +472,11 @@ const perguntaEnvio = (a, depois) => '<div class="cx" id="envioCx" style="margin
 function htmlEmb(a, r) {
   const cA = (a.dados || {}).calculo || {}, uid = (cA.escolhida || {}).id || (cA.prova || [])[0] || "";
   const feita = ((a.dados || {}).resultados || []).some((x) => /compatib/i.test(x.titulo || ""));
-  if (!uid || !(["testes", "fracionamento", "preparo", "pronta"].includes(a.etapa) || S.embForcado === a.id || (feita && ["aberto", "possivel", "autorizado", "pago"].includes(a.etapa))) || (r && r.situacao !== "preparo")) return "";
+  if (!uid || !(["testes", "fracionamento", "preparo", "pronta"].includes(a.etapa) || S.embForcado === a.id || (r && r.situacao === "preparo") || (feita && ["aberto", "possivel", "autorizado", "pago"].includes(a.etapa))) || (r && r.situacao !== "preparo")) return "";
   const M = S.emb = S.emb && S.emb.at === a.id ? S.emb : { at: a.id, uni: uid, bolsa: false, caixa: false, foto: "", via: a.modalidade === "uber" ? "uber" : "motoboy", link: a.link_uber || ((a.amostra || {}).uber || "") };
   M.uni = uid; M.rem = r ? r.id : "";
+  // o que já foi feito fica guardado na caixa (volta igual se a tela recarregar)
+  const G = r ? ((r.dados || {}).emb || {}) : {}; if (G.bolsa) M.bolsa = true; if (G.caixa) M.caixa = true; if (G.foto && !M.foto) M.foto = G.foto; if (G.via && !M.viaMexida) M.via = G.via; if (G.link && !M.link) M.link = G.link;
   const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "";
   return '<div class="cx" style="margin:8px 0;border-color:var(--verm-bt,#A83D3D)"><h2>Embalagem e saída</h2>' +
     '<p><b>Bolsa ' + esc(uid) + "</b>" + (r ? " · caixa <b>" + esc(r.id) + "</b>" : "") + "</p>" +
@@ -485,26 +487,35 @@ function htmlEmb(a, r) {
       '<div class="ev"><b>3. Ler o código de barras da caixa</b>' + ok(M.caixa) + (M.caixa ? "" : ' <button class="btn peq sec" data-a="embLer" data-v="caixa">Ler com a câmera</button>') + "</div>" +
       '<div class="ev"><b>4. Saída</b><div class="filtros" style="margin:6px 0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
       (M.via === "uber" ? '<input type="text" id="embUber" placeholder="link da corrida (opcional)" value="' + esc(M.link || "") + '">' : "") +
-      '<div class="bts" style="margin-top:8px"><button class="btn" data-a="embSaida"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · em trânsito</button></div>" + (M.bolsa && M.caixa ? "" : "<small>Leia a bolsa e a caixa para liberar a saída. No computador, dá para passar no leitor.</small>") + "</div>" : "") + "</div>";
+      (M.bolsa && M.caixa ? '<div class="bts" style="margin-top:8px"><button class="btn" data-a="embSaida">Dar a saída · em trânsito</button></div>'
+        : '<div class="bts-grade" style="margin-top:8px"><button class="btn" data-a="embSaida" disabled>Dar a saída · em trânsito</button><button class="btn sec" data-a="embJaSaiu">Já entreguei ao motorista</button></div><small>Leia a bolsa e a caixa para liberar a saída. No computador, dá para passar no leitor. Se a caixa já saiu, toque em "Já entreguei ao motorista".</small>') + "</div>" : "") + "</div>";
 }
 function embLido(c) {
   const M = S.emb; if (!M) return false; let C = codigo(c).toUpperCase().replace(/\s+/g, " ");
   // número da doação lido sem o hífen (5789) ganha o hífen; vale para a bolsa inteira (fração precisa da etiqueta dela)
   if (/^\d{2,7}$/.test(C)) C = C.slice(0, -1) + "-" + C.slice(-1);
   const coleta = M.uni.split(" ")[0].toUpperCase(), fracao = /-F\d/.test(M.uni);
-  if (C === M.uni.toUpperCase() || (!fracao && C === coleta)) { M.bolsa = true; bipe(true); toast("Bolsa " + M.uni + " conferida.", 2500); abrirAtendimento(M.at); return true; }
-  if (M.rem && (C === M.rem.toUpperCase() || C.split(".")[0] === M.rem.toUpperCase())) { M.caixa = true; bipe(true); toast("Caixa " + M.rem + " conferida.", 2500); abrirAtendimento(M.at); return true; }
+  if (C === M.uni.toUpperCase() || (!fracao && C === coleta)) { M.bolsa = true; bipe(true); toast("Bolsa " + M.uni + " conferida.", 2500); salvarEmb({ bolsa: true }); abrirAtendimento(M.at); return true; }
+  if (M.rem && (C === M.rem.toUpperCase() || C.split(".")[0] === M.rem.toUpperCase())) { M.caixa = true; bipe(true); toast("Caixa " + M.rem + " conferida.", 2500); salvarEmb({ caixa: true }); abrirAtendimento(M.at); return true; }
   bipe(false); toast("Código " + C + " não é a bolsa " + M.uni + (M.rem ? " nem a caixa " + M.rem : "") + ".", 6000); return true;
+}
+// cada passo da embalagem vai para o servidor na hora, sem botão de salvar
+async function salvarEmb(o) {
+  const M = S.emb; if (!M || !M.rem) return;
+  try { const r = await est("estRemessaAcao", M.rem, "conferir", o); const i = S.rem.findIndex((x) => x.id === r.id); if (i >= 0) S.rem[i] = r; else S.rem.push(r);
+    if (o.foto && ((r.dados || {}).emb || {}).foto && S.emb === M) M.foto = r.dados.emb.foto;
+  } catch (e) { toast("Não consegui guardar este passo: " + e.message, 7000); }
 }
 // leitor USB com a ficha aberta na embalagem
 let LEITT = { buf: "", t0: 0, ult: 0 };
 document.addEventListener("keydown", (e) => { if (!S.emb || !document.querySelector('[data-a="embSaida"]') || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return; const t = performance.now();
   if (e.key === "Enter") { const c = LEITT.buf; LEITT.buf = ""; if (c.length >= 3 && t - LEITT.t0 < 45 * c.length + 150) { e.preventDefault(); embLido(c.trim()); } return; }
   if (e.key.length !== 1) return; if (t - LEITT.ult > 60) { LEITT.buf = ""; LEITT.t0 = t; } LEITT.ult = t; LEITT.buf += e.key; }, true);
+document.addEventListener("change", (e) => { const i = e.target; if (i && i.id === "embUber" && S.emb) { S.emb.link = i.value; salvarEmb({ link: i.value }); } });
 document.addEventListener("change", async (e) => { const i = e.target; if (!i || i.id !== "embFotoIn" || !i.files.length || !S.emb) return;
   try { const f = i.files[0], img = await new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
     const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    S.emb.foto = cv.toDataURL("image/jpeg", 0.78); toast("Foto da bolsa guardada.", 2500); abrirAtendimento(S.emb.at); } catch (err) { toast(err.message, 6000); } });
+    S.emb.foto = cv.toDataURL("image/jpeg", 0.78); abrirAtendimento(S.emb.at); await salvarEmb({ foto: S.emb.foto.split(",")[1] }); toast("Foto da bolsa guardada.", 2500); } catch (err) { toast(err.message, 6000); } });
 // números de doação num texto (etiqueta lida "572-0 CH", vários separados por vírgula ou espaço)
 // número só com algarismos ganha o hífen antes do último dígito (5673 vira 567-3)
 const hifen = (x) => /^\d{2,7}$/.test(x) ? x.slice(0, -1) + "-" + x.slice(-1) : x;
@@ -851,7 +862,9 @@ document.addEventListener("click", async (ev) => {
   if (a === "receptorPed") return ponte("receptorDoPedido", { id: b.dataset.id });
   if (a === "embLer") { const t = await lerQR(v === "caixa" ? "Leia o código de barras da caixa de isopor" : "Leia a etiqueta da bolsa"); if (t) embLido(t); return; }
   if (a === "embFoto") { const i = $("#embFotoIn"); i.value = ""; return i.click(); }
-  if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; abrirAtendimento(S.emb.at); } return; }
+  if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; S.emb.viaMexida = true; salvarEmb({ via: v, link: S.emb.link }); abrirAtendimento(S.emb.at); } return; }
+  if (a === "embJaSaiu") { const M = S.emb; if (!M || !M.rem) return; if (!confirm("A caixa " + M.rem + " com a bolsa " + M.uni + " já saiu com o motorista? A saída fica registrada agora e a bolsa passa para em trânsito.")) return;
+    M.semLeitura = true; const bs = document.querySelector('[data-a="embSaida"]'); if (bs) { bs.disabled = false; bs.click(); } return; }
   if (a === "prepEnvio" && !caixaFria(S.at.find((x) => x.id === v) || {})) { const g = $("#gvC"); if (g && !$("#geloCx")) { g.insertAdjacentHTML("afterbegin", avisoGelo(S.at.find((x) => x.id === v), "envio")); g.scrollTop = 0; } return; }
   if (a === "prepEnvio") { S.embForcado = v; abrirAtendimento(v); const g = document.querySelector("#gvC, .gaveta .corpo"); setTimeout(() => { const e = [...document.querySelectorAll("h2")].find((h) => /Embalagem e saída/.test(h.textContent)); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); return; }
   if (a === "envioResp" || a === "geloOk") { b.disabled = true; const id = b.dataset.id;
@@ -868,7 +881,7 @@ document.addEventListener("click", async (ev) => {
       await recarregar(); abrirAtendimento(at.id); toast("Caixa " + r.id + " criada. Imprima as etiquetas e siga os passos.", 6000); } catch (e) { b.disabled = false; toast(e.message, 7000); } return; }
   if (a === "embSaida") { const M = S.emb; if (!M || !M.rem) return; { const cf = caixaFria(S.at.find((x) => x.id === M.at) || {}); if (cf && !cf.pronta && !confirm("A caixa de isopor está no gelo há " + cf.min + " min. O mínimo é 15 min antes de colocar a bolsa. Dar a saída mesmo assim?")) return; } b.disabled = true;
     try { const link = ($("#embUber") || {}).value || "", at = S.at.find((x) => x.id === M.at) || {};
-      await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link, foto: M.foto ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa } });
+      await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link || M.link || "", foto: /^data:/.test(M.foto || "") ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa }, semLeitura: !!M.semLeitura });
       if (["testes", "fracionamento", "preparo"].includes(at.etapa)) await est("estAtendimentoEtapa", M.at, "pronta", {}).catch(() => null);
       if (M.via === "uber") await est("estAtendimentoEtapa", M.at, "uber", { link }).catch(() => null);
       await est("estAtendimentoEtapa", M.at, "retirada", {}).catch(() => null);
