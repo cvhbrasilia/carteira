@@ -464,6 +464,10 @@ async function ligarBolsaAt(id) {
   } catch (e) { /* segue sem a bolsa ligada; a prova pode ser refeita */ }
 }
 // embalagem e saída (no Motoboy): etiquetas, ler a bolsa, foto da bolsa na caixa, ler a caixa e dar a saída
+// caixa de isopor: precisa estar fria (gelo dentro) há pelo menos 15 min antes de receber a bolsa
+const caixaFria = (a) => { const g = (((a.dados || {}).envio) || {}).geloEm; if (!g) return null; const min = Math.floor((Date.now() - Date.parse(g)) / 6e4); return { min, pronta: min >= 15, ate: new Date(Date.parse(g) + 15 * 6e4) }; };
+const avisoGelo = (a, depois) => '<div class="cx" id="geloCx" style="margin:8px 0;background:#FBF0DC;border-color:#C49A6C"><h2>Climatizar a caixa de isopor</h2><p>Coloque o gelo na caixa de isopor agora. A caixa precisa estar fria há pelo menos 15 minutos antes de receber a bolsa.</p><div class="bts-grade"><button class="btn l2" data-a="geloOk" data-id="' + esc(a.id) + '" data-v="' + esc(depois || "") + '">Gelo colocado na caixa agora</button></div></div>';
+const perguntaEnvio = (a, depois) => '<div class="cx" id="envioCx" style="margin:8px 0;border-color:var(--verm-bt,#A83D3D)"><h2>Depois da prova de compatibilidade, a bolsa já vai ser enviada?</h2><div class="bts-grade"><button class="btn sec" data-a="envioResp" data-id="' + esc(a.id) + '" data-v="so" data-d="' + esc(depois) + '">Só a prova</button><button class="btn" data-a="envioResp" data-id="' + esc(a.id) + '" data-v="envio" data-d="' + esc(depois) + '">Prova e envio</button></div></div>';
 function htmlEmb(a, r) {
   const cA = (a.dados || {}).calculo || {}, uid = (cA.escolhida || {}).id || (cA.prova || [])[0] || "";
   const feita = ((a.dados || {}).resultados || []).some((x) => /compatib/i.test(x.titulo || ""));
@@ -473,6 +477,7 @@ function htmlEmb(a, r) {
   const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "";
   return '<div class="cx" style="margin:8px 0;border-color:var(--verm-bt,#A83D3D)"><h2>Embalagem e saída</h2>' +
     '<p><b>Bolsa ' + esc(uid) + "</b>" + (r ? " · caixa <b>" + esc(r.id) + "</b>" : "") + "</p>" +
+    (() => { const cf = caixaFria(a); return cf ? '<p style="margin:4px 0 8px">' + (cf.pronta ? '<b style="color:#2E7D32">Caixa de isopor fria há ' + cf.min + ' min ✓</b>' : '<b style="color:#A83D3D">Caixa de isopor no gelo há ' + cf.min + ' min · pronta às ' + String(cf.ate.getHours()).padStart(2, "0") + ":" + String(cf.ate.getMinutes()).padStart(2, "0") + ' (faltam ' + (15 - cf.min) + ' min)</b>') + "</p>" : ""; })() +
     '<div class="bts-grade"><button class="btn sec' + (r ? " l2" : "") + '" data-a="embalar" data-id="' + esc(a.id) + '" data-v="' + esc(uid) + '">Etiquetas da bolsa e da caixa</button>' + (r ? "" : '<button class="btn" data-a="embCaixa" data-id="' + esc(a.id) + '">Criar a caixa de isopor</button>') + "</div>" +
     (r ? '<div class="ev"><b>1. Ler a etiqueta da bolsa</b>' + ok(M.bolsa) + (M.bolsa ? "" : ' <button class="btn peq sec" data-a="embLer" data-v="bolsa">Ler com a câmera</button>') + "</div>" +
       '<div class="ev"><b>2. Foto da bolsa na caixa</b>' + ok(M.foto) + ' <button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button></div>" +
@@ -830,7 +835,7 @@ document.addEventListener("click", async (ev) => {
     if (a === "copiar") { try { await navigator.clipboard.writeText(v); toast("Link copiado."); } catch (e) { toast("Selecione o link e copie."); } return; }
   if (a === "at") return abrirAtendimento(v);
   if (a === "hcCalc") return ponte("hemocalc", v);
-  if (a === "laudoPed") return ponte("laudoPedido", { id: b.dataset.id, tipo: v });
+  if (a === "laudoPed") { S.envioPerg = null; return ponte("laudoPedido", { id: b.dataset.id, tipo: v }); }
   if (a === "embalar") return ponte("embalagem", { id: b.dataset.id, unidade: v });
   if (a === "cfgFuelEd") { S.editPar = true; pintar(); return; }
   if (a === "cfgFuelCanc") { S.editPar = false; pintar(); return; }
@@ -839,12 +844,21 @@ document.addEventListener("click", async (ev) => {
   if (a === "embLer") { const t = await lerQR(v === "caixa" ? "Leia o QR da caixa de isopor" : "Leia a etiqueta da bolsa"); if (t) embLido(t); return; }
   if (a === "embFoto") { const i = $("#embFotoIn"); i.value = ""; return i.click(); }
   if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; abrirAtendimento(S.emb.at); } return; }
+  if (a === "prepEnvio" && !caixaFria(S.at.find((x) => x.id === v) || {})) { const g = $("#gvC"); if (g && !$("#geloCx")) { g.insertAdjacentHTML("afterbegin", avisoGelo(S.at.find((x) => x.id === v), "envio")); g.scrollTop = 0; } return; }
   if (a === "prepEnvio") { S.embForcado = v; abrirAtendimento(v); const g = document.querySelector("#gvC, .gaveta .corpo"); setTimeout(() => { const e = [...document.querySelectorAll("h2")].find((h) => /Embalagem e saída/.test(h.textContent)); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); return; }
+  if (a === "envioResp" || a === "geloOk") { b.disabled = true; const id = b.dataset.id;
+    try { const r = await est("estAtendimentoEnvio", id, a === "envioResp" ? { depoisDaProva: v === "envio" } : { gelo: true }); const i = S.at.findIndex((x) => x.id === id); if (i >= 0) S.at[i] = Object.assign({}, S.at[i], r);
+      const depois = a === "envioResp" ? b.dataset.d : v;
+      if (a === "envioResp" && v === "envio") { abrirAtendimento(id); const g = $("#gvC"); if (g) { g.insertAdjacentHTML("afterbegin", avisoGelo(S.at[i], depois)); g.scrollTop = 0; } return; }
+      if (a === "geloOk") toast("Gelo na caixa. Ela fica pronta para a bolsa em 15 minutos.", 6000);
+      if (depois === "envio") { S.embForcado = id; abrirAtendimento(id); setTimeout(() => { const e = [...document.querySelectorAll("#gvC h2")].find((h) => /Embalagem e saída/.test(h.textContent)); if (e) e.scrollIntoView({ block: "start" }); }, 60); return; }
+      abrirAtendimento(id); const bt = document.querySelector('[data-a="' + (depois === "laudo" ? "laudoPed" : "iniciarProva") + '"][data-id="' + id + '"]' + (depois === "laudo" ? '[data-v="compat"]' : "")); if (bt) { S.envioPerg = id; bt.click(); }
+    } catch (e) { b.disabled = false; toast(e.message, 6000); } return; }
   if (a === "embCaixa") { const at = S.at.find((x) => x.id === b.dataset.id) || {}, M = S.emb; if (!M) return; b.disabled = true;
     try { const r = await est("estRemessaCriar", { unidades: [M.uni], destino: at.destino || "Intensivet", finalidade: "Atendimento " + at.id + (at.paciente ? " · " + at.paciente : ""), modalidade: at.modalidade || "" });
       await est("estAtendimentoSalvar", { id: at.id, destino: at.destino, endereco: at.endereco, paciente: at.paciente, solicitante: at.solicitante, modalidade: at.modalidade, remessa: r.id });
       await recarregar(); abrirAtendimento(at.id); toast("Caixa " + r.id + " criada. Imprima as etiquetas e siga os passos.", 6000); } catch (e) { b.disabled = false; toast(e.message, 7000); } return; }
-  if (a === "embSaida") { const M = S.emb; if (!M || !M.rem) return; b.disabled = true;
+  if (a === "embSaida") { const M = S.emb; if (!M || !M.rem) return; { const cf = caixaFria(S.at.find((x) => x.id === M.at) || {}); if (cf && !cf.pronta && !confirm("A caixa de isopor está no gelo há " + cf.min + " min. O mínimo é 15 min antes de colocar a bolsa. Dar a saída mesmo assim?")) return; } b.disabled = true;
     try { const link = ($("#embUber") || {}).value || "", at = S.at.find((x) => x.id === M.at) || {};
       await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link, foto: M.foto ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa } });
       if (["testes", "fracionamento", "preparo"].includes(at.etapa)) await est("estAtendimentoEtapa", M.at, "pronta", {}).catch(() => null);
@@ -853,6 +867,8 @@ document.addEventListener("click", async (ev) => {
       S.emb = null; await recarregar(); abrirAtendimento(M.at); toast("Saída registrada. A caixa está em trânsito e a Intensivet foi avisada.", 7000); } catch (e) { b.disabled = false; toast(e.message, 8000); } return; }
   if (a === "novaProva") { S.novaProva = b.dataset.id; return abrirAtendimento(b.dataset.id); }
   if (a === "provaLer") { const t = await lerQR("Leia a etiqueta da bolsa"); if (t) provaLida(codigo(t)); return; }
+  if ((a === "iniciarProva" || (a === "laudoPed" && v === "compat")) && S.envioPerg !== b.dataset.id) { const at = S.at.find((x) => x.id === b.dataset.id) || {}, e = (at.dados || {}).envio || {}, ch = (((at.dados || {}).pedido || {}).bolsas || []).some((x) => x.componente === "CH");
+    if (ch && e.depoisDaProva == null) { const g = $("#gvC"); if (g && !$("#envioCx")) { g.insertAdjacentHTML("afterbegin", perguntaEnvio(at, a === "laudoPed" ? "laudo" : "prova")); g.scrollTop = 0; } return; } }
   if (a === "iniciarProva") { const L = [...document.querySelectorAll(".provaCk:checked")].map((x) => x.value), m = doacoesDe(($("#provaManual") || {}).value);
     const todas = [...new Set(L.concat(m))], antes = [...document.querySelectorAll(".provaCk[data-at='1']")].map((x) => x.value);
     if (todas.length && (todas.some((x) => !antes.includes(x)) || antes.some((x) => !todas.includes(x)))) { b.disabled = true;
