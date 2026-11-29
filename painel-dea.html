@@ -168,7 +168,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129124550">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129131639">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -576,6 +576,10 @@ main.tela-es .tela-c{max-width:1280px}
 .sag-htch{margin:2px 0}.sag-htch summary{cursor:pointer;color:var(--vinho);font-weight:700;font-size:14px;padding:4px 0}
 .pf-print{background:#fff;color:#2b2320;font-family:inherit;font-size:13px}
 .pp-pg{box-sizing:border-box;background:#fff;position:relative}
+.os-passo h3{display:flex;align-items:center;gap:10px}.os-passo h3 i{font-style:normal;width:28px;height:28px;border-radius:50%;background:#EEE5DB;color:#5F130F;display:grid;place-items:center;font-size:14px;font-weight:800;flex:none}.os-passo.ok h3 i{background:#A83D3D;color:#fff}
+.os-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 14px;margin:6px 0 10px}.os-dl dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--suave,#8a7a6e)}.os-dl dd{margin:0;font-weight:700}
+.os-u{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eadfd2}.os-u small{display:block;color:#7a6a5e}.os-esc{margin-top:8px}.os-esc summary{cursor:pointer;font-weight:700;color:#A83D3D}
+.os-ass{width:100%;height:130px;border:1.5px dashed #C6B098;border-radius:12px;background:#fff;touch-action:none}
 .pp-cab{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1.5px solid #C6B098;padding-bottom:10px;margin-bottom:10px}
 .pp-cab .lg-hor{width:190px}.pp-cab div{text-align:right;display:flex;flex-direction:column}
 .pp-cab span{font-size:10px;font-weight:800;letter-spacing:.12em;color:#A83D3D}.pp-cab b{font-size:19px;color:#5F130F}.pp-cab small{font-size:11px;color:#7a6a62}
@@ -1320,7 +1324,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261129124550';
+  var VERSAO = '20261129131639';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -5413,10 +5417,201 @@ async function relPdf(b) {
   } catch (e) { toast(e.message, 5000); } finally { box.remove(); b.disabled = false; b.textContent = t0; }
 }
 
+/* ── Transfusão: uma tela por ordem de serviço (OS), em etapas, do pedido à transfusão confirmada ──
+   A OS é o atendimento do estoque (est_atendimentos). Nada é impresso: a OS, o termo e os laudos ficam em PDF. */
+const URG_OS = [['rotina', 'Rotina'], ['reserva', 'Reserva para cirurgia'], ['urgente', 'Urgência'], ['emergencia', 'Emergência']];
+const TESTES_OS = [['tipagem', 'Tipagem sanguínea'], ['prova', 'Prova de compatibilidade'], ['coombs', 'Teste de Coombs']];
+const COMP_OS = ['CH', 'CP', 'PFC', 'CRIO'];
+const ETAPA_OS = { aberto: 'aberta', possivel: 'possível venda', autorizado: 'aguardando pagamento', pago: 'paga', testes: 'testes concluídos', fracionamento: 'fracionando', preparo: 'em preparo', pronta: 'pronta para sair', retirada: 'em trânsito', entregue: 'entregue', concluido: 'concluída', cancelado: 'cancelada' };
+async function telaOS(filtro) {
+  E.livro = null; fecharFolha(); carregando('Carregando as ordens de serviço');
+  try { E.osD = await estoqueTx(true); if (!E.rec) await carregarReceptores(); } catch (e) { toast(e.message, 7000); return telaHome(); }
+  E.osFiltro = filtro || E.osFiltro || 'abertas'; pintarOS();
+}
+function osTestesFeitos(a) { const f = ((a.dados || {}).resultados || []).map(r => semAc(r.titulo || r.tipo || '')); return { tipagem: f.some(x => x.includes('tipagem')), prova: f.some(x => x.includes('compatib')), coombs: f.some(x => x.includes('coombs')) }; }
+function osUnidades(a) {
+  const U = (E.osD || {}).unidades || [];
+  return { reservadas: U.filter(u => u.situacao === 'reservada' && ((u.dados || {}).reservaInfo || {}).atendimento === a.id),
+    transfundidas: U.filter(u => u.situacao === 'utilizada' && ((((u.dados || {}).uso || {}).reserva || {}).atendimento === a.id || (u.dados || {}).atendimento === a.id)) };
+}
+// liberação: testes pedidos feitos (a prova sempre que houver CH), termo de responsabilidade assinado ou OS de emergência
+function osPodeLiberar(a) {
+  const p = (a.dados || {}).pedido || {}, f = osTestesFeitos(a), T = (p.testes || []).slice(); if ((p.bolsas || []).some(b => b.componente === 'CH') && !T.includes('prova')) T.push('prova');
+  if (p.urgencia === 'emergencia') return { ok: true, por: 'OS de emergência' };
+  if ((a.dados || {}).termoSem) return { ok: true, por: 'termo de responsabilidade assinado' };
+  const falta = T.filter(t => !f[t]); return falta.length || !T.length ? { ok: false, falta } : { ok: true, por: 'testes pré-transfusionais feitos' };
+}
+function osPasso(a) {
+  if (['concluido', 'cancelado'].includes(a.etapa)) return ETAPA_OS[a.etapa];
+  const u = osUnidades(a), L = osPodeLiberar(a);
+  if (!u.reservadas.length && !u.transfundidas.length) return L.ok ? 'reservar a bolsa' : 'testes pré-transfusionais';
+  if (u.reservadas.some(x => !liberadaOS(x))) return L.ok ? 'liberar a bolsa' : 'testes pré-transfusionais';
+  if (u.reservadas.length) return ['entregue', 'retirada'].includes(a.etapa) ? 'confirmar a transfusão' : 'saída e entrega';
+  return 'concluir a OS';
+}
+const liberadaOS = u => { const D = u.dados || {}; return D.liberadaTx || (D.reservaInfo || {}).liberadoEm; };
+function pintarOS() {
+  const A = (E.osD || {}).atendimentos || [], f = E.osFiltro;
+  const L = A.filter(a => f === 'todas' ? true : f === 'encerradas' ? ['concluido', 'cancelado'].includes(a.etapa) : !['concluido', 'cancelado'].includes(a.etapa));
+  const UR = { emergencia: 'al', urgente: 'al', reserva: '', rotina: '' };
+  raiz.innerHTML = '<main class="tela tela-media"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div>' +
+    '<header class="topo"><div class="t"><span>Ordem de serviço do receptor</span><b>Transfusão</b></div><button class="pill escura" data-acao="os-nova">+ Nova OS</button></header>' +
+    '<p class="nota">Cada OS reúne o pedido, os testes pré-transfusionais, a reserva, a liberação, a saída e a transfusão. Nada é impresso: a OS, o termo e os laudos ficam em PDF.</p>' +
+    '<div class="filtros">' + [['abertas', 'Em andamento'], ['encerradas', 'Encerradas'], ['todas', 'Todas']].map(([k, t]) => '<button class="filtro' + (f === k ? ' on' : '') + '" data-acao="os-filtro" data-v="' + k + '">' + t + '</button>').join('') + '</div>' +
+    '<section class="cartao"><h3>' + L.length + (L.length === 1 ? ' OS' : ' OS') + '</h3>' + (L.length ? L.map(a => { const p = (a.dados || {}).pedido || {};
+      return '<button class="item" data-acao="os-ver" data-id="' + esc(a.id) + '"><span><b>' + esc(a.paciente || 'sem paciente') + (p.urgencia ? ' <span class="chip ' + (UR[p.urgencia] || '') + '">' + esc((URG_OS.find(x => x[0] === p.urgencia) || [0, ''])[1]) + '</span>' : '') + '</b><small>OS ' + esc(a.id) + ' · ' + esc(a.destino || '') + ' · ' + esc(br(String(a.criado).slice(0, 10))) + ' · ' + esc(osPasso(a)) + '</small></span><i>›</i></button>'; }).join('') : '<p class="vazio">Nenhuma OS.</p>') + '</section></div></main>';
+}
+function osAtual(id) { return ((E.osD || {}).atendimentos || []).find(x => x.id === id); }
+function telaOSver(id) {
+  const a = osAtual(id); if (!a) return pintarOS(); E.osAberta = id;
+  const D = a.dados || {}, p = D.pedido || {}, P = p.paciente || {}, V = p.vet || {}, R = p.responsavel || {}, fim = ['concluido', 'cancelado'].includes(a.etapa);
+  const f = osTestesFeitos(a), L = osPodeLiberar(a), U = osUnidades(a), urg = (URG_OS.find(x => x[0] === p.urgencia) || [0, 'não informada'])[1];
+  const passo = (n, t, ok, corpo) => '<section class="cartao os-passo' + (ok ? ' ok' : '') + '"><h3><i>' + (ok ? '✓' : n) + '</i>' + t + '</h3>' + corpo + '</section>';
+  const dl = L2 => '<dl class="os-dl">' + L2.filter(x => x[1]).map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>';
+  const arqs = (D.arquivos || []).map(x => '<a class="btn sec2 peq" href="https://drive.google.com/file/d/' + esc(x.id) + '/view" target="_blank" rel="noopener">' + esc(x.nome) + '</a>').join('');
+  // 1. OS
+  let h = passo(1, 'Ordem de serviço', true, dl([['Receptor', [a.paciente, P.especie, P.raca, P.peso ? P.peso + ' kg' : '', P.ht ? 'Ht ' + P.ht + '%' : ''].filter(Boolean).join(' · ')], ['Responsável', [R.nome, R.telefone].filter(Boolean).join(' · ')], ['Clínica', a.destino], ['Médico veterinário', [V.nome, V.crmv].filter(Boolean).join(' · ')], ['Urgência', urg + (p.reservaPara ? ' · ' + p.reservaPara.replace(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d).*/, '$3/$2 às $4') : '')], ['Hemocomponentes', (p.bolsas || []).map(b => b.qtd + ' ' + b.componente).join(' + ')], ['Indicação', p.indicacao], ['Observações', p.obs]]) +
+    '<div class="mini-bts">' + (fim ? '' : '<button class="btn sec2 peq" data-acao="os-editar" data-id="' + a.id + '">Editar</button>') + ((D.arquivos || []).some(x => x.tipo === 'os') ? '' : '<button class="btn sec2 peq" data-acao="os-pdf" data-id="' + a.id + '">Gerar o PDF da OS</button>') + arqs + '</div>');
+  // 2. testes pré-transfusionais, ou termo, ou emergência
+  const T = (p.testes || []).length ? p.testes : ['prova'];
+  h += passo(2, 'Testes pré-transfusionais', L.ok, '<div class="mini-bts">' + T.map(t => '<button class="btn ' + (f[t] ? 'sec2' : '') + ' peq" data-acao="os-laudo" data-id="' + a.id + '" data-v="' + (t === 'prova' ? 'compat' : t) + '">' + esc((TESTES_OS.find(x => x[0] === t) || [0, t])[1]) + (f[t] ? ' ✓' : '') + '</button>').join('') + '</div>' +
+    (D.termoSem ? '<p class="nota">Termo de responsabilidade assinado por ' + esc(D.termoSem.vet) + ' e ' + esc(D.termoSem.resp) + ' em ' + esc(br(String(D.termoSem.em).slice(0, 10))) + '. Liberada sem os testes.</p>' : p.urgencia === 'emergencia' ? '<p class="nota">OS de emergência: a bolsa pode ser liberada antes dos testes.</p>' :
+      '<p class="nota">Sem os testes, a bolsa só é liberada com o termo de responsabilidade assinado pelo médico veterinário e pelo responsável, ou com a OS de emergência.</p>' + (fim ? '' : '<div class="mini-bts"><button class="btn sec2 peq" data-acao="os-termo" data-id="' + a.id + '">Termo de responsabilidade (sem os testes)</button></div>')));
+  // 3. reserva
+  const comps = (p.bolsas || []).map(b => b.componente), livres = ((E.osD || {}).unidades || []).filter(u => u.situacao === 'disponivel' && (!comps.length || comps.includes(u.componente))).sort((x, y) => String(x.validade || '9').localeCompare(String(y.validade || '9')));
+  const linhaU = (u, extra) => { const an = animalDe(u.animal_id) || {}; return '<div class="os-u"><span><b>' + esc(u.id) + '</b><small>' + esc([an.nome || (u.dados || {}).doador, tipoTxt(an), u.volume_ml ? u.volume_ml + ' mL' : '', u.validade ? 'vence ' + br(String(u.validade).slice(0, 10)) : ''].filter(Boolean).join(' · ')) + '</small></span>' + (extra || '') + '</div>'; };
+  h += passo(3, 'Reserva da bolsa', U.reservadas.length || U.transfundidas.length, (U.reservadas.length ? U.reservadas.map(u => linhaU(u, '<span class="chip ' + (liberadaOS(u) ? 'ok' : '') + '">' + (liberadaOS(u) ? 'Liberada' : 'Reservada') + '</span>')).join('') : '') +
+    (fim ? '' : '<details class="os-esc"' + (U.reservadas.length ? '' : ' open') + '><summary>Reservar ' + (U.reservadas.length ? 'mais uma bolsa' : 'a bolsa') + '</summary>' + (livres.length ? livres.slice(0, 30).map(u => linhaU(u, '<button class="btn peq" data-acao="os-reservar" data-id="' + a.id + '" data-v="' + esc(u.id) + '">Reservar</button>')).join('') : '<p class="vazio">Nenhuma bolsa disponível' + (comps.length ? ' de ' + comps.join(', ') : '') + '.</p>') + '</details>'));
+  // 4. liberação
+  const pend = U.reservadas.filter(u => !liberadaOS(u));
+  h += passo(4, 'Liberação', U.reservadas.length && !pend.length || (!U.reservadas.length && U.transfundidas.length), !U.reservadas.length ? '<p class="nota">Reserve a bolsa primeiro.</p>' : pend.length ? (L.ok ? '<p class="nota">Liberação permitida: ' + esc(L.por) + '.</p>' + pend.map(u => linhaU(u, '<button class="btn peq" data-acao="os-liberar" data-id="' + a.id + '" data-v="' + esc(u.id) + '">Liberar</button>')).join('') : '<p class="nota">Falta ' + esc((L.falta || ['a prova de compatibilidade']).map(t => (TESTES_OS.find(x => x[0] === t) || [0, t])[1].toLowerCase()).join(' e ')) + ', o termo de responsabilidade ou a OS de emergência.</p>') : '<p class="nota">Bolsa liberada.</p>');
+  // 5. saída e entrega
+  h += passo(5, 'Saída e entrega', ['retirada', 'entregue', 'concluido'].includes(a.etapa), '<p class="nota">Situação: ' + esc(ETAPA_OS[a.etapa] || a.etapa) + (a.remessa_id ? ' · caixa ' + esc(a.remessa_id) : '') + '. Etiquetas, embalagem, motoboy ou Uber e entrega ficam na Logística.</p><div class="mini-bts"><button class="btn sec2 peq" data-acao="os-logistica" data-id="' + a.id + '">Abrir na Logística</button></div>');
+  // 6. transfusão confirmada (no dia seguinte) e conclusão
+  h += passo(6, 'Transfusão', fim || (U.transfundidas.length && !U.reservadas.length), (U.transfundidas.length ? U.transfundidas.map(u => linhaU(u, '<span class="chip ok">Transfundida</span>')).join('') : '') +
+    U.reservadas.filter(liberadaOS).map(u => linhaU(u, '<button class="btn peq" data-acao="os-transf" data-id="' + a.id + '" data-v="' + esc(u.id) + '">Transfundida</button>')).join('') +
+    (fim ? '<p class="nota">OS ' + esc(ETAPA_OS[a.etapa]) + '.</p>' : (U.transfundidas.length && !U.reservadas.length ? '<div class="mini-bts"><button class="btn peq" data-acao="os-concluir" data-id="' + a.id + '">Concluir a OS</button></div>' : '<p class="nota">Confirme a transfusão quando a clínica avisar, normalmente no dia seguinte. A bolsa sai do estoque e o registro fica guardado para o financeiro.</p>')));
+  raiz.innerHTML = '<main class="tela tela-media"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="os-lista">‹ Transfusão</button></div>' +
+    '<header class="topo"><div class="t"><span>OS ' + esc(a.id) + ' · ' + esc(ETAPA_OS[a.etapa] || a.etapa) + '</span><b>' + esc(a.paciente || 'sem paciente') + '</b></div></header>' + h + '</div></main>';
+}
+async function osRecarregar(id) { E.osD = await estoqueTx(true); if (id) telaOSver(id); else pintarOS(); }
+// nova OS (ou edição): vem preenchida pelo cálculo da HemoCalculadora quando houver
+function formOS(id) {
+  const a = id ? osAtual(id) : null, p = a ? (a.dados || {}).pedido || {} : {}, P = p.paciente || {}, V = p.vet || {}, R = p.responsavel || {}, T = !a && E.tx && E.tx.paciente ? E.tx : null;
+  const rc = (E.rec || []).find(x => x.id === ((a && (a.dados || {}).receptorId) || (T && T.receptor))) || null, d = rc ? rc.dados : {};
+  const v = (x, ...alt) => [x].concat(alt).find(y => y != null && String(y).trim() !== '') || '';
+  const urg = p.urgencia || 'rotina', qtd = c => ((p.bolsas || []).find(b => b.componente === c) || {}).qtd || (!a && c === 'CH' ? 1 : 0), tes = p.testes || (a ? [] : ['tipagem', 'prova']);
+  abrirFolha(a ? 'Editar a OS ' + a.id : 'Nova OS',
+    '<div class="grade">' + campo('osPac', 'Receptor', inp('osPac', v(a && a.paciente, d.nome, T && T.paciente), 'list="osRecL" placeholder="nome do paciente"') + '<datalist id="osRecL">' + (E.rec || []).map(r => '<option value="' + esc(r.dados.nome + (r.dados.responsavel ? ' · ' + r.dados.responsavel : '')) + '">').join('') + '</datalist>', 'larga') +
+    campo('osEsp', 'Espécie', '<select id="osEsp"><option>Canina</option><option' + (/fel|gat/i.test(v(P.especie, d.especie, T && T.esp)) ? ' selected' : '') + '>Felina</option></select>') +
+    campo('osPeso', 'Peso (kg)', inp('osPeso', v(P.peso, d.peso, T && T.peso), 'inputmode="decimal"')) + campo('osHt', 'Ht (%)', inp('osHt', v(P.ht, T && T.rec), 'inputmode="decimal"')) +
+    campo('osRaca', 'Raça', inp('osRaca', v(P.raca, d.raca, T && T.raca))) +
+    campo('osResp', 'Responsável', inp('osResp', v(R.nome, d.responsavel, T && T.responsavel))) + campo('osTel', 'Telefone do responsável', inp('osTel', v(R.telefone, d.telefone), 'inputmode="tel"')) +
+    campo('osCli', 'Clínica', inp('osCli', v(a && a.destino, d.clinica, T && T.clinica), 'list="osCliL" placeholder="comece a digitar"') + '<datalist id="osCliL"></datalist>', 'larga') +
+    campo('osVet', 'Médico veterinário', inp('osVet', v(V.nome, d.veterinario, T && T.veterinario))) + campo('osCrmv', 'CRMV', inp('osCrmv', v(V.crmv, d.crmv, T && T.crmv))) + '</div>' +
+    '<label class="rot">Urgência</label><div class="filtros os-urg">' + URG_OS.map(([k, t]) => '<button type="button" class="filtro' + (urg === k ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div>' +
+    '<div id="osResBox"' + (urg === 'reserva' ? '' : ' hidden') + '>' + campo('osResPara', 'Cirurgia ou procedimento em', '<input type="datetime-local" id="osResPara" value="' + esc(String(p.reservaPara || '').slice(0, 16)) + '">') + '</div>' +
+    '<label class="rot">Hemocomponentes</label><div class="grade">' + COMP_OS.map(c => campo('osQ' + c, c, '<input id="osQ' + c + '" type="number" min="0" max="9" value="' + qtd(c) + '">')).join('') + '</div>' +
+    '<label class="rot">Testes pré-transfusionais</label><div class="filtros os-tes">' + TESTES_OS.map(([k, t]) => '<button type="button" class="filtro' + (tes.includes(k) ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div>' +
+    campo('osInd', 'Indicação clínica', '<textarea id="osInd" rows="2">' + esc(v(p.indicacao)) + '</textarea>') + campo('osObs', 'Observações', '<textarea id="osObs" rows="2">' + esc(v(p.obs)) + '</textarea>') +
+    '<div class="acoes-form"><button class="btn" id="osSalvar">' + (a ? 'Salvar' : 'Abrir a OS') + '</button></div>', () => {
+      document.querySelectorAll('.os-tes .filtro').forEach(b => b.onclick = () => b.classList.toggle('on'));
+      let u0 = urg; document.querySelectorAll('.os-urg .filtro').forEach(b => b.onclick = () => { document.querySelectorAll('.os-urg .filtro').forEach(x => x.classList.toggle('on', x === b)); u0 = b.dataset.v; $('#osResBox').hidden = u0 !== 'reserva'; });
+      const enche = () => { $('#osCliL').innerHTML = (E.cliCache || []).filter(x => x.ativo !== false).map(x => '<option value="' + esc(x.nome) + '">').join(''); };
+      if (E.cliCache) enche(); else api('cliDados', E.sessao).then(r => { E.cliCache = r.clinicas || []; enche(); }).catch(() => {});
+      // receptor do cadastro escolhido na lista: completa os campos vazios
+      $('#osPac').addEventListener('change', () => { const r = (E.rec || []).find(x => semAc(x.dados.nome + (x.dados.responsavel ? ' · ' + x.dados.responsavel : '')) === semAc(vl('osPac'))); if (!r) return; const d2 = r.dados; $('#osPac').value = d2.nome; $('#osPac').dataset.rec = r.id;
+        [['osPeso', d2.peso], ['osRaca', d2.raca], ['osResp', d2.responsavel], ['osTel', d2.telefone], ['osCli', d2.clinica], ['osVet', d2.veterinario], ['osCrmv', d2.crmv]].forEach(([k, x]) => { if (x && !vl(k)) $('#' + k).value = x; }); if (/fel/i.test(d2.especie || '')) $('#osEsp').value = 'Felina'; });
+      $('#osCli').addEventListener('change', () => { const c = (E.cliCache || []).find(x => semAc(x.nome) === semAc(vl('osCli'))), v0 = c && (c.vets || [])[0]; if (v0 && !vl('osVet')) { $('#osVet').value = v0.nome || ''; $('#osCrmv').value = v0.crmv || ''; } });
+      if (rc) $('#osPac').dataset.rec = rc.id;
+      $('#osSalvar').onclick = ev => salvando(ev.currentTarget, async () => {
+        const pac = vl('osPac'), cli = vl('osCli'); if (!pac) throw new Error('Informe o receptor.'); if (!cli) throw new Error('Informe a clínica.');
+        const bolsas = COMP_OS.map(c => ({ componente: c, qtd: +($('#osQ' + c).value || 0) })).filter(b => b.qtd > 0); if (!bolsas.length) throw new Error('Informe ao menos um hemocomponente.');
+        const testes = [...document.querySelectorAll('.os-tes .filtro.on')].map(x => x.dataset.v);
+        // receptor: usa o do cadastro (completando o que faltava) ou cadastra
+        const dadosRec = { nome: pac, especie: $('#osEsp').value, raca: vl('osRaca'), peso: vl('osPeso'), responsavel: vl('osResp'), telefone: vl('osTel'), clinica: cli, veterinario: vl('osVet'), crmv: vl('osCrmv') };
+        let recId = $('#osPac').dataset.rec || ((E.rec || []).find(x => semAc(x.dados.nome) === semAc(pac) && (!dadosRec.responsavel || !x.dados.responsavel || semAc(x.dados.responsavel) === semAc(dadosRec.responsavel))) || {}).id || '';
+        if (recId) await completarReceptor(recId, dadosRec, true); else { const r = await api('estReceptorSalvar', E.sessao, Object.assign({ fontes: ['os'] }, dadosRec)); recId = r.id; E.rec = (E.rec || []).concat([r]); }
+        const o = { id: a ? a.id : undefined, receptorId: recId, clinica: cli, paciente: pac, pedido: { urgencia: u0, reservaPara: u0 === 'reserva' ? vl('osResPara') : '', bolsas, testes, indicacao: vl('osInd'), obs: vl('osObs'),
+          paciente: { nome: pac, especie: $('#osEsp').value, raca: vl('osRaca'), peso: vl('osPeso'), ht: vl('osHt'), receptorId: recId }, responsavel: { nome: vl('osResp'), telefone: vl('osTel') }, vet: { nome: vl('osVet'), crmv: vl('osCrmv') } } };
+        if (!a && T && T.at && osAtual(T.at)) o.id = T.at;
+        const r = await api('estOsSalvar', E.sessao, o); fecharFolha(); toast(a ? 'OS salva.' : 'OS ' + r.id + ' aberta.'); await osRecarregar(r.id);
+        if (!a) osPdf(r.id, true).catch(() => {});
+      });
+    });
+}
+// completa o cadastro do receptor só com o que estiver vazio (o que já existe não muda)
+async function completarReceptor(id, P, quieto) {
+  const rc = (E.rec || []).find(x => x.id === id); if (!rc) return null;
+  const d = Object.assign({}, rc.dados), mud = [];
+  ['especie', 'raca', 'sexo', 'idade', 'peso', 'responsavel', 'telefone', 'clinica', 'veterinario', 'crmv'].forEach(k => { const v = String((P || {})[k] || '').trim(); if (v && !String(d[k] || '').trim()) { d[k] = v; mud.push(k); } });
+  if (!mud.length) return rc;
+  const r = await api('estReceptorSalvar', E.sessao, Object.assign({}, d, { id })); E.rec = (E.rec || []).map(x => x.id === id ? r : x);
+  if (!quieto) toast('Cadastro de ' + d.nome + ' completado com o que faltava.', 4000); return r;
+}
+// PDF da OS: vai para o Drive do receptor e fica listado na OS
+async function osPdf(id, quieto) {
+  const a = osAtual(id); if (!a) return; const D = a.dados || {}, p = D.pedido || {}, P = p.paciente || {}, V = p.vet || {}, R = p.responsavel || {};
+  const L2 = [['Receptor', [a.paciente, P.especie, P.raca].filter(Boolean).join(' · ')], ['Peso', P.peso ? P.peso + ' kg' : ''], ['Ht', P.ht ? P.ht + '%' : ''], ['Responsável', R.nome], ['Telefone', R.telefone], ['Clínica', a.destino], ['Médico veterinário', V.nome], ['CRMV', V.crmv],
+    ['Urgência', (URG_OS.find(x => x[0] === p.urgencia) || [0, ''])[1]], ['Reserva para', p.reservaPara ? p.reservaPara.replace('T', ' ') : ''], ['Hemocomponentes', (p.bolsas || []).map(b => b.qtd + ' ' + b.componente).join(' + ')], ['Testes', (p.testes || []).map(t => (TESTES_OS.find(x => x[0] === t) || [0, t])[1]).join(', ') || 'não solicitados']].filter(x => x[1]);
+  const html = '<div style="width:794px;padding:56px;background:#fff;font-family:\'Proza Libre\',serif;color:#2b2320"><div class="pp-cab"><i class="lg-hor"></i><div style="text-align:right"><span style="font-size:12px;letter-spacing:.14em;color:#A83D3D;font-weight:700">ORDEM DE SERVIÇO · TRANSFUSÃO</span><br><b style="font-size:22px;color:#5F130F">OS ' + esc(a.id) + '</b><br><small>Aberta em ' + esc(new Date(a.criado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })) + ' por ' + esc(a.criado_por || '') + '</small></div></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px 18px;margin-top:18px">' + L2.map(([k, v]) => '<div><small style="display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8a7a6e">' + esc(k) + '</small><b style="font-size:14px">' + esc(v) + '</b></div>').join('') + '</div>' +
+    (p.indicacao ? '<p style="margin-top:18px;font-size:14px"><b>Indicação clínica:</b> ' + esc(p.indicacao) + '</p>' : '') + (p.obs ? '<p style="font-size:14px"><b>Observações:</b> ' + esc(p.obs) + '</p>' : '') + '</div>';
+  const b64 = await pdfDeHtml(html), nome = 'OS ' + a.id + ' · ' + (a.paciente || '') + '.pdf';
+  const arq = await api('salvarArquivo', E.sessao, 'receptor', nome, 'application/pdf', b64, false);
+  await api('estOsSalvar', E.sessao, { id, arquivo: { id: arq.id, nome: 'PDF da OS', tipo: 'os' } });
+  if (!quieto) { entregarBlob(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'application/pdf' }), nome); await osRecarregar(id); }
+}
+async function pdfDeHtml(html) {
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-30000px;top:0;width:794px'; box.innerHTML = html; document.body.appendChild(box);
+  try {
+    if (!window.htmlToImage) await carregarScript(LIB_IMG); if (!window.PDFLib) await carregarScript(LIB_PDF); if (document.fonts) await document.fonts.ready;
+    const el = box.firstElementChild, Hh = Math.max(1123, Math.ceil(el.getBoundingClientRect().height)), op = { width: 794, height: Hh, pixelRatio: 2, quality: 0.92, backgroundColor: '#ffffff' };
+    try { await htmlToImage.toJpeg(el, op); } catch (_) {}
+    const url = await htmlToImage.toJpeg(el, op), pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(bytesDeUrl(url)), pgH = 1123, n = Math.ceil(Hh / pgH);
+    for (let k = 0; k < n; k++) { const pg = pdf.addPage([595.28, 841.89]), e2 = 595.28 / 794; pg.drawImage(img, { x: 0, y: 841.89 - (Hh - k * pgH) * e2, width: 595.28, height: Hh * e2 }); }
+    const u8 = await pdf.save(); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s);
+  } finally { box.remove(); }
+}
+// termo de responsabilidade quando o médico veterinário e o responsável optam por não fazer os testes (texto provisório)
+function textoTermoSem(a) {
+  const p = (a.dados || {}).pedido || {};
+  return 'Nós, médico veterinário responsável pelo atendimento e responsável pelo paciente ' + (a.paciente || '') + ', declaramos que fomos informados pelo CVH de que a tipagem sanguínea e a prova de compatibilidade reduzem o risco de reação transfusional, e que optamos por realizar a transfusão de ' + (p.bolsas || []).map(b => b.qtd + ' ' + b.componente).join(' + ') + ' sem esses testes. Assumimos a responsabilidade por essa decisão e pelas reações que possam ocorrer em consequência dela.';
+}
+function padAssinatura(cv) {
+  const x = cv.getContext('2d'), r = () => cv.getBoundingClientRect(); let on = false; cv.dataset.vazio = '1';
+  const ps = e => { const b = r(), t = e.touches ? e.touches[0] : e; return [(t.clientX - b.left) * cv.width / b.width, (t.clientY - b.top) * cv.height / b.height]; };
+  x.lineWidth = 3; x.lineCap = 'round'; x.strokeStyle = '#2b2320';
+  cv.onpointerdown = e => { on = true; cv.setPointerCapture(e.pointerId); const [a, b] = ps(e); x.beginPath(); x.moveTo(a, b); };
+  cv.onpointermove = e => { if (!on) return; const [a, b] = ps(e); x.lineTo(a, b); x.stroke(); cv.dataset.vazio = ''; };
+  cv.onpointerup = cv.onpointercancel = () => { on = false; };
+}
+function formTermoSem(id) {
+  const a = osAtual(id); if (!a) return; const p = (a.dados || {}).pedido || {}, V = p.vet || {}, R = p.responsavel || {};
+  abrirFolha('Termo de responsabilidade', '<p class="nota">' + esc(textoTermoSem(a)) + '</p><div class="grade">' + campo('tsVet', 'Médico veterinário', inp('tsVet', V.nome || '')) + campo('tsCrmv', 'CRMV', inp('tsCrmv', V.crmv || '')) + campo('tsResp', 'Responsável', inp('tsResp', R.nome || '')) + campo('tsCpf', 'CPF do responsável', inp('tsCpf', '', 'inputmode="numeric"')) + '</div>' +
+    '<label class="rot">Assinatura do médico veterinário</label><canvas id="tsCv1" class="os-ass" width="900" height="260"></canvas><label class="rot">Assinatura do responsável</label><canvas id="tsCv2" class="os-ass" width="900" height="260"></canvas>' +
+    '<div class="acoes-form"><button class="btn" id="tsOk">Assinar e salvar o PDF</button></div>', () => {
+      padAssinatura($('#tsCv1')); padAssinatura($('#tsCv2'));
+      $('#tsOk').onclick = ev => salvando(ev.currentTarget, async () => {
+        const vet = vl('tsVet'), resp = vl('tsResp'); if (!vet || !resp) throw new Error('Informe o médico veterinário e o responsável.');
+        if ($('#tsCv1').dataset.vazio || $('#tsCv2').dataset.vazio) throw new Error('Faltam as duas assinaturas.');
+        const agora = new Date(), q = agora.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        const html = '<div style="width:794px;padding:56px;background:#fff;font-family:\'Proza Libre\',serif;color:#2b2320"><div class="pp-cab"><i class="lg-hor"></i><div style="text-align:right"><span style="font-size:12px;letter-spacing:.14em;color:#A83D3D;font-weight:700">TERMO DE RESPONSABILIDADE</span><br><b style="font-size:20px;color:#5F130F">Transfusão sem os testes pré-transfusionais</b><br><small>OS ' + esc(a.id) + ' · ' + esc(q) + '</small></div></div>' +
+          '<p style="font-size:15px;line-height:1.6;margin-top:24px;text-align:justify">' + esc(textoTermoSem(a)) + '</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:40px">' +
+          [[$('#tsCv1'), vet + (vl('tsCrmv') ? ' · ' + vl('tsCrmv') : ''), 'Médico veterinário'], [$('#tsCv2'), resp + (vl('tsCpf') ? ' · CPF ' + vl('tsCpf') : ''), 'Responsável']].map(([cv, n, t]) => '<div style="text-align:center"><img src="' + cv.toDataURL('image/png') + '" style="width:100%;height:110px;object-fit:contain;border-bottom:1px solid #2b2320"><b style="display:block;margin-top:6px">' + esc(n) + '</b><small>' + t + '</small></div>').join('') + '</div></div>';
+        const b64 = await pdfDeHtml(html), arq = await api('salvarArquivo', E.sessao, 'receptor', 'Termo de responsabilidade OS ' + a.id + '.pdf', 'application/pdf', b64, false);
+        await api('estOsSalvar', E.sessao, { id, termoSem: { vet, crmv: vl('tsCrmv'), resp, arquivo: arq.id }, arquivo: { id: arq.id, nome: 'Termo de responsabilidade', tipo: 'termo' } });
+        fecharFolha(); toast('Termo assinado e salvo em PDF.'); await osRecarregar(id);
+      });
+    });
+}
+
 const MODS = [
   { k: 'carteiras', t: 'Carteiras', d: 'Vacinas, vermífugos, doações e lembretes', ic: svgIc('<path d="M7.2 3.5h10.3A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5H7.2A2.7 2.7 0 0 1 4.5 17.8V6.2A2.7 2.7 0 0 1 7.2 3.5z"/><path d="M8.2 3.6v16.8"/><path d="M11 8h5.2M11 10.7h3.6"/><circle cx="13.6" cy="15.6" r="1.7"/>') },
   { k: 'transfusao', perm: 'calculadora', t: 'HemoCalculadora', d: 'CH, CP, PFC e crio, com leitura do hemograma por IA e mensagem pronta', ic: svgIc('<path d="M7.200 8.800H12.800C15.200 8.800 16.300 10.300 16 12.200C15.800 13.400 15.300 14 15.600 15.300C15.900 16.500 16.500 17.200 16.300 18.700C16 20.600 14.700 21.500 12.600 21.500H7.400C5.300 21.500 4 20.600 3.700 18.700C3.500 17.200 4.100 16.500 4.400 15.300C4.700 14 4.200 13.400 4 12.200C3.700 10.300 4.800 8.800 7.200 8.800z"/><path d="M7.500 8.800V6.300M10 8.800V5.400C10 3.900 9 3 7.700 3M12.500 8.800V6.300"/><path d="M19.300 2.800v4.400M17.100 5h4.400"/>') },
   { k: 'fichas', t: 'Fichas de doação', d: 'Ficha de coleta com assinatura eletrônica', ic: svgIc('<rect x="5" y="4.500" width="14" height="16.500" rx="2"/><path d="M9 4.500V3.500h6v1M9 9.500h6M9 13h6"/><path d="M8.500 17.500c1-1.600 1.700-1.600 2.200-.4.400 1 1 1 1.700-.2.400-.7 1-.7 2.100.6"/>') },
+  { k: 'os', perm: ['estoque', 'calculadora', 'laudos', 'receptores'], t: 'Transfusão', d: 'OS do receptor: testes pré-transfusionais, reserva, liberação, saída e transfusão', ic: svgIc('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 12.5l2.5 2.5 4.5-5"/>') },
+  { k: 'estacaoint', perm: 'estoque', t: 'Estação Intensivet', d: 'Atalho para o estoque, os registros, os equipamentos e os celulares da Intensivet', ic: svgIc('<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6.5h1.5M9 13.5h1.5"/>') },
   { k: 'estoque', perm: 'estoque', t: 'Estoque', d: 'Bolsas prontas, liberação, validades, remessas e Intensivet', ic: svgIc('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 4v16"/>') },
   { k: 'producao', perm: ['producao', 'estoque'], t: 'Produção', d: 'Bancada: coletas para produzir, fracionamento, CRIO, congelamento e etiquetas', ic: svgIc('<rect x="2.8" y="6" width="8.4" height="12" rx="2.6"/><path d="M5.6 6V3.8M8.4 6V3.8M2.8 12h8.4"/><rect x="15.2" y="3.2" width="6" height="7.4" rx="1.9"/><rect x="15.2" y="13.4" width="6" height="7.4" rx="1.9"/><path d="M11.2 9.4c2.2 0 2-2.5 4-2.5M11.2 14.6c2.2 0 2 2.5 4 2.5M15.2 7.6h6M15.2 17.6h6"/>') },
   { k: 'laudos', perm: 'laudos', t: 'Laudos de exames', d: 'IDEXX, TECSA, tipagem, FIV e FeLV, Coombs e compatibilidade, assinados e enviados ao responsável', ic: svgIc('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M9.500 17l1.700-3 1.600 2 1.500-4 1.200 2"/>') },
@@ -8550,7 +8745,15 @@ function pacienteDoTexto(tx) {
 function pacDaIA(r) { const p = (r && r.paciente) || {}, P = {}; ['nome', 'raca', 'sexo', 'idade', 'responsavel', 'veterinario'].forEach(k => { if (p[k]) P[k] = String(p[k]); }); if (p.peso) P.peso = String(p.peso).replace('.', ','); const e = p.especie || (r && r.especie) || ''; if (/felin|gat/i.test(e)) P.esp = 'Gato'; else if (/canin|c[ãa]o/i.test(e)) P.esp = 'Cão'; return P; }
 // aplica o que foi lido do laudo no cálculo (o nome não precisa ser perguntado depois)
 function aplicarPacTx(T, P) {
-  if (!P) return; if (P.nome) T.paciente = P.nome; if (P.esp) { T.esp = P.esp; T.fator = String(TX_FATOR[P.esp] || T.fator || ''); } if (P.peso && !numTx(T.peso)) T.peso = P.peso;
+  if (!P) return;
+  // exame com cabeçalho num cálculo que já tem paciente: pergunta se é o mesmo animal; sendo, mantém o nome do cálculo e só completa o que faltava
+  const atual = T.paciente || ((E.rec || []).find(x => x.id === T.receptor) || { dados: {} }).dados.nome || '';
+  if (P.nome && atual && semAc(P.nome).trim() !== semAc(atual).trim()) {
+    if (confirm('O exame é de ' + P.nome + '. O cálculo está com ' + atual + '. É o mesmo animal?')) { P = Object.assign({}, P); delete P.nome; }
+    else { T.receptor = ''; T.orcId = ''; T.pacLaudo = null; }
+  }
+  if (T.receptor) completarReceptor(T.receptor, Object.assign({}, P, { especie: P.esp === 'Gato' ? 'Felina' : P.esp === 'Cão' ? 'Canina' : '' })).catch(() => {});
+  if (P.nome) T.paciente = P.nome; if (P.esp) { T.esp = P.esp; T.fator = String(TX_FATOR[P.esp] || T.fator || ''); } if (P.peso && !numTx(T.peso)) T.peso = P.peso;
   ['raca', 'sexo', 'idade', 'responsavel', 'veterinario', 'crmv'].forEach(k => { if (P[k]) T[k] = P[k]; }); if (P.clinica && !T.clinica) T.clinica = P.clinica; T.pacLaudo = P.nome ? Object.assign({}, P) : T.pacLaudo;
 }
 function pintarHemoIA() {
@@ -9355,6 +9558,7 @@ function sairModulo(b) {
     E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = null; return telaHome(); }
   const eraTcle = E.modAberto === 'tcle', eraLaudo = E.modAberto === 'laudos', doador = E.modAberto === 'fichas' ? E.animal : null, receita = E.modAberto === 'receitas' ? E.animal : null, hist = E.modAberto === 'historico' ? E.animal : null, laudo = E.modAberto === 'laudos' ? E.animal : null;
   E.ponte = null; E.modSujo = false; E.modAberto = null;
+  if (eraLaudo && E.osVolta) { const id = E.osVolta; E.osVolta = null; E.modulo = 'os'; telaOS().then(() => telaOSver(id)); return; }
   if (laudo && animalDe(laudo)) telaLaudos(laudo); else if (E.modAberto === null && eraLaudo && E.laudoVolta === 'inicio') { E.laudoVolta = ''; E.modulo = 'laudos'; telaInicio(); } else if (E.modAberto === null && eraLaudo) telaLaudos(null); else if (hist && animalDe(hist)) telaHistorico(hist); else if (receita && animalDe(receita)) telaReceitas(receita); else if (doador && animalDe(doador)) telaFichas(doador); else telaInicio();   // da ficha volta para o painel de doações do doador
   // o termo assinado entra na carteira pelo servidor: recarrega os dados em segundo plano
   if (eraTcle) api('painelDados', E.sessao).then(d => { E.d = d; E.u = d.usuario; }).catch(() => {});
@@ -10851,7 +11055,7 @@ const ACOES = {
   },
   // bolsa maior que a necessidade: abre o fracionamento com o volume da dose e da margem (e o atendimento, se houver)
   'tx-outras': () => { E.txOutras = !E.txOutras; telaTransfusao(); },
-  'tx-rec-usar': b => { const rc = (E.rec || []).find(x => x.id === b.dataset.id); if (rc) { usarRecTx(E.tx, rc); telaTransfusao(); } },
+  'tx-rec-usar': b => { const rc = (E.rec || []).find(x => x.id === b.dataset.id); if (rc) { const L = Object.assign({}, E.tx.pacLaudo || {}); usarRecTx(E.tx, rc); if (L.nome) completarReceptor(rc.id, Object.assign(L, { especie: L.esp === 'Gato' ? 'Felina' : L.esp === 'Cão' ? 'Canina' : '' })).catch(() => {}); telaTransfusao(); } },
   'tx-rec-novo': () => { const T = E.tx || {};
     E.recNovoCb = r => { usarRecTx(E.tx, r, true); if (E.modulo === 'transfusao') telaTransfusao(); };
     formReceptor(null, { nome: T.paciente, especie: T.esp === 'Gato' ? 'Felina' : 'Canina', raca: T.raca, sexo: /^f/i.test(T.sexo || '') ? 'Fêmea' : /^m/i.test(T.sexo || '') ? 'Macho' : '', idade: T.idade, peso: T.peso, responsavel: T.responsavel, veterinario: T.veterinario, crmv: T.crmv, clinica: T.clinica }); },
@@ -10943,6 +11147,8 @@ const ACOES = {
     const m = MODS.find(x => x.k === b.dataset.k); if (!m || !(m.livre || pode(m.perm || m.k))) return;
     if (m.k === 'transfusao') { E.modulo = m.k; return telaTransfusao(); }
     if (m.k === 'pendencias') { E.modulo = m.k; return telaPendencias(); }
+    if (m.k === 'os') { E.modulo = m.k; return telaOS(); }
+    if (m.k === 'estacaoint') { E.abrirAba = 'int'; E.modulo = 'estoque'; return abrirModulo('estoque'); }
     if (m.k === 'escala') { E.modulo = m.k; return telaEscala(); }
     if (m.k === 'receptores') { E.modulo = m.k; return telaReceptores(); }
     if (m.k === 'auditoria') { E.modulo = m.k; return telaAuditoria(); }
@@ -11086,6 +11292,21 @@ const ACOES = {
   'es-cfg-ok': async b => { b.disabled = true; try { E.es = await api('escalaConfig', E.sessao, lerConfigEscala()); fecharFolha(); toast('Escala salva.'); E.d.naEscala = true; pintarEscala(); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
 
   'rec-novo': () => formReceptor(null),
+  'os-nova': () => formOS(),
+  'os-filtro': b => { E.osFiltro = b.dataset.v; pintarOS(); },
+  'os-ver': b => telaOSver(b.dataset.id),
+  'os-lista': () => { E.osAberta = null; telaOS(); },
+  'os-editar': b => formOS(b.dataset.id),
+  'os-pdf': async b => { b.disabled = true; b.textContent = 'Gerando…'; try { await osPdf(b.dataset.id); } catch (e) { toast(e.message, 6000); b.disabled = false; b.textContent = 'Gerar o PDF da OS'; } },
+  'os-laudo': b => { E.osVolta = b.dataset.id; laudoDoPedido(b.dataset.id, b.dataset.v); },
+  'os-termo': b => formTermoSem(b.dataset.id),
+  'os-reservar': async b => { const a = osAtual(b.dataset.id); b.disabled = true; try { await api('estUnidadeAcao', E.sessao, b.dataset.v, 'reservar', { reserva: 'Atendimento ' + a.id + ' · ' + (a.paciente || ''), atendimento: a.id }); toast('Bolsa ' + b.dataset.v + ' reservada.'); await osRecarregar(a.id); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'os-liberar': async b => { b.disabled = true; try { await api('estUnidadeAcao', E.sessao, b.dataset.v, 'liberarTx', {}); toast('Bolsa ' + b.dataset.v + ' liberada.'); await osRecarregar(b.dataset.id); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'os-transf': async b => { const a = osAtual(b.dataset.id), D = a.dados || {}, p = D.pedido || {};
+    if (!confirm('Confirmar que a bolsa ' + b.dataset.v + ' foi transfundida em ' + (a.paciente || 'o receptor') + '? Ela sai do estoque.')) return; b.disabled = true;
+    try { await api('estUnidadeAcao', E.sessao, b.dataset.v, 'transfundida', { receptor: { nome: a.paciente || '', id: D.receptorId || '', responsavel: (p.responsavel || {}).nome || '', especie: (p.paciente || {}).especie || '' }, clinica: a.destino || '' }); toast('Transfusão registrada.'); await osRecarregar(a.id); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'os-concluir': async b => { const a = osAtual(b.dataset.id); b.disabled = true; try { await api('estAtendimentoEtapa', E.sessao, a.id, a.etapa === 'entregue' && a.remessa_id ? 'guardadaConcluir' : 'concluido', {}); toast('OS concluída.'); await osRecarregar(a.id); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'os-logistica': b => { E.pedAbrir = b.dataset.id; E.modulo = 'transporte'; abrirModulo('transporte'); },
   'rec-sug': b => formReceptor(null, juntarRec(E.recSug[+b.dataset.v] || [])),
   'rec-abrir': b => formReceptor((E.rec || []).find(x => x.id === b.dataset.id)),
   'termo-tipo': b => { const x = TERMOS_TIPOS.find(t => t.k === b.dataset.k); if (!x || x.pronto) return; toast('O texto do ' + x.t.toLowerCase() + ' ainda não chegou. Assim que ele vier, o termo entra aqui com assinatura do CVH e do responsável.', 6000); },
