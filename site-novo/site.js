@@ -1,14 +1,41 @@
 // Site do CVH: menu do celular e carrossel de fotos
 (function () {
-  // tubo ao lado do título: a ponta do tubo fica na altura do meio do título
+  // tubo ao lado do título: começa encostado no fim do título e vai até a margem, na proporção do desenho.
+  // Título em uma linha: a ponta do tubo fica na altura do meio do título.
+  // Título que quebra em duas linhas: o tubo sai do fim da última linha; usa o desenho mais alto que couber.
   var titulos = document.querySelectorAll('.tit[data-y]');
+  var ALTOS = [['d1', 1.8, .844, 1], ['d4', 1.37, .986, 1], ['d2', 1.36, .94, 1], ['w1', 3.76, .447, 0]];
+  var linhas = function (h) {
+    var r = document.createRange(); r.selectNodeContents(h); var ls = [];
+    [].forEach.call(r.getClientRects(), function (q) { if (q.width < 2) return; var l = ls.filter(function (x) { return Math.abs(x.top - q.top) < q.height / 2; })[0];
+      if (l) { l.left = Math.min(l.left, q.left); l.right = Math.max(l.right, q.right); l.bottom = Math.max(l.bottom, q.bottom); } else ls.push({ top: q.top, bottom: q.bottom, left: q.left, right: q.right }); });
+    return ls.sort(function (a, b) { return a.top - b.top; });
+  };
   var alinhar = function () { titulos.forEach(function (t) {
-    var h = t.querySelector('h2'), im = t.querySelector('.mg img'); if (!im || !im.offsetHeight) return;
-    var y = parseFloat(t.dataset.y) * im.offsetHeight, m = h.offsetHeight / 2;
-    t.style.alignItems = 'flex-start'; h.style.marginTop = Math.max(0, y - m) + 'px'; im.style.marginTop = Math.max(0, m - y) + 'px';
+    var h = t.querySelector('h2'), mg = t.querySelector('.mg'), im = mg && mg.querySelector('img'); if (!im) return;
+    if (!im.dataset.src) im.dataset.src = im.getAttribute('src'), im.dataset.tr = im.style.transform || '';
+    t.classList.remove('quebra', 'esq'); h.style.maxWidth = h.style.marginTop = ''; mg.style.cssText = ''; im.style.marginTop = ''; im.style.transform = im.dataset.tr;
+    if (im.getAttribute('src') !== im.dataset.src) im.setAttribute('src', im.dataset.src);
+    var ls = linhas(h);
+    if (ls.length < 2) {
+      var y = parseFloat(t.dataset.y) * (mg.offsetWidth / parseFloat(t.dataset.r)), m = h.offsetHeight / 2;
+      t.style.alignItems = 'flex-start'; h.style.marginTop = Math.max(0, y - m) + 'px'; im.style.marginTop = Math.max(0, m - y) + 'px'; return;
+    }
+    t.classList.add('esq'); h.style.maxWidth = h.getBoundingClientRect().width + 'px'; t.classList.add('quebra');
+    ls = linhas(h); var tr = t.getBoundingClientRect(), ult = ls[ls.length - 1];
+    var x0 = ult.right - tr.left + 8, w = tr.width - x0, ym = (ult.top + ult.bottom) / 2 - tr.top;
+    var teto = -40; ls.slice(0, -1).forEach(function (l) { if (l.right > ult.right + 8) teto = Math.max(teto, l.bottom - tr.top + 4); });
+    var sobe = ym - teto, desce = ult.bottom - tr.top + 18 - ym;
+    var esc = ALTOS.concat([[t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0]]).filter(function (c) { var H = w / c[1]; return H * c[2] <= sobe && H * (1 - c[2]) <= desce; })[0]
+      || [t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0];
+    var H = w / esc[1];
+    if (esc[0] !== t.dataset.t) im.setAttribute('src', 'img/tubos/' + esc[0] + '.png');
+    im.style.transform = esc[3] ? 'scaleY(-1)' : '';
+    mg.style.left = x0 + 'px'; mg.style.width = w + 'px'; mg.style.top = (ym - H * esc[2]) + 'px';
   }); };
-  titulos.forEach(function (t) { var im = t.querySelector('.mg img'); if (im && !im.complete) im.addEventListener('load', alinhar); });
+  titulos.forEach(function (t) { var im = t.querySelector('.mg img'); if (im && !im.complete) im.addEventListener('load', function () { if (!t.classList.contains('quebra')) alinhar(); }); });
   alinhar(); window.addEventListener('resize', alinhar);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(alinhar);
   var bt = document.querySelector('.bt-menu'), menu = document.querySelector('.menu');
   if (bt && menu) bt.addEventListener('click', function () {
     var ab = menu.classList.toggle('aberto'); bt.classList.toggle('x', ab); bt.setAttribute('aria-expanded', ab ? 'true' : 'false');
