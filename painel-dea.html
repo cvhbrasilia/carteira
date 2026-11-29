@@ -168,7 +168,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129165048">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129165506">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1325,7 +1325,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261129165048';
+  var VERSAO = '20261129165506';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -7987,6 +7987,24 @@ function sugerirClinicas(inp, aoEscolher) {
   cx.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; inp.value = b.dataset.n; cx.hidden = true; inp.dispatchEvent(new Event('change')); if (aoEscolher) aoEscolher(); });
   inp.addEventListener('input', mostrar); inp.addEventListener('focus', mostrar); inp.addEventListener('blur', () => setTimeout(() => { cx.hidden = true; }, 150));
 }
+// médico veterinário: sugestões enquanto digita com os do cadastro de clínicas (vindos também do HemoPlusVet), a clínica escolhida primeiro; o CRMV vem junto
+function sugerirVets(inp, crmv, cli) {
+  if (!inp || inp.dataset.sug) return; inp.dataset.sug = '1';
+  const cx = document.createElement('div'); cx.className = 'sug-cli'; cx.hidden = true; inp.insertAdjacentElement('afterend', cx);
+  const nz = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const todos = () => { const c0 = nz(cli && cli.value), M = new Map();
+    (E.cliCache || []).slice().sort((a, b) => (nz(b.nome) === c0) - (nz(a.nome) === c0)).forEach(c => (c.vets || []).forEach(v => { const k = nz(v.nome); if (v.nome && (!M.has(k) || (!M.get(k).crmv && v.crmv))) M.set(k, { nome: v.nome, crmv: v.crmv || '', clinica: c.nome }); }));
+    return [...M.values()]; };
+  const mostrar = () => { const v = nz(inp.value); const L = v.length < 2 ? [] : todos().filter(x => nz(x.nome).split(/\s+/).some(w => w.startsWith(v)) || nz(x.nome).includes(v)).filter(x => nz(x.nome) !== v).slice(0, 6);
+    cx.innerHTML = L.map(x => '<button type="button" data-n="' + esc(x.nome) + '" data-c="' + esc(x.crmv) + '">' + esc(x.nome) + (x.crmv ? ' · CRMV ' + esc(x.crmv) : '') + '</button>').join(''); cx.hidden = !L.length; };
+  cx.addEventListener('pointerdown', e => e.preventDefault());
+  cx.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; inp.value = b.dataset.n; if (crmv && b.dataset.c) crmv.value = b.dataset.c; cx.hidden = true; });
+  inp.addEventListener('input', mostrar); inp.addEventListener('focus', mostrar);
+  // nome digitado inteiro ou só o primeiro nome com um único médico veterinário: completa o CRMV vazio
+  inp.addEventListener('blur', () => { setTimeout(() => { cx.hidden = true; }, 150); const v = nz(inp.value); if (!v || !crmv || crmv.value.trim()) return;
+    const L = todos().filter(x => x.crmv && (nz(x.nome) === v || nz(x.nome).split(/\s+/)[0] === v)); const c0 = nz(cli && cli.value), daCli = L.filter(x => nz(x.clinica) === c0), U = daCli.length === 1 ? daCli : L.length === 1 ? L : [];
+    if (U.length === 1) { crmv.value = U[0].crmv; if (nz(U[0].nome) !== v) inp.value = U[0].nome; } });
+}
 function formReceptor(rc, pre) {
   // os pedidos (da Intensivet e das clínicas) completam o cadastro: carrega antes de abrir quando o formulário vem de fora do módulo de receptores
   if (!E.recEst && (pode('estoque') || pode('producao') || pode('admin'))) { return estoqueTx(true).then(d => { E.recEst = d || {}; }, () => { E.recEst = {}; }).then(() => formReceptor(rc, pre)); }
@@ -8009,7 +8027,7 @@ function formReceptor(rc, pre) {
         const b = $('#rcCliNova'); if (b) b.onclick = async () => { try { const n = await novaClinica(rcCli.value); if (n && n.id) { E.cliCache = (E.cliCache || []).concat([n]); rcCli.value = n.nome; const v0 = (n.vets || [])[0]; if (v0 && !$('#rcVet').value) { $('#rcVet').value = v0.nome; $('#rcCrmv').value = v0.crmv || ''; } avCli(); toast('Clínica cadastrada.'); } } catch (e) { toast(e.message); } };
         if (c && (c.vets || []).length && !$('#rcVet').value) { $('#rcVet').value = c.vets[0].nome; if (!$('#rcCrmv').value) $('#rcCrmv').value = c.vets[0].crmv || ''; } };
       const encherCli = () => { $('#lCliRc').innerHTML = (E.cliCache || []).filter(x => x.ativo !== false).map(x => '<option value="' + esc(x.nome) + '">').join(''); avCli(); };
-      rcCli.addEventListener('input', avCli); rcCli.addEventListener('change', avCli); sugerirClinicas(rcCli);
+      rcCli.addEventListener('input', avCli); rcCli.addEventListener('change', avCli); sugerirClinicas(rcCli); sugerirVets($('#rcVet'), $('#rcCrmv'), rcCli);
       if (E.cliCache) encherCli(); else api('cliDados', E.sessao).then(r => { E.cliCache = r.clinicas || []; encherCli(); }).catch(() => {});
       $('#rcSalvar').onclick = ev => salvando(ev.currentTarget, async () => {
         const o = { id: rc ? rc.id : '', nome: vl('rcNome'), especie: vl('rcEsp'), raca: vl('rcRaca'), sexo: vl('rcSexo'), idade: vl('rcIdade'), peso: vl('rcPeso'), tipo: tipoMarcado(), tipagemExterna: !!($('#rcTipExt') || {}).checked, amostras: vl('rcAmostras').split(/[,;\s]+/).filter(Boolean), transfundido: vl('rcTransf'), microchip: vl('rcChip'), responsavel: vl('rcResp'), telefone: vl('rcTel'), clinica: vl('rcClin'), veterinario: vl('rcVet'), crmv: vl('rcCrmv'), obs: vl('rcObs'), fontes: lig.map(f => f.k) };
