@@ -268,9 +268,9 @@ function abrirProducao(coleta) {
   } else if (et === "cp_pfc") {
     const Q = S.P.qc, vcp = volPeso(D.pesoCP, Q.taraCP, Q.densCP), vpl = volPeso(D.pesoPFC, Q.taraPL, Q.densPL);
     corpo = '<h2>CP e PFC</h2><div class="grade"><div><label>Peso do CP (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoCP" value="' + esc(D.pesoCP ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoCP">Foto</button></div><small class="nota">' + (vcp != null ? "≈ " + fmt(vcp) + " mL" : "") + '</small></div><div><label>Peso do PFC (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoPFC" value="' + esc(D.pesoPFC ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoPFC">Foto</button></div><small class="nota">' + (vpl != null ? "≈ " + fmt(vpl) + " mL" : "") + "</small></div></div>" +
-      '<label><input type="checkbox" id="pSemCP"' + (D.semCP ? " checked" : "") + '> Não houve CP nesta coleta</label><label><input type="checkbox" id="pCong" checked> Iniciar o congelamento do PFC agora (conferência amanhã)</label>' +
+      '<label><input type="checkbox" id="pSemCP"' + (D.semCP ? " checked" : "") + '> Não houve CP nesta coleta</label><label><input type="checkbox" id="pCong"' + ((D.reaberta || []).length && S.uni.some((u) => u.coleta === coleta && u.componente === "PFC" && (u.dados || {}).congelamento) ? "" : " checked") + '> Iniciar o congelamento do PFC agora (conferência amanhã)</label>' +
       '<button class="btn grande" data-a="pConcluir" style="margin-top:12px">Concluir a produção e guardar as bolsas</button>';
-  } else { const us = S.uni.filter((u) => u.coleta === coleta); corpo = '<p class="nota">Produção concluída. As bolsas estão no estoque.</p>' + us.map(linhaUnidade).join("") + (us.length ? escolherEtiqueta(us.map((u) => u.id)) : ""); if (us.length) setTimeout(() => previaEtiqueta(us[0].id), 50); }
+  } else { const us = S.uni.filter((u) => u.coleta === coleta); corpo = '<p class="nota">Produção concluída. As bolsas estão no estoque.</p>' + us.map(linhaUnidade).join("") + (us.length ? escolherEtiqueta(us.map((u) => u.id)) : "") + '<div id="pReab" style="margin-top:14px"><button class="btn sec" data-a="pReabrir">Reabrir a produção para correção</button></div>'; if (us.length) setTimeout(() => previaEtiqueta(us[0].id), 50); }
   abrirGaveta("Produção da coleta " + coleta, passos + cab + corpo + qcColetaHtml(coleta, D) + '<div id="qcIdexx"></div>');
   // lembrete da amostra para o micro-hematócrito e a IDEXX em cada etapa: ST, CH sem SAG e, ao pesar o CH com SAG, CH com SAG
   if (et === "peso_st") lembrarAmostra(coleta, "ST");
@@ -1767,6 +1767,9 @@ document.addEventListener("click", async (ev) => {
       await salvarProd(c, "cp_pfc", D, "CH com SAG registrado.");
     }
     if (a === "pConcluir") await concluirProd(c);
+    if (a === "pReabrir") { $("#pReab").innerHTML = '<p class="nota">Volta para a SAGcalculadora com os pesos já lançados. Ao concluir de novo, as bolsas desta coleta são corrigidas (volume, peso e validade). Precisa da senha de um administrador.</p><label>Senha do administrador</label><input type="password" id="pSenhaAdm" autocomplete="off"><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="pReabrirNao">Cancelar</button><button class="btn" data-a="pReabrirOk">Reabrir</button></div>'; setTimeout(() => { const i = $("#pSenhaAdm"); if (i) i.focus(); }, 50); }
+    if (a === "pReabrirNao") abrirProducao(c);
+    if (a === "pReabrirOk") { const sn = ($("#pSenhaAdm").value || ""); if (!sn) throw new Error("Digite a senha do administrador."); const r = await est("estProducaoReabrir", c, sn); const i = S.prod.findIndex((x) => x.coleta === c); if (i >= 0) S.prod[i] = r; toast("Produção reaberta para correção."); pintar(); abrirProducao(c); }
   } catch (e) { toast(e.message || String(e), 6000); } finally { b.disabled = false; }
 });
 // peso pela foto do visor da balança: a foto vai reduzida (rápida) e o número entra no campo para conferir
