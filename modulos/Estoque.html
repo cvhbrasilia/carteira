@@ -630,6 +630,8 @@ function formFracionar(u) {
   for (let i = 0; i < (S.nFr || 1); i++) h += '<div class="cx" style="margin:10px 0;background:var(--areia)"><b>Fração ' + (i + 1) + '</b><label>Volume a separar (mL)</label><input type="text" inputmode="decimal" id="fA' + i + '"><label>Modelo da bolsa filha</label><select id="fT' + i + '">' + optBolsas(c, "transferencia") + '</select><div id="fAlvo' + i + '" style="font-weight:800;color:var(--vinho);margin-top:6px"></div>' + campoPeso("fP" + i, "Peso final da fração (g)") + '<label>Identificação física (opcional)</label><input type="text" id="fI' + i + '" placeholder="ex.: 11001"></div>';
   return h + '</div><button class="btn sec peq" data-a="fMais">Mais uma fração</button>' + campoPeso("fPF", "Peso final da bolsa mãe (g)") + '<div id="fConc" style="margin-top:10px"></div><label>Observação (opcional)</label><input type="text" id="fObs"><div class="bts" style="margin-top:10px"><button class="btn" data-a="fConfirmar">Confirmar fracionamento</button><button class="btn sec" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button></div></div>';
 }
+// código de barras da bolsa do fabricante (ISBT 128): sem o identificador do começo (&) e outros sinais), só a partir do número
+const limparCodBolsa = (t) => String(t || "").trim().replace(/^[^A-Za-z0-9]+/, "");
 const IC_BARRAS = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><rect x="2" y="4" width="2" height="16"/><rect x="5.5" y="4" width="1" height="16"/><rect x="8" y="4" width="2" height="16"/><rect x="11.5" y="4" width="1" height="16"/><rect x="14" y="4" width="3" height="16"/><rect x="18.5" y="4" width="1" height="16"/><rect x="21" y="4" width="1" height="16"/></svg>';
 const campoLeitura = (id, v, ph, alvo) => '<div style="display:flex;gap:8px;align-items:stretch"><input type="text" id="' + id + '" autocomplete="off" autocapitalize="characters"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' value="' + esc(v || '') + '" style="flex:1;min-width:0"><button type="button" class="btn sec" data-a="fwLer" data-v="' + alvo + '" aria-label="Ler o código de barras com a câmera" style="flex:none;width:52px;padding:0;display:flex;align-items:center;justify-content:center">' + IC_BARRAS + '</button></div>';
 // fracionamento guiado (Produção): bolsa mãe pelo código de barras, bolsa de transferência com o código e o segmento,
@@ -674,7 +676,7 @@ async function fwAcao(a, v) {
   if (a === "fwNovo") { fwAbrir(); if (v === "ler" && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "mae"); return; }
   const F = S.fw; if (!F) return;
   if (a === "fwSair") { S.fw = null; fecharGaveta(); return; }
-  if (a === "fwLer") { S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = k; bip(); const sg = $("#fwSeg"); if (sg) sg.focus(); } }; return abrirCamera(); }
+  if (a === "fwLer") { S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = limparCodBolsa(k); bip(); const sg = $("#fwSeg"); if (sg) sg.focus(); } }; return abrirCamera(); }
   if (a === "fwMae") { const c = String(($("#fwCod") || {}).value || "").trim().replace(/^.*[?&](?:u|c|e)=/, "").toUpperCase().replace(/\s+/g, " "); if (!c) return toast("Leia ou digite a bolsa.");
     // número da doação lido sem o hífen (5789) ganha o hífen (578-9); com mais de uma bolsa da doação no CVH, escolhe na lista
     const cc = /^\d{2,7}$/.test(c) ? c.slice(0, -1) + "-" + c.slice(-1) : c, inp = $("#fwCod"); if (inp && cc !== c) inp.value = cc;
@@ -688,9 +690,8 @@ async function fwAcao(a, v) {
   if (a === "fwMaeId") { const i = $("#fwCod"); if (i) i.value = v; return fwAcao("fwMae"); }
   // bolsa de transferência: no celular a câmera abre sozinha para ler o código de barras; depois só o segmento é digitado
   if (a === "fwTransf") { if (v === "sim") { F.passo = 3; fwPintar(); if (!(F.transf && F.transf.codigo) && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; } F.transf = null; F.passo = 4; return fwPintar(); }
-  if (a === "fwTOk") { const cod = String(($("#fwTCod") || {}).value || "").trim(), seg = String(($("#fwSeg") || {}).value || "").trim();
+  if (a === "fwTOk") { const cod = limparCodBolsa(($("#fwTCod") || {}).value), seg = String(($("#fwSeg") || {}).value || "").trim();
     if (!cod) return toast("Leia o código de barras da bolsa de transferência."); if (!seg) return toast("Digite o número do segmento.");
-    const ja = S.uni.find((x) => String(((x.dados || {}).bolsaTransferencia || {}).codigo || "").toUpperCase() === cod.toUpperCase()); if (ja) return toast("Esta bolsa de transferência já está associada à " + ja.id + ".", 6000);
     F.transf = { codigo: cod.slice(0, 80), segmento: seg.slice(0, 30) }; F.passo = 4; return fwPintar(); }
   if (a === "fwProduzir") { const u = S.uni.find((x) => x.id === F.mae); if (!u) return;
     if (num($("#fwPI").value) == null) return toast("Informe o peso da bolsa mãe antes."); if (num($("#fwP").value) == null) return toast("Informe o peso que deu na balança."); if (num($("#fwPF").value) == null) return toast("Informe o peso da bolsa mãe depois.");
@@ -1536,7 +1537,7 @@ function lido(txt) {
     if (C === M.uni.toUpperCase()) { M.bolsa = true; bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (C === M.rem.toUpperCase()) { M.caixa = true; bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é a bolsa " + M.uni + " nem a caixa " + M.rem + ". Confira.", 6000); } }
-  const u = S.uni.find((x) => x.id.toUpperCase() === C) || S.uni.find((x) => String(((x.dados || {}).bolsaTransferencia || {}).codigo || "").toUpperCase().replace(/\s+/g, " ") === C), r = S.rem.find((x) => x.id === C);
+  const u = S.uni.find((x) => x.id.toUpperCase() === C), r = S.rem.find((x) => x.id === C);
   // remessa em montagem: a leitura marca a bolsa
   const cx = document.querySelector('[data-sel="' + (u ? u.id.replace(/"/g, "") : "") + '"]');
   if (u && cx) { if (cx.checked) { bip(false); return toast(u.id + " já está na remessa."); } cx.checked = true; bip(); return toast(u.id + " marcada para a remessa.", 1500); }
