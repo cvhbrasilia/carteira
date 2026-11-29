@@ -743,6 +743,19 @@ function telaFrac() {
   return '<div class="cx"><h2>Fracionar uma bolsa</h2><p class="nota">Sistema fechado. Escolha a bolsa: o app pede a pesagem da mãe, mostra o peso-alvo da fração, confere a diferença e gera as etiquetas novas.</p>' + (grupos || '<p class="vazio">Nenhuma bolsa no CVH.</p>') + "</div>" +
     '<div class="cx"><h2>Últimos fracionamentos</h2>' + (feitos.length ? feitos.map(({ u, c }) => '<div class="lin"><div class="t"><b>' + esc(u.id) + " → " + esc(c.fracoes.map((f) => f.id).join(", ")) + "</b><small>" + esc(hora(c.em)) + " · " + esc(c.por) + " · inicial " + fmt(c.volumeInicial, 1) + " mL · restante " + fmt(c.volumeRestante, 1) + " mL · frações " + c.fracoes.map((f) => fmt(f.volume, 1) + " mL").join(", ") + '</small><small><span class="chip ' + (c.nivel === "ok" ? "ok" : c.nivel === "alerta" ? "av" : "al") + '">diferença ' + fmt(c.diferenca, 1) + " mL (" + fmt(c.diferencaPct, 1) + '%)</span></small></div><button class="btn sec peq" data-a="fracEtq" data-v="' + esc([u.id].concat(c.fracoes.map((f) => f.id)).join("|")) + '">Etiquetas</button></div>').join("") + '<div id="fracEtqBox"></div>' : '<p class="vazio">Nenhum fracionamento ainda.</p>') + "</div>";
 }
+// CH produzidos: pesos, SAG, volume e micro-Ht de cada coleta, para conferir e corrigir a produção
+function telaCHProd() {
+  const L = S.prod.filter((p) => p.etapa === "concluida" || (p.dados || {}).pesoCHsem != null).sort((a, b) => String(b.criado).localeCompare(String(a.criado)));
+  const g = (v) => v == null || v === "" ? "–" : fmt(+v, 1) + " g";
+  const linha = (p) => { const D = p.dados || {}, d = doacao(p.coleta) || {}, u = S.uni.find((x) => x.coleta === p.coleta && x.componente === "CH" && !x.mae_id) || {};
+    const sem = D.pesoCHsem != null ? +D.pesoCHsem : null, fim = D.pesoCHfinal != null ? +D.pesoCHfinal : null, sag = D.sagAdicionado != null ? +D.sagAdicionado : null;
+    const conferir = sem != null && fim != null && sag ? fim - sem < sag * 0.8 : false;
+    return '<div class="lin"><div class="t"><b>Coleta ' + esc(p.coleta) + " · " + esc(d.nome || animalDe(p.animal_id).nome || "") + (conferir ? ' <span class="tag al">conferir o peso final</span>' : p.etapa !== "concluida" ? ' <span class="tag av">em produção</span>' : "") + "</b><small>" +
+      esc(["sem SAG " + g(sem), "SAG " + (sag != null ? fmt(sag) + " mL" : "–"), "final " + g(fim), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", D.htCHsem != null || D.htCHfinal != null ? "micro-Ht " + (D.htCHsem != null ? fmt(+D.htCHsem, 1) + "%" : "–") + " / " + (D.htCHfinal != null ? fmt(+D.htCHfinal, 1) + "%" : "–") : "", br(d.data || "")].filter(Boolean).join(" · ")) +
+      '</small></div><button class="btn peq' + (conferir ? "" : " sec") + '" data-a="prod" data-v="' + esc(p.coleta) + '">Abrir</button></div>'; };
+  return '<div class="cx"><h2>CH produzidos</h2><p class="nota">Peso do CH sem SAG, SAG acrescentado, peso final e volume de cada coleta. "Conferir o peso final" aparece quando o peso final ficou perto do peso sem SAG. Em Abrir, a produção concluída pode ser reaberta para correção com a senha de um administrador.</p>' +
+    (L.length ? L.map(linha).join("") : '<p class="vazio">Nenhum CH produzido nos últimos 45 dias.</p>') + "</div>";
+}
 function telaProd() {
   const A = aguardando(), E = S.prod.filter((p) => p.etapa !== "concluida"), C = S.prod.filter((p) => p.etapa === "concluida").slice(0, 15);
   const it = (c, t, s, ch) => '<div class="lin"><div class="t"><b>' + esc(t) + "</b><small>" + esc(s) + '</small></div><button class="btn peq" data-a="prod" data-v="' + esc(c) + '">' + ch + "</button></div>";
@@ -1033,11 +1046,11 @@ function pintar() {
     $("#app").innerHTML = '<div class="topo"><h1>Estação Intensivet<small>Estoque de lá, pedidos e OS, monitoramento, Mini Estações e configurações</small></h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div><nav class="abas">' + ab.map((x) => aba(x[0], x[1], x[2])).join("") + "</nav>" + corpo;
     return;
   }
-  const abas = PROD ? aba("hoje", "Para fazer hoje", nP) + aba("prod", "Coletas") + aba("frac", "Fracionamento") + aba("hist", "Histórico")
+  const abas = PROD ? aba("hoje", "Para fazer hoje", nP) + aba("prod", "Coletas") + aba("ch", "CH") + aba("frac", "Fracionamento") + aba("hist", "Histórico")
     : aba("hoje", "Resolver hoje", nP) + aba("estoque", "Bolsas") + aba("rem", "Remessas", S.rem.filter((r) => ["preparo", "transito", "entregue", "recebida"].includes(r.situacao)).length) + aba("int", "Intensivet", S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || "")).length) + aba("conf", "Conferência") + aba("rel", "Relatórios") + aba("hist", "Histórico");
-  const ok = PROD ? ["hoje", "prod", "frac", "hist"] : ["hoje", "estoque", "rem", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba)) S.aba = "hoje";
+  const ok = PROD ? ["hoje", "prod", "ch", "frac", "hist"] : ["hoje", "estoque", "rem", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba)) S.aba = "hoje";
   $("#app").innerHTML = '<div class="topo"><h1>' + (PROD ? "Produção<small>Bancada: coletas, fracionamento, CRIO, congelamento e etiquetas</small>" : "Estoque<small>Bolsas prontas, liberação, validades, remessas e Intensivet</small>") + '</h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div>' + kpis() + '<nav class="abas">' + abas + "</nav>" +
-    ({ hoje: PROD ? telaHojeProd : telaHoje, prod: telaProd, estoque: telaEstoque, frac: telaFrac, rem: telaRemessas, int: telaIntensivet, conf: telaConf, rel: telaRel, hist: telaHist }[S.aba] || telaHoje)();
+    ({ hoje: PROD ? telaHojeProd : telaHoje, prod: telaProd, ch: telaCHProd, estoque: telaEstoque, frac: telaFrac, rem: telaRemessas, int: telaIntensivet, conf: telaConf, rel: telaRel, hist: telaHist }[S.aba] || telaHoje)();
 }
 
 /* ── etiquetas (Zebra 50 × 30 mm, Zebra 100 × 100 mm, Brother 100 × 100 mm) e leitor de código de barras ── */
