@@ -23,11 +23,13 @@
     t.classList.add('esq'); h.style.maxWidth = h.getBoundingClientRect().width + 'px'; t.classList.add('quebra');
     ls = linhas(h); var tr = t.getBoundingClientRect(), ult = ls[ls.length - 1];
     var x0 = ult.right - tr.left + 8, w = tr.width - x0, ym = (ult.top + ult.bottom) / 2 - tr.top;
+    // linhas de cima que passam do fim da última: o tubo não pode subir por cima delas
+    var teto = -1e4; ls.slice(0, -1).forEach(function (l) { if (l.right > ult.right) teto = Math.max(teto, l.bottom - tr.top + 4); });
     var esc = [t.dataset.t, parseFloat(t.dataset.r), parseFloat(t.dataset.y), 0];
     var H = w / esc[1];
     if (esc[0] !== t.dataset.t) im.setAttribute('src', 'img/tubos/' + esc[0] + '.png');
     im.style.transform = esc[3] ? 'scaleY(-1)' : '';
-    mg.style.left = x0 + 'px'; mg.style.width = w + 'px'; mg.style.top = (ym - H * esc[2]) + 'px';
+    mg.style.left = x0 + 'px'; mg.style.width = w + 'px'; mg.style.top = Math.max(teto, ym - H * esc[2]) + 'px';
   }); };
   titulos.forEach(function (t) { var im = t.querySelector('.mg img'); if (im && !im.complete) im.addEventListener('load', function () { if (!t.classList.contains('quebra')) alinhar(); }); });
   alinhar(); window.addEventListener('resize', alinhar);
