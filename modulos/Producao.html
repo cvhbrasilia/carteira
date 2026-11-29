@@ -300,6 +300,7 @@ async function concluirProd(coleta) {
 
 /* ── unidade ── */
 // dados da reserva: os novos ficam na bolsa; as antigas (antes de 21/11) vêm do histórico de eventos
+const liberada = (u) => { const D = u.dados || {}; return D.liberadaTx || ((D.reservaInfo || {}).liberadoEm ? { em: D.reservaInfo.liberadoEm, por: "HemoPlusVet" } : null); };
 function infoReserva(u) {
   const D = u.dados || {}; if (D.reservaInfo) return D.reservaInfo;
   const e = S.ev.find((x) => x.unidade_id === u.id && x.tipo === "unidade:reservar");
@@ -316,7 +317,7 @@ function blocoReserva(u) {
     (r.ate ? "<dt>Até</dt><dd>" + esc(br(r.ate)) + (venc ? ' <span class="chip al">prazo vencido</span>' : "") + "</dd>" : "") +
     (r.atendimento ? "<dt>Atendimento</dt><dd>" + esc(r.atendimento) + "</dd>" : "") +
     (r.obs ? "<dt>Observação</dt><dd>" + esc(r.obs) + "</dd>" : "") +
-    ((u.dados || {}).liberadaTx ? "<dt>Liberada</dt><dd>" + esc(hora(u.dados.liberadaTx.em)) + " · " + esc(u.dados.liberadaTx.por || "") + "</dd>" : "") + "</dl></div>";
+    (liberada(u) ? "<dt>Liberada</dt><dd>" + esc(hora(liberada(u).em)) + " · " + esc(liberada(u).por || "") + "</dd>" : "") + "</dl></div>";
 }
 function formReserva(u) {
   return '<div class="cx" style="margin-top:12px"><h2>Reservar ' + esc(u.id) + '</h2><label>Reservar para</label><input type="text" id="rvPara" placeholder="clínica, paciente ou procedimento"><label>Reservada até (opcional)</label><input type="date" id="rvAte"><label>Observação (opcional)</label><input type="text" id="rvObs" placeholder="ex.: cirurgia na segunda, aguardar contato da clínica">' +
@@ -344,7 +345,7 @@ function textoAcomp(U) {
 function linhaUnidade(u, fr) {
   const a = doadorDe(u), al = alertaValidade(u);
   return '<button class="unid' + (fr ? " fr" : "") + '" data-a="uni" data-v="' + esc(u.id) + '"><span class="co ' + esc(u.componente) + '">' + esc(u.componente) + '</span><span class="t"><b>' + esc(u.id) + seloTipo(a) + "</b><small>" + esc([a.nome, tipoResto(a), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : ""].filter(Boolean).join(" · ")) + "</small>" +
-    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && (u.dados || {}).liberadaTx ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? ((u.dados || {}).liberadaTx ? "Liberada" : "Reservada") : ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
+    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && liberada(u) ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? (liberada(u) ? "Liberada" : "Reservada") : ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
 }
 // frações logo abaixo da bolsa mãe (sub-linha em outra cor); se a mãe não está na lista, a fração aparece sozinha
 function listaAninhada(L) {
@@ -417,8 +418,8 @@ function abrirUnidade(id) {
     if (u.situacao === "quarentena") acoes += bt("liberar", "Liberar para uso", " ");
     if (u.situacao === "disponivel") acoes += bt("reservar", "Reservar", " ");
     // reservada → tipagem e prova de compatibilidade → liberada para transfusão → no dia seguinte, transfundida (sai do estoque)
-    if (u.situacao === "reservada" && !D.liberadaTx) acoes += bt("liberarTx", "Liberar", " ");
-    if (u.situacao === "reservada" && D.liberadaTx) acoes += bt("transf", "Transfundida", " ") + bt("desfazerLiberacao", "Desfazer a liberação");
+    if (u.situacao === "reservada" && !liberada(u)) acoes += bt("liberarTx", "Liberar", " ");
+    if (u.situacao === "reservada" && liberada(u)) acoes += bt("transf", "Transfundida", " ") + bt("desfazerLiberacao", "Desfazer a liberação");
     if (u.situacao === "reservada") acoes += bt("cancelarReserva", "Cancelar a reserva");
     if (u.situacao === "transito" && /CVH/.test(u.local || "")) acoes += '<p style="width:100%;margin:4px 0;font-weight:700">Bolsa conferida e apta a retornar ao estoque?</p>' + bt("devApta", "SIM, LIBERAR", " ") + bt("devBloq", "NÃO, MANTER PENDENTE");
     if (u.situacao === "retirada" && S.admin) acoes += bt("cancelarRetirada", "Voltar ao estoque (não transfundida)", " ");
@@ -433,7 +434,7 @@ function abrirUnidade(id) {
   const h = (u.situacao === "reservada" ? blocoReserva(u) : "") + '<dl class="dl"><dt>Hemocomponente</dt><dd>' + esc(NOME_COMP[u.componente] || u.componente) + "</dd><dt>Doador</dt><dd>" + esc(a.nome || D.doador || "") + seloTipo(a) + (tipoResto(a) ? " · " + esc(tipoResto(a)) : "") + "</dd>" +
     ((D.identificacao || D.loteBolsa) ? "<dt>Identificação</dt><dd>" + esc([D.identificacao, D.loteBolsa].filter(Boolean).join(" · ")) + (u.mae_id ? " <small>(fração da bolsa " + esc(u.mae_id) + ")</small>" : "") + "</dd>" : "") + (D.obs ? "<dt>Observação</dt><dd>" + esc(D.obs) + "</dd>" : "") +
     "<dt>Coleta</dt><dd>" + esc(u.coleta) + (u.data_coleta ? " · " + esc(br(String(u.data_coleta).slice(0, 10))) : "") + "</dd><dt>Volume</dt><dd>" + (u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "não informado") + (u.peso_g != null ? " <small>(" + fmt(u.peso_g) + " g)</small>" : "") + "</dd>" +
-    "<dt>Validade</dt><dd>" + esc(br(String(u.validade || "").slice(0, 10))) + (al ? ' <span class="chip ' + al.c + '">' + al.t + "</span>" : "") + "</dd><dt>Situação</dt><dd>" + esc(u.situacao === "reservada" && D.liberadaTx ? "Liberada" : ROT_SIT[u.situacao] || u.situacao) + (u.reserva ? " · " + esc(u.reserva) : "") + "</dd><dt>Local</dt><dd>" + esc(u.local || "") + (u.equipamento ? " · " + esc(u.equipamento) : "") + "</dd>" +
+    "<dt>Validade</dt><dd>" + esc(br(String(u.validade || "").slice(0, 10))) + (al ? ' <span class="chip ' + al.c + '">' + al.t + "</span>" : "") + "</dd><dt>Situação</dt><dd>" + esc(u.situacao === "reservada" && liberada(u) ? "Liberada" : ROT_SIT[u.situacao] || u.situacao) + (u.reserva ? " · " + esc(u.reserva) : "") + "</dd><dt>Local</dt><dd>" + esc(u.local || "") + (u.equipamento ? " · " + esc(u.equipamento) : "") + "</dd>" +
     (u.componente === "CH" ? "<dt>Micro-hematócrito</dt><dd>" + microTxt(D) + (fim ? "" : ' <button class="btn sec peq" data-a="microAbrir" style="margin-left:6px">' + (D.htFinal != null || D.htCHsem != null ? "Corrigir" : "Lançar") + "</button>") + "</dd>" : "") +
     ((D.fracionamentos || []).length ? "<dt>Fracionamentos</dt><dd>" + D.fracionamentos.map((c) => esc(hora(c.em)) + " · " + esc(c.por) + "<br><small>inicial " + fmt(c.volumeInicial, 1) + " mL · restante " + fmt(c.volumeRestante, 1) + " mL · " + c.fracoes.map((f) => esc(f.id) + " " + fmt(f.volume, 1) + " mL").join(", ") + ' · <span class="chip ' + (c.nivel === "ok" ? "ok" : c.nivel === "alerta" ? "av" : "al") + '">diferença ' + fmt(c.diferenca, 1) + " mL (" + fmt(c.diferencaPct, 1) + "%)</span></small>").join("<br>") + "</dd>" : "") +
     (D.fracionamento ? "<dt>Origem</dt><dd>fração de " + esc(D.fracionamento.de) + " · " + esc(hora(D.fracionamento.em)) + "</dd>" : "") +
@@ -663,6 +664,8 @@ function pendencias() {
   S.uni.filter(congPendente).forEach((u) => L.push({ g: "p", n: 0, t: (u.componente === "CRIO" ? "Verificar CRIO " : "Verificar congelamento do plasma ") + u.id, s: "congelamento iniciado " + hora(u.dados.congelamento.inicio) + (u.componente === "CRIO" ? " · 6 horas completas " + hora(Date.parse(u.dados.congelamento.inicio) + 216e5) : ""), a: "uni", v: u.id }));
   S.uni.filter((u) => u.situacao === "producao_crio").forEach((u) => L.push({ g: "p", n: 1, t: "CRIO em produção a partir de " + u.id, s: "iniciado " + hora(u.dados.crio.inicio), a: "uni", v: u.id }));
   S.uni.forEach((u) => { const al = alertaValidade(u); if (al && al.n <= 5) L.push({ g: "e", n: al.n <= 1 ? 0 : 2, t: u.id + " · " + al.t, s: ROT_SIT[u.situacao] + " · " + (u.local || ""), a: "uni", v: u.id }); });
+  // bolsa liberada há mais de 12 horas: confirmar se foi transfundida (conclusão da venda); a leitura do HemoPlusVet também conclui sozinha
+  S.uni.filter((u) => u.situacao === "reservada" && liberada(u) && Date.now() - Date.parse(liberada(u).em) > 12 * 36e5).forEach((u) => L.push({ g: "e", n: 1, t: u.id + " · liberada, confirmar a transfusão", s: "liberada " + hora(liberada(u).em) + (u.reserva ? " · " + u.reserva : ""), a: "uni", v: u.id }));
   S.uni.filter((u) => (u.dados || {}).qcPendente && !["utilizada", "descartada"].includes(u.situacao)).forEach((u) => L.push({ g: "e", n: 0, t: u.id + " · qualidade aguarda decisão", s: ((u.dados.indicacaoDescarte || {}).motivo || ((u.dados.coloracoes || []).slice(-1)[0] || {}).motivo || ""), a: "uni", v: u.id }));
   S.uni.filter((u) => (u.dados || {}).qcPedido === "novaFoto" && !["utilizada", "descartada"].includes(u.situacao)).forEach((u) => L.push({ g: "p", n: 1, t: "Nova foto da coloração de " + u.id, s: "pedida pelo Plínio", a: "uni", v: u.id }));
   S.uni.filter((u) => u.situacao === "utilizada" && ((u.dados || {}).uso || {}).semReceptor).forEach((u) => L.push({ g: "e", n: 4, t: u.id + " transfundida · informar o receptor", s: "saída manual de " + br(String(u.dados.uso.transfundidaEm || "").slice(0, 10)), a: "uni", v: u.id, c: u.componente }));
