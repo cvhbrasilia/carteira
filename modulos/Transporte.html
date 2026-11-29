@@ -97,6 +97,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 #cam .linha input{flex:1}
 #cam .linha{display:flex;gap:8px;margin:8px 0}#cam .linha input{flex:1;border:1px solid #C6B098;border-radius:10px;padding:10px;font-size:16px}#cam #camT{margin:0 0 4px;font-weight:700;color:#5F130F}#cam .bts .btn{width:100%}
 @media (max-width:640px){table.tb{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
+.bts-grade{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;align-items:stretch}.bts-grade>.btn{width:100%;margin:0;white-space:normal;min-height:48px}.bts-grade>.btn.l2{grid-column:1/-1}.bts-grade>div{grid-column:1/-1}.bts-grade>small{grid-column:1/-1}
 </style>
 <style>.tb{width:100%;border-collapse:collapse;font-size:13.5px}.tb th,.tb td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--areia2);vertical-align:top}.tb th{color:var(--tinta2);font-weight:700}details summary{cursor:pointer}</style>
 <style id="paleta-cvh">
@@ -401,6 +402,8 @@ function abrirAtendimento(id) {
   if (a.etapa === "fracionamento") ac += B("preparo", "Em preparação para envio", " ");
   const cA = (a.dados || {}).calculo || {}, escU = (cA.escolhida || {}).id || (cA.prova || [])[0] || "";
   if (["pago", "testes", "fracionamento", "preparo", "pronta"].includes(a.etapa) && escU) ac = '<button class="btn peq" data-a="embalar" data-id="' + esc(a.id) + '" data-v="' + esc(escU) + '">Etiqueta da bolsa ' + esc(escU) + ' e da caixa de isopor</button>' + ac;
+  // bolsa da prova já separada para este atendimento: Preparar envio abre a embalagem (ler a bolsa, fechar a caixa, ler a caixa, chamar o Uber)
+  if (escU && !["entregue", "concluido", "cancelado", "retirada"].includes(a.etapa) && !(r && r.situacao !== "preparo") && !htmlEmb(a, r)) ac = '<button class="btn l2" data-a="prepEnvio" data-v="' + esc(a.id) + '">Preparar envio</button>' + ac;
   if (a.etapa === "preparo") ac += B("pronta", "Embalagem pronta para retirada", " ");
   if (a.etapa === "pronta") ac += B("retirada", "Registrar a retirada", " ");
   if (a.etapa === "retirada" && moto) ac += B("entregue", "Marcar entregue");
@@ -411,7 +414,7 @@ function abrirAtendimento(id) {
   if (!["concluido", "cancelado"].includes(a.etapa)) ac += B("cancelar", "Cancelar atendimento", "perigo"); else ac += B("reabrir", "Reabrir");
   // busca da amostra por Uber ou motoboy: avisos à Intensivet (a caminho, chegou) e "em trânsito" quando a corrida começa
   // prova já feita (laudo enviado): resumo com o laudo, a bolsa e a embalagem; nova prova só se pedir
-  const provaFeita = ((a.dados || {}).resultados || []).filter((r) => /compatib/i.test(r.titulo || "")).slice(-1)[0], abrirNova = S.novaProva === a.id;
+  const provaFeita = ((a.dados || {}).resultados || []).filter((r) => /compatib/i.test(r.titulo || "")).slice(-1)[0] || (S.embForcado === a.id || r ? { titulo: "Prova de compatibilidade", em: "" } : null), abrirNova = S.novaProva === a.id;
   const viaAm = S.viaAm && S.viaAm[a.id] || am.via || "uber";
   const blocoAmUber = ["concluido", "cancelado", "entregue", "retirada"].includes(a.etapa) || am.chegouEm || provaFeita ? "" : '<div class="cx" style="margin:8px 0"><h2>Buscar a amostra</h2>' +
     '<div class="filtros" style="margin:0 0 8px"><button class="' + (viaAm === "uber" ? "on" : "") + '" data-a="amVia" data-id="' + esc(a.id) + '" data-v="uber">Uber</button><button class="' + (viaAm === "motoboy" ? "on" : "") + '" data-a="amVia" data-id="' + esc(a.id) + '" data-v="motoboy">Motoboy</button></div>' +
@@ -432,7 +435,7 @@ function abrirAtendimento(id) {
   abrirGaveta("Atendimento " + a.id, avisoUber + htmlChecagem(a) + htmlPedidoReq(a) + blocoProva + blocoAmUber + '<dl class="dl"><dt>Destino</dt><dd>' + esc(a.destino) + (endTxt ? "<br><small>" + esc(endTxt) + "</small>" : "") + ' <a href="' + esc(linkMapa(dst || { nome: a.destino, endereco: a.endereco })) + '" target="_blank" rel="noopener">Google Maps</a></dd>' + (a.paciente ? "<dt>Paciente</dt><dd>" + esc(a.paciente) + "</dd>" : "") + (a.solicitante ? "<dt>Solicitante</dt><dd>" + esc(a.solicitante) + "</dd>" : "") + "<dt>Transporte</dt><dd>" + (moto ? "Motoboy terceirizado" : "Uber") + (a.link_uber ? ' · <a href="' + esc(a.link_uber) + '" target="_blank" rel="noopener">abrir a corrida</a>' : "") + "</dd><dt>Etapa</dt><dd>" + esc(ROT_AT[a.etapa] || a.etapa) + "</dd>" +
     (am.buscar != null ? "<dt>Amostra</dt><dd>" + (am.buscar ? "buscar em " + esc(am.local || "") + (am.prazoBusca ? " até " + esc(hora(am.prazoBusca)) : "") : "já estava no CVH") + (am.buscadaEm ? "<br><small>buscada " + esc(hora(am.buscadaEm)) + "</small>" : "") + (am.chegouEm ? "<br><small>chegou " + esc(hora(am.chegouEm)) + "</small>" : "") + (am.previsaoTestes ? "<br><small>testes previstos " + esc(hora(am.previsaoTestes)) + "</small>" : "") + "</dd>" : "") +
     (r ? "<dt>Caixa</dt><dd>" + esc(r.id) + " · " + esc(ROT_REM[r.situacao] || r.situacao) + (r.recebida_em ? "<br><small>QR lido pela " + esc(r.destino) + " " + esc(hora(r.recebida_em)) + "</small>" : "") + "</dd>" : "") + (a.uber_fim ? "<dt>Corrida encerrada</dt><dd>" + esc(hora(a.uber_fim)) + "</dd>" : "") + "</dl>" +
-    htmlCalculo(a) + '<div class="bts">' + ac + '</div><div id="atForm"></div><h2 style="margin-top:16px">Linha do tempo</h2>' + (a.linha || []).slice().reverse().map((x) => '<div class="ev"><b>' + esc(x.texto || ROT_AT[x.etapa] || x.etapa) + "</b> <small>" + esc(hora(x.em)) + " · " + esc(x.por) + "</small></div>").join("") +
+    htmlCalculo(a) + '<div class="bts-grade">' + ac + '</div><div id="atForm"></div><h2 style="margin-top:16px">Linha do tempo</h2>' + (a.linha || []).slice().reverse().map((x) => '<div class="ev"><b>' + esc(x.texto || ROT_AT[x.etapa] || x.etapa) + "</b> <small>" + esc(hora(x.em)) + " · " + esc(x.por) + "</small></div>").join("") +
     '<h2 style="margin-top:16px">Dados</h2>' + formAtendimento(a));
   ligarClinica(); tiqueRelogios(); if (blocoProva && !blocoFeita && !blocoEmb) pintarProvaCx(a.id);
   // prova feita com a bolsa reservada no HemoPlus (sem passar pela HemoCalculadora): liga a bolsa ao atendimento para seguir com a caixa e as etiquetas
@@ -464,13 +467,13 @@ async function ligarBolsaAt(id) {
 function htmlEmb(a, r) {
   const cA = (a.dados || {}).calculo || {}, uid = (cA.escolhida || {}).id || (cA.prova || [])[0] || "";
   const feita = ((a.dados || {}).resultados || []).some((x) => /compatib/i.test(x.titulo || ""));
-  if (!uid || !(["testes", "fracionamento", "preparo", "pronta"].includes(a.etapa) || (feita && ["aberto", "possivel", "autorizado", "pago"].includes(a.etapa))) || (r && r.situacao !== "preparo")) return "";
+  if (!uid || !(["testes", "fracionamento", "preparo", "pronta"].includes(a.etapa) || S.embForcado === a.id || (feita && ["aberto", "possivel", "autorizado", "pago"].includes(a.etapa))) || (r && r.situacao !== "preparo")) return "";
   const M = S.emb = S.emb && S.emb.at === a.id ? S.emb : { at: a.id, uni: uid, bolsa: false, caixa: false, foto: "", via: a.modalidade === "uber" ? "uber" : "motoboy", link: a.link_uber || ((a.amostra || {}).uber || "") };
   M.uni = uid; M.rem = r ? r.id : "";
   const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "";
   return '<div class="cx" style="margin:8px 0;border-color:var(--verm-bt,#A83D3D)"><h2>Embalagem e saída</h2>' +
     '<p><b>Bolsa ' + esc(uid) + "</b>" + (r ? " · caixa <b>" + esc(r.id) + "</b>" : "") + "</p>" +
-    '<div class="bts"><button class="btn peq sec" data-a="embalar" data-id="' + esc(a.id) + '" data-v="' + esc(uid) + '">Etiquetas da bolsa e da caixa</button>' + (r ? "" : '<button class="btn peq" data-a="embCaixa" data-id="' + esc(a.id) + '">Criar a caixa de isopor</button>') + "</div>" +
+    '<div class="bts-grade"><button class="btn sec' + (r ? " l2" : "") + '" data-a="embalar" data-id="' + esc(a.id) + '" data-v="' + esc(uid) + '">Etiquetas da bolsa e da caixa</button>' + (r ? "" : '<button class="btn" data-a="embCaixa" data-id="' + esc(a.id) + '">Criar a caixa de isopor</button>') + "</div>" +
     (r ? '<div class="ev"><b>1. Ler a etiqueta da bolsa</b>' + ok(M.bolsa) + (M.bolsa ? "" : ' <button class="btn peq sec" data-a="embLer" data-v="bolsa">Ler com a câmera</button>') + "</div>" +
       '<div class="ev"><b>2. Foto da bolsa na caixa</b>' + ok(M.foto) + ' <button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button></div>" +
       '<div class="ev"><b>3. Ler o QR da caixa</b>' + ok(M.caixa) + (M.caixa ? "" : ' <button class="btn peq sec" data-a="embLer" data-v="caixa">Ler com a câmera</button>') + "</div>" +
@@ -836,6 +839,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "embLer") { const t = await lerQR(v === "caixa" ? "Leia o QR da caixa de isopor" : "Leia a etiqueta da bolsa"); if (t) embLido(t); return; }
   if (a === "embFoto") { const i = $("#embFotoIn"); i.value = ""; return i.click(); }
   if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; abrirAtendimento(S.emb.at); } return; }
+  if (a === "prepEnvio") { S.embForcado = v; abrirAtendimento(v); const g = document.querySelector("#gvC, .gaveta .corpo"); setTimeout(() => { const e = [...document.querySelectorAll("h2")].find((h) => /Embalagem e saída/.test(h.textContent)); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); return; }
   if (a === "embCaixa") { const at = S.at.find((x) => x.id === b.dataset.id) || {}, M = S.emb; if (!M) return; b.disabled = true;
     try { const r = await est("estRemessaCriar", { unidades: [M.uni], destino: at.destino || "Intensivet", finalidade: "Atendimento " + at.id + (at.paciente ? " · " + at.paciente : ""), modalidade: at.modalidade || "" });
       await est("estAtendimentoSalvar", { id: at.id, destino: at.destino, endereco: at.endereco, paciente: at.paciente, solicitante: at.solicitante, modalidade: at.modalidade, remessa: r.id });
