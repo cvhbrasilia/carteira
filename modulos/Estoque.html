@@ -378,7 +378,7 @@ const titulo = (x) => /[a-zà-ÿ]/.test(String(x || "")) ? String(x || "") : Str
 // resumo do receptor da bolsa: do HemoPlusVet, do atendimento ou do cadastro
 function resumoPaciente(u) {
   const R = dadosReserva(u), D = u.dados || {}, ri = D.reservaInfo || {}, H = Object.assign({}, ri.hp || {}, D.uso || {}), V = H.vet || {};
-  const L = [["Paciente", [titulo(R.paciente), R.especie, R.raca].filter(Boolean).join(" · ")], ["Responsável", R.responsavel], ["Clínica", titulo(R.clinica)], ["Médico veterinário", [V.nome, V.crmv ? "CRMV " + V.crmv : ""].filter(Boolean).join(" · ")], ["Tipagem do paciente", R.tipPac], ["Prova de compatibilidade", (H.prova || []).length ? H.prova.map((x) => x.resultado + (x.data ? " (" + hora(x.data) + ")" : "")).join(", ") : ""],
+  const L = [["Paciente", [titulo(R.paciente), R.especie, R.raca].filter(Boolean).join(" · ")], ["Responsável", R.responsavel], ["Clínica", titulo(R.clinica)], ["Médico veterinário", [V.nome, V.crmv ? comCrmv(V.crmv) : ""].filter(Boolean).join(" · ")], ["Tipagem do paciente", R.tipPac], ["Prova de compatibilidade", (H.prova || []).length ? H.prova.map((x) => x.resultado + (x.data ? " (" + hora(x.data) + ")" : "")).join(", ") : ""],
     ["HemoPlusVet", [H.reservadaEm ? "reservada " + hora(H.reservadaEm) : "", H.liberadaEm ? "liberada " + hora(H.liberadaEm) : "", (H.hemoplus || {}).numsol ? "solicitação " + H.hemoplus.numsol : ""].filter(Boolean).join(" · ")]].filter((x) => String(x[1] || "").trim());
   return L.length ? '<dl class="dl" style="margin:0 0 10px">' + L.map((x) => "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd>").join("") + "</dl>" : '<p class="nota">Ainda sem os dados do paciente. Eles chegam quando a bolsa é reservada ou liberada no HemoPlusVet.</p>';
 }
@@ -970,6 +970,8 @@ function entregaHtml(d) {
     '<div class="entf" style="font-size:11px;padding:3px 4px;line-height:1.2;letter-spacing:.02em;white-space:nowrap">FRÁGIL · FAVOR MANUSEAR COM CUIDADO · ENTREGAR NA RECEPÇÃO</div></div>';
 }
 // etiqueta de entrega da caixa (Brother 62 mm × 120 mm): destino, endereço, paciente, médico veterinário e o QR da caixa que a Intensivet (ou a clínica) lê
+// CRMV sem repetir a palavra quando o número já vem como "CRMV-DF 2703"
+const comCrmv = (c) => /^\s*crmv/i.test(String(c || "")) ? String(c).trim() : "CRMV " + String(c || "").trim();
 async function dadosEntrega(r) {
   const at = (S.at || []).find((x) => x.remessa_id === r.id || x.id === ((r.dados || {}).atendimento)) || {}, ped = ((at.dados || {}).pedido) || {};
   // sem o pedido completo, usa a reserva da primeira bolsa (paciente, tipagem e médico veterinário vindos do HemoPlusVet ou digitados)
@@ -977,7 +979,7 @@ async function dadosEntrega(r) {
   let cli = null; try { const D = await ponte("trp", "cliDados"); const n = String(at.destino || r.destino || "").trim().toLowerCase(); cli = (D.clinicas || []).find((c) => String(c.nome || "").trim().toLowerCase() === n) || null; } catch (e) { cli = null; }
   return { nome: (cli && cli.nome) || at.destino || r.destino || "", endereco: [(cli && cli.endereco) || at.endereco || "", cli && cli.bairro].filter(Boolean).join(", "), cep: cli && cli.cep, telefone: cli && cli.telefone,
     paciente: String(at.paciente || (ped.paciente || {}).nome || R0.paciente || "").toUpperCase(), pacTipo: (() => { const P = ped.paciente || {}; return tipPedEtq(P).toUpperCase() || String(P.tipagem || "").toUpperCase() || R0.tipPac || ""; })(),
-    vet: [(ped.vet || {}).nome || at.solicitante || V0.nome || "", (ped.vet || {}).crmv ? "CRMV " + ped.vet.crmv : V0.crmv ? "CRMV " + V0.crmv : ""].filter(Boolean).join(" · "),
+    vet: [(ped.vet || {}).nome || at.solicitante || V0.nome || "", (ped.vet || {}).crmv ? comCrmv(ped.vet.crmv) : V0.crmv ? comCrmv(V0.crmv) : ""].filter(Boolean).join(" · "),
     envio: (r.unidades || []).map((id) => { const u = S.uni.find((x) => x.id === id); if (!u) return id; const t = [etqTipo(doadorDe(u).tipoSanguineo), etqDal(doadorDe(u).dal)].filter(Boolean).join(" · "); return (NOME_ETQ[u.componente] || u.componente) + (u.volume_ml != null ? " " + fmt(u.volume_ml) + " mL" : "") + (t ? " · " + t : ""); }).join(" + "),
     qr: cli && cli.maps ? await qrHtml(cli.maps) : "", qrRot: "Leia para abrir no mapa",
     // código de barras da caixa só para a Intensivet, que lê no app ao receber
