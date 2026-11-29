@@ -957,7 +957,7 @@ async function dadosEntrega(r) {
   const u0 = S.uni.find((x) => x.id === (r.unidades || [])[0]), R0 = u0 ? dadosReserva(u0) : {}, H0 = u0 ? ((((u0.dados || {}).reservaInfo) || {}).hp || ((u0.dados || {}).uso) || {}) : {}, V0 = H0.vet || {};
   let cli = null; try { const D = await ponte("trp", "cliDados"); const n = String(at.destino || r.destino || "").trim().toLowerCase(); cli = (D.clinicas || []).find((c) => String(c.nome || "").trim().toLowerCase() === n) || null; } catch (e) { cli = null; }
   return { nome: (cli && cli.nome) || at.destino || r.destino || "", endereco: [(cli && cli.endereco) || at.endereco || "", cli && cli.bairro].filter(Boolean).join(", "), cep: cli && cli.cep, telefone: cli && cli.telefone,
-    paciente: String(at.paciente || (ped.paciente || {}).nome || R0.paciente || "").toUpperCase(), pacTipo: (() => { const P = ped.paciente || {}; return [P.dea1 ? "DEA 1 " + P.dea1 : "", P.dal ? "DAL " + P.dal : "", P.felino || ""].filter(Boolean).join(" · ").toUpperCase() || String(P.tipagem || "").toUpperCase() || R0.tipPac || ""; })(),
+    paciente: String(at.paciente || (ped.paciente || {}).nome || R0.paciente || "").toUpperCase(), pacTipo: (() => { const P = ped.paciente || {}; return tipPedEtq(P).toUpperCase() || String(P.tipagem || "").toUpperCase() || R0.tipPac || ""; })(),
     vet: [(ped.vet || {}).nome || at.solicitante || V0.nome || "", (ped.vet || {}).crmv ? "CRMV " + ped.vet.crmv : V0.crmv ? "CRMV " + V0.crmv : ""].filter(Boolean).join(" · "),
     envio: (r.unidades || []).map((id) => { const u = S.uni.find((x) => x.id === id); if (!u) return id; const t = [etqTipo(doadorDe(u).tipoSanguineo), etqDal(doadorDe(u).dal)].filter(Boolean).join(" · "); return (NOME_ETQ[u.componente] || u.componente) + (u.volume_ml != null ? " " + fmt(u.volume_ml) + " mL" : "") + (t ? " · " + t : ""); }).join(" + "),
     qr: cli && cli.maps ? await qrHtml(cli.maps) : "", qrRot: "Leia para abrir no mapa",
@@ -1184,13 +1184,15 @@ function etqBolsaHtml(u) {
     '<div style="display:flex;flex-direction:column;gap:2px;text-align:center"><b class="faixa" style="font-size:11px;padding:2px 0;letter-spacing:.03em">NÃO ADICIONAR MEDICAMENTOS</b><b class="faixa" style="font-size:9.5px;padding:2px 0">APÓS ROMPIMENTO DO LACRE INFUNDIR EM ATÉ 4 HORAS</b></div></div>';
 }
 // etiqueta de reserva e liberação: dados do pedido, do cadastro do receptor e do HemoPlusVet; o que faltar é preenchido na hora
+// tipagem do pedido para as etiquetas: sem repetir "DEA 1" (a Mini Estação manda "DEA 1 positivo") e sem "não tipado"
+const tipPedEtq = (P) => { const ok = (v) => v && !/n[aã]o tipad/i.test(v), pre = (v, x) => String(v).replace(new RegExp("^" + x + "\\s*", "i"), ""); return [ok(P.dea1) ? "DEA 1 " + pre(P.dea1, "DEA 1") : "", ok(P.dal) ? "DAL " + pre(P.dal, "DAL") : "", ok(P.felino) ? P.felino : ""].filter(Boolean).join(" · "); };
 function dadosReserva(u) {
   const D = u.dados || {}, R = D.reservaInfo || {}, U = Object.assign({}, R.hp || {}, D.uso || {}), at = (S.at || []).find((x) => x.id === (D.atendimento || R.atendimento)) || {}, ped = ((at.dados || {}).pedido) || {}, P = ped.paciente || {}, UP = U.paciente || {};
   const rec = (S.rec || []).find((r) => r.id === UP.receptorId) || (S.rec || []).find((r) => String((r.dados || {}).nome || "").toLowerCase() === String(UP.nome || P.nome || at.paciente || "").toLowerCase()) || {}, RD = rec.dados || {};
   const a = doadorDe(u), tp = (U.tipagem || []).filter((x) => !/controle|não realizado/i.test(x.exame || "")).map((x) => String(x.exame + " " + x.resultado).toUpperCase());
-  const tipPac = tp.length ? tp.join(" · ") : [P.dea1 ? "DEA 1 " + P.dea1 : "", P.dal ? "DAL " + P.dal : "", P.felino || ""].filter(Boolean).join(" · ").toUpperCase() || String(P.tipagem || "").toUpperCase() || String(RD.tipo || "").replace(/^DEA 1 /i, "DEA 1 ").toUpperCase();
+  const tipPac = tp.length ? tp.join(" · ") : tipPedEtq(P).toUpperCase() || String(P.tipagem || "").toUpperCase() || String(RD.tipo || "").replace(/^DEA 1 /i, "DEA 1 ").toUpperCase();
   // tipagem feita fora do CVH (marcada no cadastro do receptor): sai na etiqueta como externa
-  const tipPacF = tipPac && RD.tipagemExterna && !/EXTERNA/.test(tipPac) ? tipPac + " (EXTERNA)" : tipPac;
+  const tipPacF = tipPac && (RD.tipagemExterna || (P.tipagemExterna && !tp.length)) && !/EXTERNA/.test(tipPac) ? tipPac + " (EXTERNA)" : tipPac;
   const pv = (U.prova || [])[0] || {};
   // reserva digitada à mão ("Thor (Maria)" ou "Thor - Maria"): nome do animal e responsável
   const para = String(R.para || u.reserva || "").replace(/^Atendimento \S+\s*·?\s*/i, "").replace(/^Prova de compatibilidade[^·]*·?\s*/i, "").trim(), mp = /^([^(·-]+?)\s*(?:[(·-]\s*([^)]+?)\)?)?$/.exec(para) || [];
