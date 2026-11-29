@@ -727,7 +727,7 @@ function lerQR(titulo) {
     CAM_FIM = fim; $("#camSair").onclick = () => fim(null);
     $("#camOk").onclick = () => { const t = $("#camTxt").value.trim(); if (t) fim(t); };
     $("#camTxt").onkeydown = (e) => { if (e.key === "Enter") $("#camOk").click(); };
-    try { fluxo = await camDoPainel(); if (fluxo) pai = true; else fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }); v.srcObject = fluxo; await v.play(); }
+    try { fluxo = await camDoPainel(); if (fluxo) pai = true; else fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); v.srcObject = fluxo; await v.play(); }
     catch (e) { if (!vivo) return; toast("Não consegui abrir a câmera. Digite o código que está embaixo do código de barras.", 6000); $("#camTxt").focus(); return; }
     try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) det = new BarcodeDetector({ formats: ["qr_code", "code_128"].filter((x) => f.includes(x)) }); } } catch (e) { det = null; }
     let zx = null, n = 0; if (!det) { try { jq = await carregarJsQR(); } catch (e) { jq = null; } try { zx = leitorBarras(await carregarZX()); } catch (e) { zx = null; } if (!jq && !zx) toast("Leitor da câmera indisponível. Digite o código.", 6000); }
@@ -754,9 +754,13 @@ function carregarZX() {
   return ZXP;
 }
 function leitorBarras(Z) {
-  const h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.CODE_128]); const r = new Z.MultiFormatReader(); r.setHints(h);
+  const h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.CODE_128]); h.set(Z.DecodeHintType.TRY_HARDER, true); const r = new Z.MultiFormatReader(); r.setHints(h);
+  let vez = 0;
   const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
-  return (v) => { const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null; const w = Math.min(960, vw), k = w / vw, fh = Math.round(vh * 0.8); cv.width = w; cv.height = Math.round(fh * k); cx.drawImage(v, 0, Math.round(vh * 0.1), vw, fh, 0, 0, cv.width, cv.height);
+  return (v) => { const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null;
+    // alterna entre a imagem quase inteira e o miolo ampliado (onde fica a mira), para pegar o código de barras pequeno
+    if (++vez % 2) { const sx = Math.round(vw * 0.08), sw = vw - 2 * sx, sy = Math.round(vh * 0.22), sh = Math.round(vh * 0.4), w = Math.min(1400, sw); cv.width = w; cv.height = Math.round(sh * w / sw); cx.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height); }
+    else { const w = Math.min(960, vw), k = w / vw, fh = Math.round(vh * 0.8); cv.width = w; cv.height = Math.round(fh * k); cx.drawImage(v, 0, Math.round(vh * 0.1), vw, fh, 0, 0, cv.width, cv.height); }
     try { return r.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText(); } catch (e) { return null; } };
 }
 // o QR pode trazer só o código ou um endereço com ?u= / ?c= / ?e=
