@@ -117,6 +117,8 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 const CTX = window.CVH_CTX || {};
 // o mesmo arquivo serve dois módulos: Estoque (bolsas prontas) e Produção (bancada); os dados e as regras são os mesmos
 const MODO = /*__MODO__*/"estoque", PROD = MODO === "producao";
+// Estação Intensivet: só o que é da Intensivet (o estoque do CVH continua vendo tudo)
+const ESTACAO = !PROD && (window.CVH_CTX || {}).aba === "estacao", ehInt = (t) => /intensivet/i.test(String(t || ""));
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const p2 = (n) => String(n).padStart(2, "0");
@@ -142,7 +144,7 @@ function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classLi
 (() => { let y0 = null; const g = $("#gaveta"); g.addEventListener("touchstart", (e) => { y0 = $("#gvC").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true }); g.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) fecharGaveta(); y0 = null; }, { passive: true }); })();
 
 /* ── estado ── */
-const S = { aba: ["hoje", "estoque", "rem", "int", "conf", "rel", "hist"].includes(CTX.aba) ? CTX.aba : "hoje", at: [], rem: [], eq: [], ap: [], sel: {}, prod: [], uni: [], ev: [], P: null, admin: !!CTX.admin, f: { comp: "", tipo: "", sit: "ativas" }, prodAberta: null, uniAberta: null };
+const S = { aba: ESTACAO ? "eint" : ["hoje", "estoque", "rem", "int", "conf", "rel", "hist"].includes(CTX.aba) ? CTX.aba : "hoje", at: [], rem: [], eq: [], ap: [], sel: {}, prod: [], uni: [], ev: [], P: null, admin: !!CTX.admin, f: { comp: "", tipo: "", sit: "ativas" }, prodAberta: null, uniAberta: null };
 const DOA = (CTX.doacoes || []).filter((d) => d.numero);
 const ANI = Object.fromEntries((CTX.animais || []).map((a) => [a.id, a]));
 const doacao = (c) => DOA.find((d) => d.numero.replace(/\s/g, "") === c) || null;
@@ -418,7 +420,7 @@ function abrirUnidade(id) {
     if (u.situacao === "quarentena") acoes += bt("liberar", "Liberar para uso", " ");
     if (u.situacao === "disponivel") acoes += bt("reservar", "Reservar", " ");
     // reservada → tipagem e prova de compatibilidade → liberada para transfusão → no dia seguinte, transfundida (sai do estoque)
-    if (u.situacao === "reservada" && !liberada(u)) acoes += bt("liberarTx", "Liberar", " ");
+    if (["reservada", "transito", "retirada"].includes(u.situacao) && D.reservaInfo && !liberada(u)) acoes += bt("liberarTx", "Liberar (sai do estoque)", " ");
     if (u.situacao === "reservada" && liberada(u)) acoes += bt("transf", "Transfundida", " ") + bt("desfazerLiberacao", "Desfazer a liberação");
     if (u.situacao === "reservada") acoes += bt("cancelarReserva", "Cancelar a reserva");
     if (u.situacao === "transito" && /CVH/.test(u.local || "")) acoes += '<p style="width:100%;margin:4px 0;font-weight:700">Bolsa conferida e apta a retornar ao estoque?</p>' + bt("devApta", "SIM, LIBERAR", " ") + bt("devBloq", "NÃO, MANTER PENDENTE");
@@ -429,6 +431,8 @@ function abrirUnidade(id) {
     if (D.qcPedido === "novaFoto" && ["CP", "PFC"].includes(u.componente)) acoes += bt("cor", "Nova foto da coloração (pedida)", " ");
   }
   if (u.situacao === "utilizada" && (D.uso || {}).semReceptor) acoes += bt("recUso", "Informar o receptor", " ");
+  // liberada para a transfusão: já saiu do estoque; se não for usada, desfaz e volta para a reserva
+  if (u.situacao === "utilizada" && (D.uso || {}).porLiberacao) acoes += bt("desfazerLiberacao", "Desfazer a liberação (não foi usada)");
   const secs = gruposUnidade(u);
   if (secs.length) acoes += '<div class="secs">' + secs.map((g) => '<button class="sec-u" data-a="uSec" data-v="' + g.k + '"><b>' + g.t + "</b><small>" + g.d + "</small></button>").join("") + "</div>";
   const h = (u.situacao === "reservada" ? blocoReserva(u) : "") + '<dl class="dl"><dt>Hemocomponente</dt><dd>' + esc(NOME_COMP[u.componente] || u.componente) + "</dd><dt>Doador</dt><dd>" + esc(a.nome || D.doador || "") + seloTipo(a) + (tipoResto(a) ? " · " + esc(tipoResto(a)) : "") + "</dd>" +
@@ -762,7 +766,7 @@ function telaEstoque() {
     '<div class="cx"><h2>' + L.length + (L.length === 1 ? " bolsa" : " bolsas") + (L.length ? ' <button class="btn sec peq" style="float:right" data-a="etqLista" data-v="' + esc(L.map((u) => u.id).join("|")) + '">Etiquetas</button>' : "") + '</h2><div id="etqBox"></div>' + (L.length ? listaAninhada(L) : '<p class="vazio">Nenhuma bolsa com esses filtros.</p>') + "</div>";
 }
 /* ── transporte (item 23): atendimentos, avisos ao motoboy e Uber ── */
-const ROT_AT = { aberto: "Aberto", possivel: "Possível venda", autorizado: "Autorizado · link de pagamento solicitado", pago: "Pagamento confirmado", testes: "Testes concluídos · laudo em elaboração", fracionamento: "Fracionamento da bolsa", preparo: "Em preparação para envio", pronta: "Embalagem pronta para retirada", retirada: "Retirada · em entrega", entregue: "Entregue", concluido: "Concluído", cancelado: "Cancelado",
+const ROT_AT = { reservaNaoUsada: "Reserva não usada", aberto: "Aberto", possivel: "Possível venda", autorizado: "Autorizado · link de pagamento solicitado", pago: "Pagamento confirmado", testes: "Testes concluídos · laudo em elaboração", fracionamento: "Fracionamento da bolsa", preparo: "Em preparação para envio", pronta: "Embalagem pronta para retirada", retirada: "Retirada · em entrega", entregue: "Entregue", concluido: "Concluído", cancelado: "Cancelado",
   amostraChegou: "Amostra chegou no CVH", amostraBuscada: "Amostra buscada pelo motoboy", amostraEntregue: "Amostra entregue pelo motoboy", retirei: "Retirada pelo motoboy", entreguei: "Entrega registrada pelo motoboy", uber: "Link do Uber", uberFim: "Corrida encerrada", cancelar: "Cancelado", reabrir: "Reaberto" };
 const COR_AT = { pronta: "al", preparo: "av", fracionamento: "av", retirada: "av", entregue: "ok", concluido: "ok", cancelado: "ne" };
 function telaTransporte() {
@@ -948,10 +952,13 @@ function telaRegistros() {
 }
 function telaIntensivet() {
   if (S.intVista === "registros" && S.admin) return '<div id="intCorpo">' + telaRegistros() + "</div>";
+  return intEstoque() + intConf() + intAparelhos();
+}
+function intEstoque() {
   const loc = (u) => u.local === "Intensivet";
   const est = S.uni.filter((u) => loc(u) && ["disponivel", "reservada", "bloqueada", "retirada"].includes(u.situacao));
   const volta = S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || ""));
-  const caminho = S.uni.filter((u) => u.situacao === "transito" && !/CVH/.test(u.local || ""));
+  const caminho = S.uni.filter((u) => u.situacao === "transito" && ehInt(u.local));
   const usadas = S.uni.filter((u) => loc(u) && u.situacao === "utilizada").slice(0, 20);
   const cont = (c) => est.filter((u) => u.componente === c && u.situacao === "disponivel").length;
   let h = (S.admin ? '<div class="bts" style="margin-bottom:10px"><button class="btn" data-a="regAbrir">Registros da Intensivet</button></div>' : "") + '<div id="intCorpo"></div><div class="kpis">' + ["CH", "PFC", "CRIO", "CP"].map((c) => '<div class="kpi"><b>' + cont(c) + "</b><span>" + c + " disponível na Intensivet</span></div>").join("") + "</div>";
@@ -961,9 +968,30 @@ function telaIntensivet() {
   if (usadas.length) { const tx = S.uni.filter((u) => loc(u) && u.situacao === "utilizada" && ((u.dados || {}).uso || {}).transfundidaEm).sort((a, b) => String(b.dados.uso.transfundidaEm).localeCompare(String(a.dados.uso.transfundidaEm))), pend = tx.filter((u) => !u.dados.uso.acomp).length, reac = tx.filter((u) => (u.dados.uso.acomp || {}).reacao === "sim").length;
     h += '<div class="cx"><h2>Transfundidas e acompanhamento</h2><p class="nota">Últimos 60 dias · ' + tx.length + (tx.length === 1 ? " transfusão" : " transfusões") + (pend ? " · " + pend + " sem acompanhamento" : "") + (reac ? " · " + reac + (reac === 1 ? " com reação" : " com reação") : "") + "</p>" +
       tx.map((u) => { const U = u.dados.uso; return '<div class="ev" data-a="uni" data-v="' + esc(u.id) + '" role="button" style="cursor:pointer"><b>' + esc(u.id) + "</b> · " + esc((U.paciente || {}).nome || "") + " <small>" + esc(hora(U.transfundidaEm)) + " · " + esc((U.vet || {}).nome || "") + "</small><br>" + chipsAcomp(U) + "</div>"; }).join("") + "</div>"; }
-  h += '<div class="cx"><h2>Equipamentos e câmaras de conservação</h2>' + S.eq.map((e) => '<div class="ev"><b>' + esc(e.nome) + "</b> · " + esc(e.local) + " <small>" + esc(e.id) + " · " + esc((e.aceita || []).join(", ")) + (e.ativo ? "" : " · desativado") + "</small>" + (S.admin ? ' <button class="btn sec peq" data-a="eqEditar" data-v="' + esc(e.id) + '">Editar</button>' : "") + ' <button class="btn sec peq" data-a="eqQR1" data-v="' + esc(e.id) + '">QR</button></div>').join("") + '<div class="bts">' + (S.admin ? '<button class="btn peq" data-a="eqNovo">Novo equipamento</button>' : "") + '<button class="btn sec peq" data-a="eqQR">QR de todos para imprimir</button></div><div id="eqQrBox"></div></div>';
+  return h;
+}
+function intConf() {
+  let h = '<div class="cx"><h2>Equipamentos e câmaras de conservação</h2>' + S.eq.filter((e) => !ESTACAO || ehInt(e.local)).map((e) => '<div class="ev"><b>' + esc(e.nome) + "</b> · " + esc(e.local) + " <small>" + esc(e.id) + " · " + esc((e.aceita || []).join(", ")) + (e.ativo ? "" : " · desativado") + "</small>" + (S.admin ? ' <button class="btn sec peq" data-a="eqEditar" data-v="' + esc(e.id) + '">Editar</button>' : "") + ' <button class="btn sec peq" data-a="eqQR1" data-v="' + esc(e.id) + '">QR</button></div>').join("") + '<div class="bts">' + (S.admin ? '<button class="btn peq" data-a="eqNovo">Novo equipamento</button>' : "") + '<button class="btn sec peq" data-a="eqQR">QR de todos para imprimir</button></div><div id="eqQrBox"></div></div>';
   if (S.admin) { const nt = S.uni.filter((u) => /^TESTE-/.test(u.id)).length; h += '<div class="cx" style="border-style:dashed"><h2>Teste do fluxo</h2><p class="nota">Cria três bolsas de teste (CH, PFC e CRIO, código TESTE-…) para treinar a remessa, os celulares da Intensivet e o motoboy sem mexer no estoque real. No fim, apague tudo do teste.</p><div class="bts"><button class="btn peq" data-a="testeCriar">Criar bolsas de teste</button>' + (nt ? '<button class="btn perigo peq" data-a="testeLimpar">Apagar tudo do teste (' + nt + " bolsas)</button>" : "") + "</div></div>"; }
-  if (S.admin) h += '<div class="cx"><h2>Celulares da Intensivet</h2>' + (S.ap.filter((a) => a.ativo && a.setor !== "motoboy").map((a) => '<div class="ev"><b>' + esc(a.nome) + "</b> · " + (a.setor === "recepcao" ? "recepção" : "internação") + " <small>ativado " + esc(hora(a.criado)) + (a.ultimo_uso ? " · último uso " + esc(hora(a.ultimo_uso)) : " · ainda não usado") + '</small> <button class="btn perigo peq" data-a="apDesativar" data-v="' + esc(a.token) + '">Desativar</button>' + btsLink(a) + '</div>').join("") || '<p class="vazio">Nenhum celular ativado.</p>') +
+  return h;
+}
+/* Estação Intensivet: pedidos e OS da Intensivet e fichas de monitoramento feitas lá */
+function intPedidos() {
+  const A = S.at.filter((a) => ehInt(a.destino)), fim = (a) => ["concluido", "cancelado"].includes(a.etapa);
+  const lin = (a) => { const p = (a.dados || {}).pedido || {}, b = (p.bolsas || []).map((x) => x.qtd + " " + x.componente).join(" + ");
+    return '<div class="lin" data-a="at" data-v="' + esc(a.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(a.paciente || "sem paciente") + "</b><small>" + esc([((a.dados || {}).origem === "painel" ? "OS " : "Pedido ") + a.id, b, (a.dados || {}).requisicao ? "com requisição" : "", hora(a.criado)].filter(Boolean).join(" · ")) + '</small></div><span class="chip ' + (COR_AT[a.etapa] || "") + '">' + esc(ROT_AT[a.etapa] || a.etapa) + "</span></div>"; };
+  const ab = A.filter((a) => !fim(a)), enc = A.filter(fim);
+  return '<div class="cx"><h2>Em andamento · ' + ab.length + "</h2>" + (ab.length ? ab.map(lin).join("") : '<p class="vazio">Nenhum pedido ou OS em andamento.</p>') + "</div>" +
+    '<div class="cx"><h2>Encerrados nos últimos 15 dias · ' + enc.length + "</h2>" + (enc.length ? enc.map(lin).join("") : '<p class="vazio">Nenhum.</p>') + "</div>";
+}
+function intMonitoramento() {
+  if (!S.mon) { est("estMonIntensivet", 90).then((L) => { S.mon = L || []; if (S.aba === "emon") pintar(); }).catch((e) => toast(e.message, 6000)); return '<p class="vazio">Carregando as fichas…</p>'; }
+  return '<div class="cx"><h2>Fichas de monitoramento · últimos 90 dias · ' + S.mon.length + "</h2>" + (S.mon.length ? S.mon.map((f) => { const P = f.paciente || {}, rc = (f.reacao || {}).houve;
+    return '<div class="lin" data-a="monAbrir" data-v="' + esc(f.token) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(P.nome || f.unidade_id || "Ficha " + f.id) + "</b><small>" + esc([f.unidade_id ? "bolsa " + f.unidade_id : "", hora(f.criado), f.assinatura ? "assinada por " + (f.assinatura.nome || "") : "sem assinatura"].filter(Boolean).join(" · ")) + '</small></div><span class="chip ' + (rc === "sim" ? "al" : f.assinatura ? "ok" : "") + '">' + (rc === "sim" ? "Com reação" : f.assinatura ? "Assinada" : "Em aberto") + "</span></div>"; }).join("") : '<p class="vazio">Nenhuma ficha de monitoramento da Intensivet.</p>') + "</div>";
+}
+function intAparelhos() {
+  if (!S.admin) return "";
+  let h = '<div class="cx"><h2>Celulares da Intensivet</h2>' + (S.ap.filter((a) => a.ativo && a.setor !== "motoboy").map((a) => '<div class="ev"><b>' + esc(a.nome) + "</b> · " + (a.setor === "recepcao" ? "recepção" : "internação") + " <small>ativado " + esc(hora(a.criado)) + (a.ultimo_uso ? " · último uso " + esc(hora(a.ultimo_uso)) : " · ainda não usado") + '</small> <button class="btn perigo peq" data-a="apDesativar" data-v="' + esc(a.token) + '">Desativar</button>' + btsLink(a) + '</div>').join("") || '<p class="vazio">Nenhum celular ativado.</p>') +
     '<div class="bts"><button class="btn peq" data-a="apNovo" data-v="recepcao">Ativar celular da recepção</button><button class="btn peq" data-a="apNovo" data-v="internacao">Ativar celular da internação</button></div><div id="apLink"></div></div>';
   return h;
 }
@@ -985,6 +1013,13 @@ function telaHist() {
 function pintar() {
   const nP = pendencias().filter((x) => x.n <= 1).length;
   const aba = (k, t, b) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (b ? "<b>" + b + "</b>" : "") + "</button>";
+  if (ESTACAO) {
+    const ab = [["eint", "Estoque"], ["eped", "Pedidos e OS", S.at.filter((a) => ehInt(a.destino) && !["concluido", "cancelado"].includes(a.etapa)).length], ["emon", "Monitoramento"]].concat(S.admin ? [["eap", "Mini Estações"]] : []).concat([["econf", "Configurações"]]);
+    if (!ab.some((x) => x[0] === S.aba)) S.aba = "eint";
+    const corpo = S.aba === "eint" ? (S.intVista === "registros" && S.admin ? telaRegistros() : intEstoque()) : S.aba === "eped" ? intPedidos() : S.aba === "emon" ? intMonitoramento() : S.aba === "eap" ? intAparelhos() : intConf();
+    $("#app").innerHTML = '<div class="topo"><h1>Estação Intensivet<small>Estoque de lá, pedidos e OS, monitoramento, Mini Estações e configurações</small></h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div><nav class="abas">' + ab.map((x) => aba(x[0], x[1], x[2])).join("") + "</nav>" + corpo;
+    return;
+  }
   const abas = PROD ? aba("hoje", "Para fazer hoje", nP) + aba("prod", "Coletas") + aba("frac", "Fracionamento") + aba("hist", "Histórico")
     : aba("hoje", "Resolver hoje", nP) + aba("estoque", "Bolsas") + aba("rem", "Remessas", S.rem.filter((r) => ["preparo", "transito", "entregue", "recebida"].includes(r.situacao)).length) + aba("int", "Intensivet", S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || "")).length) + aba("conf", "Conferência") + aba("rel", "Relatórios") + aba("hist", "Histórico");
   const ok = PROD ? ["hoje", "prod", "frac", "hist"] : ["hoje", "estoque", "rem", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba)) S.aba = "hoje";
@@ -1597,6 +1632,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "regAbrir") return abrirRegistros(30);
   if (a === "regDias") return abrirRegistros(+v);
   if (a === "regSair") { S.intVista = ""; pintar(); return; }
+  if (a === "monAbrir") { window.open((ORIGEM || (await ponte("origem")) || "") + "monitoramento.html?m=" + v, "_blank"); return; }
   if (a === "fotoOk" || a === "fotoProb") { try { b.disabled = true; const obs = (document.getElementById("fo-" + b.dataset.t + v) || {}).value || ""; if (a === "fotoProb" && !obs.trim()) { b.disabled = false; return toast("Descreva o problema no campo da observação."); } await est("estFotoConferir", b.dataset.t, v, { ok: a === "fotoOk", obs }); await abrirRegistros(S.regDias); toast(a === "fotoOk" ? "Foto conferida." : "Problema registrado."); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
   if (a === "testeCriar" || a === "testeLimpar") { try { b.disabled = true; if (a === "testeCriar") { const c = await est("estTesteCriar"); await recarregar(); toast("Bolsas " + c + " CH, PFC e CRIO criadas, disponíveis no CVH.", 6000); } else { const r = await est("estTesteLimpar"); await recarregar(); toast("Teste apagado: " + r.unidades + " bolsas, " + r.remessas + " remessas, " + r.atendimentos + " atendimentos.", 6000); } } catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } return; }
   if (a === "at") return abrirAtendimento(v);
