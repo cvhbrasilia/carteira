@@ -1,5 +1,14 @@
 // Site do CVH: menu do celular e carrossel de fotos
 (function () {
+  // tubo ao lado do título: a ponta do tubo fica na altura do meio do título
+  var titulos = document.querySelectorAll('.tit[data-y]');
+  var alinhar = function () { titulos.forEach(function (t) {
+    var h = t.querySelector('h2'), im = t.querySelector('.mg img'); if (!im || !im.offsetHeight) return;
+    var y = parseFloat(t.dataset.y) * im.offsetHeight, m = h.offsetHeight / 2;
+    t.style.alignItems = 'flex-start'; h.style.marginTop = Math.max(0, y - m) + 'px'; im.style.marginTop = Math.max(0, m - y) + 'px';
+  }); };
+  titulos.forEach(function (t) { var im = t.querySelector('.mg img'); if (im && !im.complete) im.addEventListener('load', alinhar); });
+  alinhar(); window.addEventListener('resize', alinhar);
   var bt = document.querySelector('.bt-menu'), menu = document.querySelector('.menu');
   if (bt && menu) bt.addEventListener('click', function () {
     var ab = menu.classList.toggle('aberto'); bt.classList.toggle('x', ab); bt.setAttribute('aria-expanded', ab ? 'true' : 'false');
