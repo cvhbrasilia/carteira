@@ -147,6 +147,8 @@ function buscaMapa() { const nome = ($("#dNome") || {}).value || "", end = ($("#
 // teclado do celular: o campo em foco sobe para a parte visível da gaveta e o Enter passa para o próximo campo
 (() => { const g = $("#gaveta"); g.addEventListener("focusin", (e) => { const x = e.target; if (!/INPUT|TEXTAREA|SELECT/.test(x.tagName)) return; g.classList.add("kb"); if (x.tagName === "INPUT" && !x.hasAttribute("enterkeyhint")) x.setAttribute("enterkeyhint", "next"); setTimeout(() => { try { x.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (_) {} }, 320); }); g.addEventListener("focusout", () => setTimeout(() => { const ae = document.activeElement; if (!ae || !g.contains(ae) || !/INPUT|TEXTAREA|SELECT/.test(ae.tagName)) g.classList.remove("kb"); }, 150)); g.addEventListener("keydown", (e) => { const x = e.target; if (e.key !== "Enter" || x.tagName !== "INPUT" || x.type === "checkbox") return; e.preventDefault(); const L = [...g.querySelectorAll("input:not([type=checkbox]):not([type=hidden]),textarea,select")].filter((i) => !i.disabled && i.offsetParent); const n = L[L.indexOf(x) + 1]; if (n) n.focus(); else x.blur(); }); })();
 function abrirGaveta(t, h) { $("#gvT").textContent = t; $("#gvC").innerHTML = h; $("#gvC").scrollTop = 0; $("#gaveta").classList.add("on"); $("#veu").classList.add("on"); $("#gaveta").setAttribute("aria-hidden", "false"); }
+// pedido aberto pela tela inicial do painel: fechar volta para a tela inicial, não para a Logística
+function fecharPedido() { const daHome = S.daHome && S.atAberto; S.daHome = false; fecharGaveta(); if (daHome) { S.sairJa = true; ponte("fechar").catch(() => {}); } }
 function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classList.remove("on"); $("#gaveta").setAttribute("aria-hidden", "true"); S.aberto = null; }
 // deslizar a gaveta para baixo no celular fecha
 (() => { let y0 = null; const g = $("#gaveta"); g.addEventListener("touchstart", (e) => { y0 = $("#gvC").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true }); g.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) fecharGaveta(); y0 = null; }, { passive: true }); })();
@@ -765,9 +767,9 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "dEnd" || ev.target.id === "dNome") { const a = $("#dBuscaMapa"); if (a) a.href = buscaMapa(); }
 });
 document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("[data-a]"); if (ev.target.id === "veu") return fecharGaveta(); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
+  const b = ev.target.closest("[data-a]"); if (ev.target.id === "veu") return fecharPedido(); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   try {
-    if (a === "fechar") return fecharGaveta();
+    if (a === "fechar") return fecharPedido();
     if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); if (["par", "reg", "km", "fuel", "rel", "fio", "moto"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
     if (a === "seg") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
     if (a === "consultar") { b.disabled = true; S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); return; }
@@ -886,8 +888,8 @@ document.addEventListener("click", async (ev) => {
 
   } catch (e) { toast(e.message || String(e), 7000); } finally { if (b) b.disabled = false; }
 });
-window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "hoje") { S.aba = "hoje"; pintar(); return true; } return false; };
-(async () => { try { await recarregar(); try { const c = await ponte("contexto"); if (c && c.abrirPedido) { S.aba = "ped"; pintar(); abrirAtendimento(c.abrirPedido); } } catch (_) {} const pode = () => { const ae = document.activeElement; return !document.hidden && !$("#gaveta").classList.contains("on") && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)); }; setInterval(() => { if (pode()) { const y = window.scrollY; recarregar().then(() => window.scrollTo(0, y)).catch(() => {}); } }, 25000); document.addEventListener("visibilitychange", () => { if (pode()) recarregar().catch(() => {}); }); } catch (e) { $("#app").innerHTML = '<div class="cx vazio">Não consegui abrir o módulo. ' + esc(e.message || String(e)) + "</div>"; } })();
+window.CVH_VOLTAR = () => { if (S.sairJa || S.daHome) { S.sairJa = false; S.daHome = false; return false; } if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "hoje") { S.aba = "hoje"; pintar(); return true; } return false; };
+(async () => { try { await recarregar(); try { const c = await ponte("contexto"); if (c && c.abrirPedido) { S.aba = "ped"; S.daHome = !!c.daHome; pintar(); abrirAtendimento(c.abrirPedido); } } catch (_) {} const pode = () => { const ae = document.activeElement; return !document.hidden && !$("#gaveta").classList.contains("on") && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)); }; setInterval(() => { if (pode()) { const y = window.scrollY; recarregar().then(() => window.scrollTo(0, y)).catch(() => {}); } }, 25000); document.addEventListener("visibilitychange", () => { if (pode()) recarregar().catch(() => {}); }); } catch (e) { $("#app").innerHTML = '<div class="cx vazio">Não consegui abrir o módulo. ' + esc(e.message || String(e)) + "</div>"; } })();
 </script>
 <!--CVH-TRANSPORTE-COMPLETO-->
 <div id="cam"><video playsinline muted></video><div class="mira"></div><div class="base"><p id="camT"></p><div class="linha"><input type="text" id="camTxt" placeholder="Ou digite o código" autocapitalize="characters"><button class="btn" id="camOk">OK</button></div><div class="bts"><button class="btn sec" id="camSair" style="width:100%">Cancelar</button></div></div></div>
