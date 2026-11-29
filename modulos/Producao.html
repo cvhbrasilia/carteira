@@ -392,7 +392,7 @@ function gruposUnidade(u) {
   if (E.length) G.push({ k: "etq", t: "Etiquetas", d: "Bolsa, reserva e liberação, entrega para o motoboy", o: E });
   if (!fim) {
     const P = [];
-    if (cvh && ["disponivel", "reservada", "quarentena", "bloqueada"].includes(u.situacao)) P.push(["fracionar", "Fracionar", "Separa uma fração da bolsa em sistema fechado, com pesagem e etiquetas novas."]);
+    if (cvh && u.componente !== "CP" && ["disponivel", "reservada", "quarentena", "bloqueada"].includes(u.situacao)) P.push(["fracionar", "Fracionar", "Separa uma fração da bolsa em sistema fechado, com pesagem e etiquetas novas."]);
     if (u.componente === "CH" && cvh && !D.desleucocitacao) P.push(["desleuco", "Desleucocitar", "Registra a filtragem: filtro, volume antes e depois."]);
     if (["PFC", "CRIO", "PPC"].includes(u.componente) && !(D.congelamento && D.congelamento.inicio)) P.push(["congelar", "Iniciar congelamento", "Marca o início do congelamento para a conferência depois."]);
     if (u.componente === "PFC" && cvh && ["disponivel", "quarentena"].includes(u.situacao)) P.push(["crio", "Iniciar produção de CRIO", "Tira o plasma do saldo de PFC enquanto o CRIO é produzido."]);
@@ -680,11 +680,12 @@ async function fwAcao(a, v) {
   if (a === "fwMae") { const c = String(($("#fwCod") || {}).value || "").trim().replace(/^.*[?&](?:u|c|e)=/, "").toUpperCase().replace(/\s+/g, " "); if (!c) return toast("Leia ou digite a bolsa.");
     // número da doação lido sem o hífen (5789) ganha o hífen (578-9); com mais de uma bolsa da doação no CVH, escolhe na lista
     const cc = /^\d{2,7}$/.test(c) ? c.slice(0, -1) + "-" + c.slice(-1) : c, inp = $("#fwCod"); if (inp && cc !== c) inp.value = cc;
-    const apta = (x) => (x.local || "CVH") === "CVH" && ["disponivel", "reservada", "quarentena", "bloqueada"].includes(x.situacao);
+    const apta = (x) => x.componente !== "CP" && (x.local || "CVH") === "CVH" && ["disponivel", "reservada", "quarentena", "bloqueada"].includes(x.situacao);
     let u = S.uni.find((x) => x.id.toUpperCase() === cc);
     if (!u) { const L = S.uni.filter((x) => String(x.coleta || "").toUpperCase() === cc && apta(x)); if (L.length === 1) u = L[0];
       else if (L.length > 1) { bip(); const el = $("#fwEsc") || (inp && inp.insertAdjacentElement("afterend", Object.assign(document.createElement("div"), { id: "fwEsc" }))); if (el) el.innerHTML = '<p class="nota" style="margin-top:8px">Doação ' + esc(cc) + ': qual bolsa?</p><div class="bts igual">' + L.map((x) => '<button class="btn sec" data-a="fwMaeId" data-v="' + esc(x.id) + '">' + esc(x.id.replace(cc + " ", "")) + (x.volume_ml != null ? " · " + fmt(x.volume_ml) + " mL" : "") + "</button>").join("") + "</div>"; return; } }
     if (!u) { bip(false); return toast("Bolsa não encontrada no estoque: " + cc, 5000); }
+    if (u.componente === "CP") { bip(false); return toast("Plaqueta não é fracionada.", 5000); }
     if ((u.local || "CVH") !== "CVH" || !["disponivel", "reservada", "quarentena", "bloqueada"].includes(u.situacao)) { bip(false); return toast("Só dá para fracionar bolsa que está no CVH (" + (ROT_SIT[u.situacao] || u.situacao) + ").", 6000); }
     bip(); F.mae = u.id; F.passo = 2; return fwPintar(); }
   if (a === "fwMaeId") { const i = $("#fwCod"); if (i) i.value = v; return fwAcao("fwMae"); }
@@ -809,7 +810,7 @@ function telaHojeLista(P, cvh, intv, caminho, ab, filtro) {
 }
 // fracionamento: escolher a bolsa, fracionar pela pesagem e imprimir as etiquetas novas
 function telaFrac() {
-  const ok = S.uni.filter((u) => (u.local || "CVH") === "CVH" && ["disponivel", "reservada", "quarentena"].includes(u.situacao));
+  const ok = S.uni.filter((u) => u.componente !== "CP" && (u.local || "CVH") === "CVH" && ["disponivel", "reservada", "quarentena"].includes(u.situacao));
   const feitos = S.uni.filter((u) => (u.dados || {}).fracionamentos && u.dados.fracionamentos.length).flatMap((u) => u.dados.fracionamentos.map((c) => ({ u, c }))).sort((a, b) => String(b.c.em).localeCompare(String(a.c.em))).slice(0, 30);
   const lin = (u, fr) => '<div class="lin' + (fr ? '" style="margin-left:28px;background:#FBF3E8;border-left:3px solid var(--cara);padding-left:10px' : "") + '"><div class="t"><b>' + esc(u.id) + "</b><small>" + esc([(doadorDe(u) || {}).nome, tipoTxt(doadorDe(u)), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", "validade " + br(String(u.validade || "").slice(0, 10)), ROT_SIT[u.situacao]].filter(Boolean).join(" · ")) + '</small></div><button class="btn peq" data-a="fracAbrir" data-v="' + esc(u.id) + '">Fracionar</button></div>';
   const grupos = ORDEM_COMP.map((c) => { const G = ok.filter((u) => u.componente === c).sort((a, b) => a.id.localeCompare(b.id, "pt", { numeric: true })); if (!G.length) return ""; const ids = new Set(G.map((u) => u.id)); return '<div class="grupo-t">' + esc(NOME_COMP[c] || c) + "</div>" + G.filter((u) => !u.mae_id || !ids.has(u.mae_id)).map((u) => lin(u) + G.filter((f) => f.mae_id === u.id).map((f) => lin(f, true)).join("")).join(""); }).join("");
