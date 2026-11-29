@@ -168,7 +168,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129165745">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261129170151">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1325,7 +1325,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261129165745';
+  var VERSAO = '20261129170151';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -7939,7 +7939,17 @@ function fontesReceptor() {
     F.push({ k: 'at:' + a.id, fonte: 'pedido', data: String(a.criado || '').slice(0, 10), titulo: (p ? 'Pedido ' : 'Atendimento ') + a.id + ' · ' + (ETAPA_AT_TX[a.etapa] || a.etapa), at: a, nome, especie: P.especie, raca: P.raca, sexo: P.sexo, idade: P.idade, peso: P.peso, tipo: p ? tipagemPedido(P) : '', transfundido: P.transfundido || '', responsavel: R.nome || '', telefone: R.telefone || R.tel || '', clinica: a.destino, veterinario: V.nome || '', crmv: V.crmv || '', bolsa: (c.escolhida || {}).id || (c.prova || []).join(', '), ht: P.ht || '' }); }
   return F.sort((x, y) => String(y.data).localeCompare(String(x.data)));
 }
-function ligacoesRec(rc, F) { const d = rc.dados || {}, k = chaveRec(d.nome, d.responsavel), fs = d.fontes || []; return F.filter(f => fs.includes(f.k) || chaveRec(f.nome, f.responsavel) === k); }
+// mesmo paciente: nome parecido (hemograma com o nome errado ou cortado) e o mesmo responsável, médico veterinário ou peso; ou, com o nome diferente, os três iguais (a mesma regra do servidor)
+const letrasRec = t => semAc(t).replace(/[^a-z]/g, ''), primRec = t => semAc(t).replace(/^(dra?|med\.? vet\.?)\s+/, '').split(/\s+/)[0] || '';
+const levRec = (a, b) => { const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; };
+const nomeParecidoRec = (a, b) => { a = letrasRec(a); b = letrasRec(b); if (!a || !b) return false; if (a === b) return true; if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return true; return Math.min(a.length, b.length) >= 4 && levRec(a, b) <= 2; };
+const pesoIgualRec = (a, b) => { const x = parseFloat(String(a || '').replace(',', '.')), y = parseFloat(String(b || '').replace(',', '.')); return isFinite(x) && isFinite(y) && Math.abs(x - y) <= 0.3; };
+function mesmoPacienteRec(d, f) {
+  const resp = !!(primRec(d.responsavel) && primRec(d.responsavel) === primRec(f.responsavel)), vet = !!(primRec(d.veterinario) && primRec(d.veterinario) === primRec(f.veterinario)), peso = pesoIgualRec(d.peso, f.peso);
+  if (primRec(d.responsavel) && primRec(f.responsavel) && !resp) return false;
+  return (nomeParecidoRec(d.nome, f.nome) && (resp || vet || peso)) || (resp && vet && peso);
+}
+function ligacoesRec(rc, F) { const d = rc.dados || {}, k = chaveRec(d.nome, d.responsavel), fs = d.fontes || []; return F.filter(f => fs.includes(f.k) || chaveRec(f.nome, f.responsavel) === k || (f.at && ((f.at.dados || {}).receptorId === rc.id || (((f.at.dados || {}).pedido || {}).paciente || {}).receptorId === rc.id)) || mesmoPacienteRec(d, f)); }
 function juntarRec(L) { const o = {}; CAMPOS_REC.forEach(c => { o[c] = (L.map(f => f[c]).find(v => String(v || '').trim()) || ''); }); o.fontes = L.map(f => f.k); return o; }
 async function carregarReceptores() { const [L, d] = await Promise.all([api('estReceptores', E.sessao), (pode('estoque') || pode('producao') || pode('admin')) ? estoqueTx(true).catch(() => null) : null]); E.rec = L; E.recEst = d; }
 async function telaReceptores(busca) {
@@ -8461,6 +8471,9 @@ async function escolherAtTx(id, abrir) {
   const T = E.tx = E.tx || {}, novo = (T.at || '') !== (id || ''); T.at = id || '';
   let d; try { d = await estoqueTx(true); } catch (_) { d = null; }
   const a = d && (d.atendimentos || []).find(x => x.id === id), c = a && (a.dados || {}).calculo, P = a && ((a.dados || {}).pedido || {}).paciente;
+  // pedido sem cálculo, mas com o cálculo da HemoCalculadora feito antes para o mesmo paciente (o servidor liga o orçamento ao pedido): continua dele
+  if (a && !(c && c.vol)) { let o = null; try { o = (await api('estOrcamentos', E.sessao, 7)).find(x => x.atendimento === id && (x.dados || {}).calc); } catch (_) {}
+    if (o) { const dd = o.dados || {}; Object.assign(T, { comp: dd.comp || 'CH', esp: dd.esp || T.esp, peso: dd.peso != null ? String(dd.peso).replace('.', ',') : T.peso, rec: dd.htAtual != null ? String(dd.htAtual).replace('.', ',') : T.rec, chModo: dd.modo === 'cirurgia' ? 'cirurgia' : 'transfusao' }, dd.calc, { orcId: o.id, at: id, receptor: o.receptor || T.receptor || '' }); toast('Continuando o cálculo da HemoCalculadora feito para ' + (dd.paciente || 'este paciente') + '.', 5000); if (abrir !== false) telaTransfusao(); return; } }
   if (c && c.vol) Object.assign(T, { comp: 'CH', chModo: c.modo === 'cirurgia' ? 'cirurgia' : 'transfusao', resMlkg: c.mlkgReserva ? String(c.mlkgReserva).replace('.', ',') : '', resPerda: c.perdaReserva ? String(c.perdaReserva).replace('.', ',') : '', esp: c.esp || T.esp, peso: c.peso != null ? String(c.peso).replace('.', ',') : T.peso, rec: c.htAtual != null ? String(c.htAtual).replace('.', ',') : T.rec, des: c.htDesejado != null ? String(c.htDesejado) : T.des, doa: c.htBolsa != null ? String(c.htBolsa) : T.doa, margem: c.margem != null ? String(c.margem) : T.margem, tipPac: c.tipPac || T.tipPac });
   else if (P) {
     if (/fel|gat/i.test(P.especie || '')) T.esp = 'Gato'; else if (P.especie) T.esp = 'Cão';
