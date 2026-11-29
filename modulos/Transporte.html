@@ -721,14 +721,14 @@ let JSQR = null, CAM_FIM = null;
 function carregarJsQR() { if (JSQR) return JSQR; JSQR = new Promise((ok, erro) => { const tenta = (src, depois) => { const s = document.createElement("script"); s.src = src; s.onload = () => window.jsQR ? ok(window.jsQR) : depois(); s.onerror = depois; document.head.appendChild(s); }; tenta("bibliotecas/jsQR.js", () => tenta("https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js", () => { JSQR = null; erro(new Error("leitor")); })); }); return JSQR; }
 function lerQR(titulo) {
   return new Promise(async (resolve) => {
-    const cam = $("#cam"), v = cam.querySelector("video"); $("#camT").textContent = titulo; $("#camTxt").value = ""; cam.classList.toggle("barras", !/\bQR\b/.test(titulo)); cam.classList.add("on");
+    const cam = $("#cam"), v = cam.querySelector("video"); $("#camT").textContent = titulo; $("#camTxt").value = ""; const barras = !/\bQR\b/.test(titulo); cam.classList.toggle("barras", barras); cam.classList.add("on");
     let fluxo = null, vivo = true, det = null, jq = null, pai = false; const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
     const fim = (txt) => { if (!vivo) return; vivo = false; CAM_FIM = null; if (txt) bipe(true); cam.classList.remove("on"); if (pai) soltarCamPainel(); else if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); v.srcObject = null; resolve(txt ? String(txt).trim() : null); };
     CAM_FIM = fim; $("#camSair").onclick = () => fim(null);
     $("#camOk").onclick = () => { const t = $("#camTxt").value.trim(); if (t) fim(t); };
     $("#camTxt").onkeydown = (e) => { if (e.key === "Enter") $("#camOk").click(); };
     try { fluxo = await camDoPainel(); if (fluxo) pai = true; else fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }); v.srcObject = fluxo; await v.play(); }
-    catch (e) { if (!vivo) return; toast("Não consegui abrir a câmera. Digite o código que está embaixo do QR.", 6000); $("#camTxt").focus(); return; }
+    catch (e) { if (!vivo) return; toast("Não consegui abrir a câmera. Digite o código que está embaixo do código de barras.", 6000); $("#camTxt").focus(); return; }
     try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) det = new BarcodeDetector({ formats: ["qr_code", "code_128"].filter((x) => f.includes(x)) }); } } catch (e) { det = null; }
     let zx = null, n = 0; if (!det) { try { jq = await carregarJsQR(); } catch (e) { jq = null; } try { zx = leitorBarras(await carregarZX()); } catch (e) { zx = null; } if (!jq && !zx) toast("Leitor da câmera indisponível. Digite o código.", 6000); }
     const passo = async () => {
@@ -736,7 +736,7 @@ function lerQR(titulo) {
       try {
         if (v.readyState >= 2) {
           if (det) { const r = await det.detect(v); if (r && r[0] && r[0].rawValue) { if (navigator.vibrate) navigator.vibrate(60); return fim(r[0].rawValue); } }
-          else if (zx && (++n % 2 || !jq)) { const t = zx(v); if (t) { if (navigator.vibrate) navigator.vibrate(60); return fim(t); } }
+          else if (zx && (barras || ++n % 2 || !jq)) { const t = zx(v); if (t) { if (navigator.vibrate) navigator.vibrate(60); return fim(t); } }
           else if (jq) { const w = 640, h = Math.round(640 * v.videoHeight / v.videoWidth) || 480; cv.width = w; cv.height = h; cx.drawImage(v, 0, 0, w, h); const r = jq(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" }); if (r && r.data) { if (navigator.vibrate) navigator.vibrate(60); return fim(r.data); } }
         }
       } catch (e) {}
