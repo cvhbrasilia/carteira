@@ -746,7 +746,9 @@ function pintar() {
   tiqueRelogios();
 }
 /* links dos celulares (Mini Estação e Motoboy): sempre à mão para entrar, copiar ou enviar */
-let ORIGEM = ""; ponte("origem").then((o) => { ORIGEM = o || ""; try { pintar(); } catch (_) {} }).catch(() => {});
+let ORIGEM = "", ORIGEM_AT = ""; ponte("origem").then((o) => { ORIGEM = o || ""; try { pintar(); } catch (_) {} }).catch(() => {});
+// requisição e acompanhamento: endereço público próprio (fora do app da carteira)
+ponte("origemAtend").then((o) => { ORIGEM_AT = o || ""; }).catch(() => {});
 const contaLink = () => (S.D && S.D.conta && S.D.conta !== "cvh" ? "&c=" + encodeURIComponent(S.D.conta) : "");
 const paginaMoto = () => (S.D && S.D.conta === "dea" ? "motoboy-dea.html" : "motoboy.html");
 const linkAp = (a) => ORIGEM + (a.setor === "motoboy" ? (a.veiculo === "utilitario" && (!S.D || S.D.conta === "cvh") ? "fiorino.html" : paginaMoto()) + "?k=" + a.token + contaLink() : (a.setor === "internacao" ? "internacao.html" : "recepcao.html") + "?k=" + a.token + "&s=" + a.setor);
@@ -879,8 +881,8 @@ document.addEventListener("click", async (ev) => {
     if (a === "enviarLink") return enviarLink(v, b.dataset.q || "");
     if (a === "reqCopiarDados") { const t = ($("#reqTxt") || {}).value || ""; try { await navigator.clipboard.writeText(t); toast("Dados copiados."); } catch (e) { toast("Não consegui copiar. Selecione o texto e copie.", 5000); } return; }
     if (a === "reqGerar") { const at = S.at.find((x) => x.id === S.atAberto); if (!at) return; b.disabled = true; try { const r = await est("estRequisicaoGerar", at.id, { tipo: v, texto: ($("#reqTxt") || {}).value || "" }); const link = ORIGEM + r.link; try { await navigator.clipboard.writeText(link); } catch (e) {} await recarregar(); abrirAtendimento(at.id); toast("Requisição gerada. O link foi copiado para enviar ao veterinário.", 7000); } catch (e) { b.disabled = false; toast(e.message, 7000); } return; }
-    if (a === "reqCopiar") { const link = ORIGEM + "requisicao.html?r=" + v; try { await navigator.clipboard.writeText(link); toast("Link copiado."); } catch (e) { prompt("Copie o link:", link); } return; }
-    if (a === "reqEnviar") return enviarLink(ORIGEM + "requisicao.html?r=" + v, "do médico veterinário para assinar a requisição");
+    if (a === "reqCopiar") { const link = (ORIGEM_AT || ORIGEM) + "requisicao.html?r=" + v; try { await navigator.clipboard.writeText(link); toast("Link copiado."); } catch (e) { prompt("Copie o link:", link); } return; }
+    if (a === "reqEnviar") return enviarLink((ORIGEM_AT || ORIGEM) + "requisicao.html?r=" + v, "do médico veterinário para assinar a requisição");
     if (a === "reqAnexar") { const f = $("#reqArq"); f.onchange = async () => { const x = f.files[0]; if (!x) return; const u8 = new Uint8Array(await x.arrayBuffer()); let bb = ""; for (let i = 0; i < u8.length; i += 0x8000) bb += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); try { await est("estRequisicaoAnexar", S.atAberto, { nome: x.name, mime: x.type || "application/pdf", b64: btoa(bb) }); await recarregar(); abrirAtendimento(S.atAberto); toast("Requisição anexada."); } catch (e) { toast(e.message, 6000); } }; f.click(); return; }
     if (a === "copiar") { try { await navigator.clipboard.writeText(v); toast("Link copiado."); } catch (e) { toast("Selecione o link e copie."); } return; }
   if (a === "at") return abrirAtendimento(v);
@@ -942,7 +944,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "fkm" || a === "fcar") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "mVeic") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "atNovo") { abrirGaveta("Novo atendimento", formAtendimento({})); ligarClinica(); return; }
-  if (a === "atLink") { b.disabled = true; try { const t = await est("estAtendimentoLink", v), at = S.at.find((x) => x.id === v) || {}, base = ORIGEM || (await ponte("origem")) || "", url = base + "acompanhar.html?p=" + t;
+  if (a === "atLink") { b.disabled = true; try { const t = await est("estAtendimentoLink", v), at = S.at.find((x) => x.id === v) || {}, base = ORIGEM_AT || ORIGEM || (await ponte("origem")) || "", url = base + "acompanhar.html?p=" + t;
     const msg = "Acompanhe o pedido de " + (at.paciente || "seu paciente") + " ao CVH por este link. A página mostra cada etapa, do recebimento até a entrega:\n" + url;
     $("#atForm").innerHTML = '<div class="cx" style="margin-top:8px"><h2>Link para a clínica acompanhar</h2><p><small>Mostra só a linha do tempo deste pedido, sem dados de outros atendimentos. Não precisa de senha.</small></p><input type="text" readonly value="' + esc(url) + '" style="width:100%"><div class="bts" style="margin-top:8px"><button class="btn peq" data-a="copiar" data-v="' + esc(url) + '">Copiar o link</button><a class="btn sec peq" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=' + esc(encodeURIComponent(msg)) + '">Mandar pelo WhatsApp</a><a class="btn sec peq" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(url) + '">Abrir</a></div></div>';
     $("#atForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { toast(e.message); } finally { b.disabled = false; } return; }
