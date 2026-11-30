@@ -47,7 +47,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261130155228';
+  var VERSAO = '20261130161105';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -284,7 +284,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130155228">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130161105">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -322,6 +322,7 @@ input[type=text],input[type=tel],select{width:100%;padding:12px;border:1px solid
 .erro{color:var(--verm);font-weight:700}
 .rod{color:var(--tinta2);font-size:12.5px;text-align:center;margin-top:18px}
 .ok{color:var(--ok);font-weight:700}
+.termo{border:1px solid #C6B098;border-radius:12px;padding:10px 12px;margin:10px 0;background:#FBF8F3}.termo p{margin:8px 0 4px;font-size:14.5px}.termo a.btn{text-decoration:none;text-align:center}
 .opc2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.opc2 button{border:1px solid #C6B098;background:var(--areia);color:var(--vinho);border-radius:12px;padding:12px 6px;font:inherit;font-size:15px;font-weight:700}.opc2 button.on{background:var(--verm);border-color:var(--verm);color:#fff}
 .btn.mini{display:inline-block;width:auto;padding:9px 14px;font-size:14px;border-radius:12px;margin-top:8px}
 .opc{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:4px}.opc button{border:1px solid #C6B098;background:var(--areia);color:var(--vinho);border-radius:12px;padding:10px 6px;font:inherit;font-size:13.5px;font-weight:600;line-height:1.25}.opc button.on{background:var(--verm);border-color:var(--verm);color:#fff}
@@ -348,6 +349,8 @@ function total() {
 async function abrir() {
   try { O = await srv("fxOrcVer", K); } catch (e) { $("#app").innerHTML = '<h1>Orçamento CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
   M = new Set((O.resposta.marcados || O.itens.filter((x) => x.marcado).map((x) => x.k)));
+  // tipagem e prova são obrigatórias; só saem pelo caminho do termo de responsabilidade
+  ["tipagem", "prova"].forEach((k) => { if (O.semTestes) M.delete(k); else if (O.itens.some((x) => x.k === k)) M.add(k); });
   tela = O.resposta.recusadoEm ? "recusado" : O.resposta.pagamento ? "pago" : O.resposta.aceitoEm ? "pagamento" : "orcamento";
   pintar();
 }
@@ -357,8 +360,9 @@ function topo(comMsg) {
     (comMsg && O.msgCalculo ? '<p style="white-space:pre-wrap;font-size:14.5px;margin:10px 0 0">' + esc(O.msgCalculo) + "</p>" : "") + "</div>";
 }
 function pintarOrcamento() {
-  const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)), sem = ["tipagem", "prova"].filter((k) => !M.has(k));
+  const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k));
   const linha = (x) => {
+    if (["tipagem", "prova"].includes(x.k)) { if (O.semTestes) return ""; x = Object.assign({}, x, { fixo: true }); }
     if (x.opcional && !M.has(x.k)) return '<button class="add" data-a="add" data-v="' + x.k + '">+ Adicionar: ' + esc(x.nome) + "</button>";
     let v = +x.valor || 0, nota = "";
     if (x.k === "transporte") { v = x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0;
@@ -368,12 +372,36 @@ function pintarOrcamento() {
   };
   const itens = O.itens.filter((x) => x.k !== "equipo").map(linha).join("") + O.itens.filter((x) => x.k === "equipo").map(linha).join("");
   return topo(true) + '<div class="cx"><h2>O que está incluído</h2>' + itens +
-    (sem.length ? '<div class="aviso verm">Sem ' + sem.map((k) => TESTE_NOME[k]).join(" e ") + ", é obrigatório o termo de responsabilidade assinado pelo médico veterinário e pelo responsável. O CVH envia o termo para assinar.</div>" : "") +
+    (O.semTestes ? caixaTermo() : "") +
     '<div class="tot"><span>Total</span><span>' + R$(total()) + "</span></div>" +
     '<p style="font-size:13.5px;color:var(--tinta2);margin:6px 0 0">No Pix, 10% de desconto: ' + R$(total() * 0.9) + "</p></div>" +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
-    '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar">Aceitar o orçamento</button></div>' +
+    '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar"' + (termoPendente() ? " disabled" : "") + ">" + (termoPendente() ? "Aguardando o termo" : "Aceitar o orçamento") + "</button></div>" +
     '<p class="rod">Dúvidas, fale com o CVH pelo WhatsApp.</p>';
+}
+// sem os testes: aviso, prazo da tipagem pela espécie e as duas assinaturas do termo (responsável e médico veterinário)
+const diasTipagem = () => /gat|fel/i.test(O.esp || "") ? 30 : 60;
+const termoPendente = () => !!(O.semTestes && !(O.termo && O.termo.resp && O.termo.vet));
+const linkTermo = (p) => new URL("termo.html?t=" + O.termo.token + "&p=" + p, location.href).href;
+function caixaTermo() {
+  const T = O.termo || {}, ok = (x) => x ? ' <span class="ok">✓ assinado</span>' : ' <span style="color:var(--tinta2)">aguardando</span>';
+  const msgVet = "Olá! O responsável por " + (O.paciente || "o paciente") + " decidiu seguir a transfusão sem os testes pré-transfusionais. Para o CVH continuar, falta a sua assinatura no termo de responsabilidade, pelo link:\n\n" + (T.token ? linkTermo("vet") : "");
+  return '<div class="aviso verm" style="text-align:left">Orçamento sem a tipagem sanguínea e sem a prova de compatibilidade. Ele só segue depois que o responsável e o médico veterinário assinarem o termo de responsabilidade.<br><br><b>Sem a tipagem antes da transfusão, a tipagem do paciente só poderá ser feita ' + diasTipagem() + " dias depois da transfusão.</b></div>" +
+    '<div class="termo"><p><b>Responsável</b>' + ok(T.resp) + "</p>" + (T.resp ? "" : '<a class="btn mini" target="_blank" rel="noopener" href="' + esc(T.token ? linkTermo("resp") : "#") + '">Assinar o termo</a>') +
+    "<p><b>Médico veterinário</b>" + ok(T.vet) + "</p>" + (T.vet ? "" : '<a class="btn mini sec" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msgVet) + '">Mandar o termo ao médico veterinário</a>') +
+    '<p><button class="btn mini sec" data-a="comTestes">Prefiro fazer os testes</button></p></div>';
+}
+async function atualizarTermo() {
+  if (!O || !termoPendente() || document.hidden) return;
+  try { const N = await srv("fxOrcVer", K); if (N.termo && (N.termo.resp !== (O.termo || {}).resp || N.termo.vet !== (O.termo || {}).vet)) { O.termo = N.termo; if (tela === "orcamento") pintar(); } } catch (_) {}
+}
+setInterval(atualizarTermo, 10000); document.addEventListener("visibilitychange", atualizarTermo);
+function pintarSemTestes() {
+  return topo() + '<div class="cx"><h2>Seguir sem os testes pré-transfusionais?</h2><p style="font-size:14.5px">A tipagem sanguínea e a prova de compatibilidade reduzem o risco de reações transfusionais, que podem ser graves.</p>' +
+    '<p style="font-size:14.5px">Para seguir sem os testes, o responsável e o médico veterinário precisam assinar o termo de responsabilidade. O orçamento é refeito sem os testes e só continua depois das duas assinaturas.</p>' +
+    '<p style="font-size:14.5px"><b>Sem a tipagem antes da transfusão, a tipagem do paciente só poderá ser feita ' + diasTipagem() + " dias depois da transfusão.</b></p></div>" +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
+    '<div class="bts"><button class="btn sec" data-a="voltar">Voltar ao orçamento</button><button class="btn" data-a="semTestes">Seguir sem os testes</button></div>';
 }
 function pintarTaxa() {
   const op = (m, rot) => '<button class="' + (TX.modo === m ? "on" : "") + '" data-a="tx-modo" data-v="' + m + '">' + rot + "</button>";
@@ -393,7 +421,7 @@ async function atualizarTaxa() {
 setInterval(atualizarTaxa, 15000); document.addEventListener("visibilitychange", atualizarTaxa);
 function pintarRecusa() {
   return topo() + '<div class="cx"><h2>Pode contar o motivo?</h2><p style="font-size:14.5px;margin:0 0 10px">Um toque já basta. Isso ajuda o CVH a melhorar.</p><div class="chips">' +
-    ["Valor", "Decidimos não transfundir", "Vou fazer em outro lugar", "O paciente melhorou", "Outro motivo"].map((m) => '<button data-a="motivo" data-v="' + esc(m) + '">' + esc(m) + "</button>").join("") +
+    ["Não quero os testes pré-transfusionais", "Valor", "Decidimos não transfundir", "Vou fazer em outro lugar", "O paciente melhorou", "Outro motivo"].map((m) => '<button data-a="motivo" data-v="' + esc(m) + '">' + esc(m) + "</button>").join("") +
     '</div></div><div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="voltar">Voltar ao orçamento</button></div>';
 }
 const RACAS_CAO = ["SRD (sem raça definida)","Afghan Hound","Airedale Terrier","Akita Americano","Akita Inu","American Bully","American Pit Bull Terrier","American Staffordshire Terrier","Basenji","Basset Hound","Beagle","Bearded Collie","Bichon Bolonhês","Bichon Frisé","Bloodhound","Boerboel","Boiadeiro Australiano","Boiadeiro Bernês","Border Collie","Border Terrier","Borzoi","Boston Terrier","Boxer","Braco Alemão de Pelo Curto","Bull Terrier","Bull Terrier Miniatura","Bulldog Americano","Bulldog Campeiro","Bulldog Francês","Bulldog Inglês","Bullmastiff","Cane Corso","Cão da Serra da Estrela","Cão de Água Português","Cão de Crista Chinês","Cavalier King Charles Spaniel","Chesapeake Bay Retriever","Chihuahua","Chow Chow","Cocker Spaniel Americano","Cocker Spaniel Inglês","Collie","Coton de Tuléar","Dachshund","Dálmata","Doberman","Dogo Argentino","Dogue Alemão","Dogue de Bordeaux","Fila Brasileiro","Fox Paulistinha (Terrier Brasileiro)","Fox Terrier","Galgo Inglês (Greyhound)","Galgo Italiano","Golden Retriever","Goldendoodle","Havanês","Husky Siberiano","Jack Russell Terrier","Kelpie Australiano","Labradoodle","Labrador Retriever","Leonberger","Lhasa Apso","Lulu da Pomerânia (Spitz Alemão Anão)","Malamute do Alasca","Maltês","Mastiff","Mastim Napolitano","Mastim Tibetano","Old English Sheepdog","Ovelheiro Gaúcho","Papillon","Pastor Alemão","Pastor Australiano","Pastor Belga Groenendael","Pastor Belga Malinois","Pastor Branco Suíço","Pastor da Anatólia","Pastor de Shetland","Pastor do Cáucaso","Pastor Holandês","Pastor Maremano Abruzês","Pequinês","Perdigueiro Português","Pinscher Miniatura","Podengo Português","Pointer Inglês","Poodle Toy","Poodle Miniatura","Poodle Médio","Poodle Gigante","Presa Canário","Pug","Rhodesian Ridgeback","Rottweiler","Samoieda","São Bernardo","Schnauzer Miniatura","Schnauzer Standard","Schnauzer Gigante","Setter Irlandês","Shar-Pei","Shiba Inu","Shih Tzu","Spitz Alemão","Spitz Japonês","Springer Spaniel Inglês","Staffordshire Bull Terrier","Terra Nova","Veadeiro Pampeano","Weimaraner","Welsh Corgi Pembroke","West Highland White Terrier","Whippet","Yorkshire Terrier"];
@@ -432,7 +460,7 @@ function pintarPago() {
 let telaAnt = "";
 function pintar() {
   const y = window.scrollY, mesma = telaAnt === tela; telaAnt = tela;
-  $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "taxa" ? pintarTaxa() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "pago" ? pintarPago() :
+  $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "taxa" ? pintarTaxa() : tela === "semtestes" ? pintarSemTestes() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "pago" ? pintarPago() :
     topo() + '<div class="cx"><h2>Orçamento encerrado</h2><p style="margin:0">Obrigado por responder. Se mudar de ideia, fale com o CVH pelo WhatsApp.</p></div>';
   const cpf = $("#c_cpf"); if (cpf) { const up = () => { cpf.value = cpfFmt(cpf.value); const d = cpf.value.replace(/\D/g, ""), m = $("#cpfMsg"); m.className = "cpfok " + (d.length < 11 ? "" : cpfOk(d) ? "s" : "n"); m.textContent = d.length < 11 ? "" : cpfOk(d) ? "CPF conferido ✓" : "Este CPF não confere. Confira os números."; }; cpf.addEventListener("input", up); up(); }
   // marcar ou desmarcar um item não mexe na tela; só a troca de tela volta para o alto
@@ -458,6 +486,8 @@ document.addEventListener("click", async (e) => {
   if (a === "recusar") { tela = "recusa"; return pintar(); }
   if (a === "esp") { O.cadastro = Object.assign(O.cadastro, lerCadastro(), { especie: b.dataset.v }); return pintar(); }
   if (a === "voltar") { if (tela === "taxa") lerTaxa(); if (tela === "cadastro") O.cadastro = Object.assign(O.cadastro, lerCadastro()); tela = "orcamento"; return pintar(); }
+  if (a === "motivo" && /testes pr/i.test(b.dataset.v)) { tela = "semtestes"; return pintar(); }
+  if (a === "semTestes" || a === "comTestes") { b.disabled = true; try { await srv("fxOrcResponder", K, { acao: a }); await abrir(); tela = "orcamento"; return pintar(); } catch (x) { erro = x.message; b.disabled = false; return pintar(); } }
   if (a === "motivo") { b.disabled = true; try { await srv("fxOrcResponder", K, { acao: "recusar", motivo: b.dataset.v }); tela = "recusado"; } catch (x) { erro = x.message; } return pintar(); }
   if (a === "confirmar") {
     const c = lerCadastro(); O.cadastro = Object.assign(O.cadastro, c);
