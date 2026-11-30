@@ -210,7 +210,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130132038">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130133436">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1380,7 +1380,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261130132038';
+  var VERSAO = '20261130133436';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -9271,12 +9271,12 @@ function valoresDoTexto(tx) {
     return null;
   };
   const V = {
-    ht: achar(['hemat[óo]crito', '\\bht\\b', '\\bhct\\b', 'volume globular(?!\\s*m[ée]dio)', '\\bvg\\b(?!m)', '\\bpcv\\b'], 0.5, 80),
-    hb: achar(['hemoglobina(?!\\s*corp)(?!\\s*glob)', '\\bhgb\\b', '\\bhb\\b(?!\\s*corp)'], 1, 26),
+    ht: achar(['hemat[óo]crito', 'ha?ematocrit', '\\bht\\b', '\\bhct\\b', 'volume globular(?!\\s*m[ée]dio)', '\\bvg\\b(?!m)', '\\bpcv\\b'], 0.5, 80),
+    hb: achar(['hemoglobina(?!\\s*corp)(?!\\s*glob)', '(?<!reticulocyte\\s{0,3})(?<!corpuscular\\s{0,3})ha?emoglobin(?!a)(?!\\s*conc)', '\\bhgb\\b', '\\bhb\\b(?!\\s*corp)'], 1, 26),
     vcm: achar(['\\bvcm\\b', '\\bv\\.\\s?c\\.\\s?m\\.?', '\\bvgm\\b', '\\bv\\.\\s?g\\.\\s?m\\.?', '\\bmcv\\b', 'volume corpuscular', 'volume globular m[ée]dio'], 30, 120),
     chcm: achar(['\\bchcm\\b', '\\bc\\.\\s?h\\.\\s?c\\.\\s?m\\.?', '\\bchgm\\b', '\\bc\\.\\s?h\\.\\s?g\\.\\s?m\\.?', '\\bmchc\\b', 'concentra[çc][ãa]o de hemoglobina (?:corpuscular|globular)'], 15, 50),
-    plaquetas: achar(['plaquetas', '\\bplt\\b', '\\bplq\\b', 'contagem de plaquetas'], 1, 2500, true),
-    leucocitos: achar(['leuc[óo]citos totais', 'leuc[óo]citos', '\\bwbc\\b', 'leucometria global'], 0.1, 300, true),
+    plaquetas: achar(['plaquetas', 'platelets?(?!crit)', '\\bplt\\b', '\\bplq\\b', 'contagem de plaquetas'], 1, 2500, true),
+    leucocitos: achar(['leuc[óo]citos totais', 'leuc[óo]citos', '\\bwbc\\b', 'white blood cells', 'leucometria global'], 0.1, 300, true),
     tp: achar(['tempo de protrombina', '\\btp\\b(?!\\s*plasm)', '\\bpt\\b(?=\\s*\\(?s)'], 3, 120),
     ttpa: achar(['tempo de tromboplastina parcial ativada', '\\bttpa\\b', '\\baptt\\b', '\\bptt\\b'], 5, 300),
     fibrinogenio: achar(['fibrinog[êe]nio', 'fibrinogen'], 20, 1500),
@@ -9289,7 +9289,46 @@ function valoresDoTexto(tx) {
   return V;
 }
 // dados do paciente no cabeçalho do laudo (sem IA): nome, espécie, raça, sexo, idade, peso, responsável e médico veterinário
+// laudo em inglês do VetConnect PLUS (IDEXX): nome sozinho na primeira linha, rótulos em inglês e a coluna da clínica misturada às linhas do paciente
+function pacienteDoTextoEN(t) {
+  const L = t.split('\n').map(x => x.trim()).filter(Boolean), P = {};
+  const ate = (x, re) => { const m = x.search(re); return (m < 0 ? x : x.slice(0, m)).trim(); };
+  const ROT = /\b(?:pet owner|species|breed|gender|sex|age|patient id|attending vet|lab id|order id|date of|account|weight)\b\s*#?:?/i, CLI = /\b(?:hospital|cl[íi]nica|centro|consult[óo]rio|vet(?:erin[áa]ria)?\s|pet\s?shop)\b/i;
+  if (L[0] && !/:/.test(L[0]) && !/\d/.test(L[0])) P.nome = L[0];
+  const io = L.findIndex(x => /pet owner\s*:/i.test(x));
+  if (io >= 0) {
+    const l1 = L[io].replace(/^.*?pet owner\s*:\s*/i, ''); let dono = ate(l1, CLI), cli = l1.slice(dono.length); cli = ate(cli, ROT);
+    const l2 = L[io + 1] || '';
+    if (l2 && !/^(species|breed|gender|age)\b/i.test(l2)) {
+      const sem = ate(l2, ROT), suf = sem.search(/\b(?:ss|ltda|me|eireli|s\/?a|epp)\b/i);
+      if (suf > 0) { dono += ' ' + sem.slice(0, suf); cli += ' ' + sem.slice(suf); } else if (suf < 0 && /^[A-ZÀ-Ú\s]+$/.test(sem) && sem.split(/\s+/).length <= 4) dono += ' ' + sem;
+    }
+    P.responsavel = dono.replace(/\s+/g, ' ').trim();
+    P.clinica = cli.replace(/\b(?:ss|ltda|me|eireli|s\/?a|epp)\b\.?/gi, '').replace(/\s+/g, ' ').trim();
+  }
+  const val = (re) => { const x = L.find(y => re.test(y)); return x ? ate(x.replace(new RegExp('^.*?' + re.source + '\\s*:?\\s*', 'i'), ''), ROT) : ''; };
+  const esp = val(/species\s*:/i); if (/felin|cat/i.test(esp)) P.esp = 'Gato'; else if (/canin|dog/i.test(esp)) P.esp = 'Cão';
+  const raca = val(/breed\s*:/i); if (raca && !/[\d,]/.test(raca) && !CLI.test(raca)) P.raca = raca.replace(/\s+(?:st|rua|av|q[ndsl])\b.*$/i, '');
+  const g = val(/gender\s*:/i).replace(/\+?\d[\d\s()-]{6,}$/, '').trim();
+  if (/^female/i.test(g)) P.sexo = /spay|neuter|castr/i.test(g) ? 'Fêmea castrada' : 'Fêmea'; else if (/^male/i.test(g)) P.sexo = /neuter|castr/i.test(g) ? 'Macho castrado' : 'Macho';
+  const a = val(/\bage\s*:/i).match(/(\d+)\s*(year|month|week|day)s?/i);
+  if (a) { const n = +a[1], u = a[2].toLowerCase(); P.idade = n + ' ' + (u === 'year' ? (n === 1 ? 'ano' : 'anos') : u === 'month' ? (n === 1 ? 'mês' : 'meses') : u === 'week' ? (n === 1 ? 'semana' : 'semanas') : (n === 1 ? 'dia' : 'dias')); }
+  const w = t.match(/weight\s*:\s*([\d.,]+)\s*kg/i); if (w) P.peso = w[1];
+  const iv = L.findIndex(x => /attending vet\s*:/i.test(x));
+  if (iv >= 0) {
+    let v = L[iv].replace(/^.*?attending vet\s*:\s*/i, '');
+    for (let k = iv + 1; k < L.length && k < iv + 8 && !/:/.test(L[k]) && /^[A-ZÀ-Ú'\s.]+$/.test(L[k]); k++) v += ' ' + L[k];
+    const pw = v.replace(/\s+/g, ' ').trim().split(' ');
+    for (let n = Math.floor(pw.length / 2); n >= 2; n--) if (pw.length >= 2 * n && pw.slice(0, n).join(' ') === pw.slice(n, 2 * n).join(' ')) { pw.splice(n); break; }
+    P.veterinario = pw.join(' ');
+  }
+  // o VetConnect põe o sobrenome do responsável depois do nome do animal
+  if (P.nome && P.responsavel) { const ul = P.responsavel.split(' ').pop(), pn = P.nome.split(' '); if (pn.length > 1 && semAc(pn[pn.length - 1]) === semAc(ul)) P.nome = pn.slice(0, -1).join(' '); }
+  Object.keys(P).forEach(k => { if (!P[k]) delete P[k]; });
+  return P;
+}
 function pacienteDoTexto(tx) {
+  if (/pet owner\s*:|attending vet\s*:/i.test(String(tx || ''))) return pacienteDoTextoEN(String(tx || '').replace(/\u00a0/g, ' ').split('\n').slice(0, 40).join('\n'));
   // pontilhado entre o rótulo e os dois pontos ("Nome .......: MEL", "Raça..:", "Clínica Vet.:") vira só "Nome:"
   const t = String(tx || '').replace(/\u00a0/g, ' ').split('\n').slice(0, 40).join('\n').replace(/[ \t]*\.[ .\t]*:/g, ':');
   const pega = (re) => { const m = t.match(re); return m ? m[1].replace(/\s+/g, ' ').trim().replace(/[.,;:\-]+$/, '') : ''; };
