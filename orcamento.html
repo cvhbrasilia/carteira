@@ -48,7 +48,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261130222123';
+  var VERSAO = '20261130223811';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -351,7 +351,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130222123">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130223811">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -382,6 +382,7 @@ label{display:block;font-size:13px;color:var(--tinta2);font-weight:600;margin:10
 input[type=text],input[type=tel],select{width:100%;padding:12px;border:1px solid var(--areia2);border-radius:12px;background:#fff;color:var(--tinta);font:inherit;font-size:16px}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .ck{display:flex;gap:10px;align-items:center;margin:10px 0 0;font-size:14.5px}.ck input{width:22px;height:22px;accent-color:var(--verm)}
+input.atn,select.atn,.atn input,.atn select{border:2px solid #C49A6C!important;background:#FBF1E4!important}label.atn-l::after{content:" · confira ou complete";color:#A83D3D;font-weight:600;font-size:12.5px}.ck.atn{background:#FBF1E4;border:2px solid #C49A6C;border-radius:10px;padding:6px 8px}.opc2.atn button{border-color:#C49A6C;background:#FBF1E4}
 .cpfok{font-size:13px;margin-top:4px;font-weight:600}.cpfok.s{color:var(--ok)}.cpfok.n{color:var(--verm)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{border:1px solid #C6B098;background:var(--areia);color:var(--vinho);border-radius:999px;padding:10px 14px;font:inherit;font-size:14.5px}
 .pix{font-family:ui-monospace,Menlo,monospace;background:var(--areia);border-radius:12px;padding:12px;word-break:break-all;margin:8px 0}
@@ -541,11 +542,32 @@ function pintar() {
   const y = window.scrollY, mesma = telaAnt === tela; telaAnt = tela;
   $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "taxa" ? pintarTaxa() : tela === "semtestes" ? pintarSemTestes() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "pago" ? pintarPago() :
     topo() + '<div class="cx"><h2>Orçamento encerrado</h2><p style="margin:0">Obrigado por responder. Se mudar de ideia, fale com o CVH pelo WhatsApp.</p></div>';
+  if (tela === "cadastro") setTimeout(atencao, 60);
   { const cc = $("#c_clinica"), ce = $("#cliEnd"); if (cc && ce) cc.addEventListener("input", () => { ce.hidden = cc.value.trim().toLowerCase() !== String(O.clinica || "").trim().toLowerCase(); }); }
   const cpf = $("#c_cpf"); if (cpf) { const up = () => { cpf.value = cpfFmt(cpf.value); const d = cpf.value.replace(/\D/g, ""), m = $("#cpfMsg"); m.className = "cpfok " + (d.length < 11 ? "" : cpfOk(d) ? "s" : "n"); m.textContent = d.length < 11 ? "" : cpfOk(d) ? "CPF conferido ✓" : "Este CPF não confere. Confira os números."; }; cpf.addEventListener("input", up); up(); }
   // marcar ou desmarcar um item não mexe na tela; só a troca de tela volta para o alto
   window.scrollTo(0, mesma ? y : 0);
 }
+// cadastro: destaca o que falta ou precisa de conferência (nome incompleto, CPF, WhatsApp, CRMV, clínica)
+function atencao() {
+  if (tela !== "cadastro") return;
+  const v = (k) => { const e = $("#c_" + k); return e ? String(e.value || "").trim() : ""; }, dig = (k) => v(k).replace(/\D/g, "");
+  const falta = {
+    paciente: !v("paciente"), raca: !v("raca"), sexo: !v("sexo"), idade: !v("idade"), peso: !v("peso"),
+    responsavel: v("responsavel").split(/\s+/).filter((w) => w.length > 1).length < 3,
+    cpf: dig("cpf").length !== 11 || !cpfOk(dig("cpf")), telefone: dig("telefone").length < 10, vet: !v("vet"),
+    crmv: !dig("crmv") && !($("#c_crmvNaoSei") || {}).checked, clinica: !v("clinica"),
+  };
+  for (const k in falta) {
+    const e = $("#c_" + k); if (!e) continue;
+    const alvo = e.closest(".idade-cx, .crmv-cx") || (e.type === "hidden" ? e.parentElement : e), rot = document.querySelector('label[for="c_' + k + '"]');
+    alvo.classList.toggle("atn", falta[k]); if (rot) rot.classList.toggle("atn-l", falta[k]);
+  }
+  const ck = $("#c_clinicaConfirmada"); if (ck) ck.closest(".ck").classList.toggle("atn", !ck.checked);
+  const nao = $("#c_crmvNaoSei"); if (nao && falta.crmv) nao.closest(".ck").classList.add("atn"); else if (nao) nao.closest(".ck").classList.remove("atn");
+  const cs = document.querySelector('[data-a="cirSim"]'); if (cs) cs.parentElement.classList.toggle("atn", !cs.classList.contains("on") && !(document.querySelector('[data-a="cirNao"]') || {}).classList?.contains("on"));
+}
+["input", "change", "click"].forEach((t) => document.addEventListener(t, () => setTimeout(atencao, 0)));
 function lerCadastro() { const c = {}; for (const k of ["paciente", "especie", "raca", "sexo", "idade", "peso", "responsavel", "cpf", "telefone", "vet", "crmv", "clinica"]) { const e = $("#c_" + k); if (e) c[k] = e.value.trim(); } c.crmvNaoSei = !!($("#c_crmvNaoSei") || {}).checked; c.clinicaConfirmada = !!($("#c_clinicaConfirmada") || {}).checked; c.cirTem = O.cadastro.cirTem; const ci = $("#c_cirurgia"); c.cirurgia = ci ? ci.value : (O.cadastro.cirurgia || ""); if (c.cirurgia) { const dt = new Date(c.cirurgia); c.cirurgiaIso = isNaN(dt) ? "" : dt.toISOString(); } return c; }
 document.addEventListener("change", (e) => { const t = e.target;
   // raça digitada parecida com uma da lista vira o nome da lista (evita erro de digitação no cadastro oficial)
