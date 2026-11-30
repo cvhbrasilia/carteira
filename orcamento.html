@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta property="og:type" content="website"><meta property="og:site_name" content="CVH - Centro Veterinário de Hemoterapia"><meta property="og:title" content="Orçamento da transfusão · CVH"><meta property="og:description" content="Orçamento do concentrado de hemácias e dos testes pré-transfusionais."><meta property="og:image" content="https://carteira.cvh.vet.br/painel-192.png"><meta property="og:image:width" content="192"><meta property="og:image:height" content="192"><meta name="twitter:card" content="summary"><meta name="description" content="Orçamento do concentrado de hemácias e dos testes pré-transfusionais.">
+<script>
+// Painel CVH · ligação das telas com o servidor novo (substitui o google.script.run)
+(function () {
+  var API = 'https://nrgloiiqppamxmmvcoyl.supabase.co/functions/v1/api', q = new URLSearchParams(location.search);
+  // mesmos endereços do Apps Script: ?painel=1, ?r=TOKEN (carteira), ?t=TOKEN (termo), ?v=CODIGO (verificação)
+  if (q.get('t') && !/termo\.html$/.test(location.pathname)) { location.replace('termo.html' + location.search); return; }
+  // links antigos do painel (?painel=1) abrem a página própria do painel, com ícone e nome do Painel CVH ao instalar
+  if (q.get('painel') && !window.CVH_PAINEL) { location.replace('painel.html'); return; }
+  // a carteira instalada no celular lembra o último animal aberto (como o site atual da carteira)
+  var r = q.get('r') || '';
+  if (!window.CVH_PAINEL && !window.CVH_CTN && !q.get('painel') && !(q.get('v') && String(q.get('v')).replace(/\s/g, '').length >= 8)) { try { if (r) localStorage.setItem('cvh_r', r); else r = localStorage.getItem('cvh_r') || ''; } catch (e) {} }
+  window.BOOT = { modo: (window.CVH_PAINEL || q.get('painel')) ? 'painel' : (r ? 'responsavel' : 'nenhum'), token: r };
+  // carteirinha do doador com ícone próprio: link ?c=CÓDIGO (só a carteirinha, sem a carteira de saúde); a instalada lembra o código
+  if (window.CVH_CTN) { var c = q.get('c') || ''; try { if (c) localStorage.setItem('cvh_ct', c); else c = localStorage.getItem('cvh_ct') || ''; } catch (e) {} window.BOOT = { modo: c ? 'carteirinha' : 'nenhum', token: '', ct: c }; }
+  var DRIVE = /https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([A-Za-z0-9_-]{10,})(?:\/view|\/preview)?(?:\?[^"'\s<]*)?/g;
+  function sessao() { try { return localStorage.getItem('cvh_s') || sessionStorage.getItem('cvh_s') || ''; } catch (e) { return ''; } }
+  // links de arquivos (antes no Google Drive) passam a abrir pelo servidor novo
+  // link de arquivo leva só a chave de arquivos (12 h), nunca a sessão do painel; sem a chave, cai na sessão (versões antigas)
+  function chaveArq() { try { return localStorage.getItem('cvh_fs') || ''; } catch (e) { return ''; } }
+  // fora do painel, o PDF leva a chave de PDFs da carteira (ou o código do termo): sem um link que ainda vale, o exame não abre
+  var CHAVE_R = '';
+  function linkResp() { try { var tt = new URLSearchParams(location.search).get('t') || ''; return (CHAVE_R ? '&fr=' + encodeURIComponent(CHAVE_R) : '') + (tt ? '&t=' + encodeURIComponent(tt) : ''); } catch (e) { return ''; } }
+  function arquivo(id) { if (!window.CVH_PAINEL) return API + '?arquivo=' + encodeURIComponent(id) + linkResp(); var f = chaveArq(), s = f ? '' : sessao(); return API + '?arquivo=' + encodeURIComponent(id) + (f ? '&fs=' + encodeURIComponent(f) : s ? '&s=' + encodeURIComponent(s) : ''); }
+  // links de arquivo do servidor chegam sem chave: cada tela põe a dela (painel: chave de arquivos; carteira: chave de PDFs)
+  var ARQ = new RegExp(API.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '\\?arquivo=([A-Za-z0-9_-]+)(?:&(?:s|fs|fr|t)=[^"&\\s#<]*)*', 'g');
+  function reescrever(x) {
+    if (typeof x === 'string') { if (x.indexOf('drive.google.com') >= 0) x = x.replace(DRIVE, function (_, id) { return arquivo(id); }); return x.indexOf('?arquivo=') >= 0 ? x.replace(ARQ, function (_, id) { return arquivo(id); }) : x; }
+    if (Array.isArray(x)) return x.map(reescrever);
+    if (x && typeof x === 'object') { var o = {}; for (var k in x) o[k] = reescrever(x[k]); return o; }
+    return x;
+  }
+  function chamar(fn, args) {
+    args = JSON.parse(JSON.stringify(args || []));
+    if (fn === 'moduloHtml') {
+      // o servidor confere a permissão; o módulo vem do próprio site
+      return chamar('moduloArquivo', args).then(function (nome) {
+        return fetch('modulos/' + nome + '.html', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('Não consegui abrir o módulo.'); return r.text(); });
+      });
+    }
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) { return r.json().catch(function () { throw new Error('O servidor não respondeu (' + r.status + '). Tente de novo.'); }); },
+        function () { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); })
+      .then(function (r) { if (!r.ok) throw new Error(r.erro || 'Erro no servidor.'); if (fn === 'carteiraPublica' && r.r && r.r.chaveArquivos) CHAVE_R = r.r.chaveArquivos; return reescrever(r.r); });
+  }
+  window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
+  // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
+  var VERSAO = '20261130031800';
+  // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
+  function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
+  if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
+  function conferirVersao() {
+    if (document.hidden) return;
+    fetch('versao.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (v) {
+      v = String(v || '').trim(); if (!v || v === VERSAO || document.getElementById('cvhVersao')) return;
+      // o Cartão doador só mostra o cartão: troca de versão sozinho, sem pedir toque
+      if (window.CVH_CTN) { recarregar(v); return; }
+      var d = document.createElement('button'); d.id = 'cvhVersao'; d.type = 'button'; d.textContent = 'Há uma versão nova do app. Toque para atualizar.';
+      d.style.cssText = 'position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);z-index:9999;background:#5F130F;color:#fff;border:0;border-radius:12px;padding:8px 14px;font:600 13px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.25);max-width:min(94vw,620px);white-space:nowrap';
+      d.onclick = function () { recarregar(v); }; document.body.appendChild(d);
+    }).catch(function () {});
+  }
+  setInterval(conferirVersao, 180000);
+  document.addEventListener('visibilitychange', conferirVersao);
+  // ao abrir o app, o número vermelho do ícone some (os avisos foram vistos)
+  function limparIcone() { if (document.hidden) return; try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {} try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(function (r) { if (r && r.getNotifications) r.getNotifications().then(function (L) { L.forEach(function (n) { n.close(); }); }); }); } catch (e) {} }
+  document.addEventListener('visibilitychange', limparIcone); window.addEventListener('focus', limparIcone); setTimeout(limparIcone, 1500);
+  // notificações: o service worker só existe no painel
+  if (window.CVH_PAINEL && 'serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {} }
+  // ?v= é a verificação de receita e laudo (código de 12 caracteres); nos links do painel e do motoboy, ?v=2 é só a versão da prévia do WhatsApp
+  if (q.get('v') && !window.CVH_PAINEL && String(q.get('v')).replace(/\s/g, '').length >= 8) {
+    chamar('verificacaoHtml', [q.get('v')]).then(function (h) { h = String(h).split('__API_URL__').join(API); document.open(); document.write(h); document.close(); },
+      function (e) { document.body.textContent = e.message; });
+  }
+})();
+
+</script>
+<script>
+// Painel CVH · campo de digitação sempre visível acima do teclado do celular (vale para todas as telas e módulos).
+// O iPhone não rola a tela quando o campo está no fim da página ou dentro de um módulo: aqui o sistema abre espaço
+// embaixo e sobe o campo para o meio da parte visível, e repete enquanto o teclado abre ou muda de tamanho.
+(function () {
+  if (window.__cvhTeclado) return; window.__cvhTeclado = 1;
+  var topo = window; try { if (window.top && window.top.document) topo = window.top; } catch (e) { topo = window; }
+  var vv = topo.visualViewport; if (!vv) return;
+  var ESPACO = 'cvh-kb-espaco', foco = null, tSai = null, tRola = null;
+  function campo(el) { return el && (/^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|file|range|color|hidden)$/i.test(el.type || ''))) || (el && el.isContentEditable); }
+  function rolador(el) {
+    for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      // painéis que rolam de verdade (tela, folha, gaveta); tabelas com rolagem lateral ficam de fora
+      var s = getComputedStyle(p); if (/(auto|scroll)/.test(s.overflowY) && p.clientHeight >= window.innerHeight * 0.4) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  // altura que o teclado ocupa na tela do aparelho
+  function alturaTeclado() { return Math.max(0, topo.innerHeight - vv.height - vv.offsetTop); }
+  // posição do topo deste documento dentro da tela (módulos rodam numa moldura dentro do painel)
+  function deslocamento() { var y = 0, w = window; try { while (w !== topo && w.frameElement) { y += w.frameElement.getBoundingClientRect().top; w = w.parent; } } catch (e) {} return y; }
+  function abrirEspaco(r, h) {
+    var esp = r.querySelector(':scope > .' + ESPACO);
+    if (!esp) { esp = document.createElement('div'); esp.className = ESPACO; esp.setAttribute('aria-hidden', 'true'); esp.style.cssText = 'display:block;width:1px;pointer-events:none;flex:none'; (r === document.scrollingElement || r === document.documentElement ? document.body : r).appendChild(esp); }
+    esp.style.height = Math.round(h) + 'px';
+  }
+  function fecharEspaco() { var L = document.querySelectorAll('.' + ESPACO); for (var i = 0; i < L.length; i++) L[i].remove(); }
+  function ajustar() {
+    if (!foco || !document.contains(foco)) return;
+    var kb = alturaTeclado(); if (kb < 80) return; // sem teclado aberto (computador ou teclado externo)
+    var r = rolador(foco);
+    // página que rola inteira (ficha de monitoramento, Mini Estação): o próprio iPhone sobe o campo; mexer junto faz a tela pular
+    if (r === document.scrollingElement || r === document.documentElement) return;
+    abrirEspaco(r, kb + 40);
+    var b = foco.getBoundingClientRect(), off = deslocamento();
+    var visTopo = vv.offsetTop + 8, visFim = vv.offsetTop + vv.height - 12;
+    var cTopo = off + b.top, cFim = off + Math.min(b.bottom, b.top + 140);
+    // campo escondido pelo teclado ou acima da área visível: leva o campo para perto do meio da parte visível
+    if (cFim > visFim || cTopo < visTopo) {
+      var alvo = visTopo + (visFim - visTopo) * 0.38, delta = cTopo - alvo;
+      if (r === document.scrollingElement || r === document.documentElement) window.scrollBy(0, delta); else r.scrollTop += delta;
+    }
+  }
+  function agendar() { clearTimeout(tRola); ajustar(); tRola = setTimeout(ajustar, 120); setTimeout(ajustar, 320); setTimeout(ajustar, 650); }
+  document.addEventListener('focusin', function (e) { if (!campo(e.target)) return; clearTimeout(tSai); foco = e.target; agendar(); }, true);
+  document.addEventListener('focusout', function () { tSai = setTimeout(function () { if (!campo(document.activeElement)) { foco = null; fecharEspaco(); } }, 250); }, true);
+  // ao digitar (texto que quebra linha, sugestões que aparecem) o campo continua visível
+  document.addEventListener('input', function (e) { if (foco && e.target === foco) { clearTimeout(tRola); tRola = setTimeout(ajustar, 60); } }, true);
+  vv.addEventListener('resize', function () { if (foco) agendar(); });
+  vv.addEventListener('scroll', function () { if (foco) { clearTimeout(tRola); tRola = setTimeout(ajustar, 80); } });
+})();
+
+// Painel CVH · colar uma foto copiada (print, WhatsApp, Fotos) em qualquer campo de foto das telas e módulos.
+// Ao tocar num botão de foto, abre uma folha com "Colar a foto copiada" e "Tirar ou escolher foto";
+// a foto colada entra no mesmo campo, como se tivesse sido escolhida, sem nenhuma alteração.
+(function () {
+  if (window.__cvhColar) return; window.__cvhColar = 1;
+  var podeLer = !!(navigator.clipboard && navigator.clipboard.read) && typeof DataTransfer === 'function';
+  var deFoto = function (el) { return el && el.tagName === 'INPUT' && el.type === 'file' && /image/i.test(el.accept || '') && !el.hasAttribute('capture'); };
+  var css = '.cvh-colar{position:fixed;inset:0;background:rgba(43,35,32,.5);z-index:2147483000;display:flex;align-items:flex-end;justify-content:center;font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}' +
+    '.cvh-colar .cx{background:#FBF8F4;width:100%;max-width:460px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 30px rgba(0,0,0,.2)}' +
+    '@media (min-width:700px){.cvh-colar{align-items:center}.cvh-colar .cx{border-radius:18px}}' +
+    '.cvh-colar h3{margin:0 0 10px;color:#5F130F;font-size:17px}.cvh-colar button{display:block;width:100%;border:0;border-radius:12px;padding:14px;margin:0 0 8px;font:inherit;font-weight:700;cursor:pointer}' +
+    '.cvh-colar .p{background:#5F130F;color:#fff}.cvh-colar .s{background:#fff;color:#5F130F;border:1px solid #E2D6C8}.cvh-colar .c{background:none;color:#6b5a52;font-weight:400}' +
+    '.cvh-colar .st{font-size:13.5px;color:#A83D3D;min-height:18px;margin:2px 0 6px}';
+  var folha = null;
+  function fechar() { if (folha) { folha.remove(); folha = null; document.removeEventListener('paste', aoColar, true); } }
+  function entregar(inp, arqs) {
+    var dt = new DataTransfer(); arqs.forEach(function (f) { dt.items.add(f); });
+    inp.files = dt.files; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  var alvo = null;
+  function nomeArq(tipo) { var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return 'Foto colada ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + 'h' + p(d.getMinutes()) + '.' + (/png/.test(tipo) ? 'png' : /webp/.test(tipo) ? 'webp' : 'jpg'); }
+  // Ctrl/Cmd+V com a folha aberta (computador)
+  function aoColar(ev) {
+    if (!alvo) return; var it = ev.clipboardData && ev.clipboardData.items ? [].slice.call(ev.clipboardData.items) : [], img = it.filter(function (i) { return i.kind === 'file' && /^image\//.test(i.type); })[0];
+    if (!img) return; ev.preventDefault(); var b = img.getAsFile(), inp = alvo; fechar(); entregar(inp, [new File([b], nomeArq(b.type), { type: b.type })]);
+  }
+  async function colar(inp, st) {
+    try {
+      var itens = await navigator.clipboard.read();
+      for (var i = 0; i < itens.length; i++) { var t = itens[i].types.filter(function (x) { return /^image\//.test(x); })[0]; if (t) { var b = await itens[i].getType(t); fechar(); entregar(inp, [new File([b], nomeArq(t), { type: t })]); return; } }
+      st.textContent = 'Não há foto copiada. Copie a foto (no WhatsApp, em Fotos ou num print) e toque em Colar de novo.';
+    } catch (e) { st.textContent = 'Não consegui colar. Permita colar quando o celular perguntar, ou use Tirar ou escolher foto.'; }
+  }
+  function abrir(inp) {
+    alvo = inp; fechar();
+    if (!document.getElementById('cvh-colar-css')) { var s = document.createElement('style'); s.id = 'cvh-colar-css'; s.textContent = css; document.head.appendChild(s); }
+    folha = document.createElement('div'); folha.className = 'cvh-colar';
+    var pdf = /pdf/i.test(inp.accept || '');
+    folha.innerHTML = '<div class="cx" role="dialog" aria-modal="true"><h3>Adicionar foto</h3><p class="st"></p>' +
+      (podeLer ? '<button class="p" data-c="colar">Colar a foto copiada</button>' : '') +
+      '<button class="s" data-c="escolher">' + (pdf ? 'Tirar foto ou escolher arquivo' : 'Tirar ou escolher foto') + '</button><button class="c" data-c="cancelar">Cancelar</button></div>';
+    document.body.appendChild(folha); document.addEventListener('paste', aoColar, true);
+    var st = folha.querySelector('.st');
+    folha.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-c]'); if (!b) { if (ev.target === folha) fechar(); return; }
+      var c = b.dataset.c;
+      if (c === 'cancelar') return fechar();
+      if (c === 'colar') return colar(inp, st);
+      if (c === 'escolher') { fechar(); inp.__cvhDireto = 1; inp.click(); }
+    });
+  }
+  // toque no campo de foto (pelo botão, pelo rótulo ou por .click() no código): a folha abre antes do seletor do celular
+  document.addEventListener('click', function (ev) {
+    var inp = ev.target; if (!deFoto(inp)) return;
+    if (inp.__cvhDireto) { inp.__cvhDireto = 0; return; }
+    ev.preventDefault(); ev.stopPropagation(); abrir(inp);
+  }, true);
+})();
+
+// Puxar para baixo no alto da tela atualiza o app (busca a versão nova e recarrega), como nos apps do celular.
+(function () {
+  if (window.__puxar) return; window.__puxar = 1;
+  // dentro de um módulo (iframe do painel), atualiza o painel inteiro e volta ao mesmo módulo; só nos módulos de consulta,
+  // nunca nos de preenchimento (ficha, laudo, receita, termo, cartão de vacina), para não perder o que está sendo digitado
+  var W = window;
+  if (window.top !== window) {
+    try { W = window.top; W.document; } catch (_) { return; }
+    if (!/Estoque|Produção|Logística|Câmaras|Clínicas|Controle de qualidade|Requisição/.test(document.title)) return;
+  }
+  var y0 = null, x0 = 0, dy = 0, alvo = null, ind = null, LIM = 90;
+  function rolagem(el) {
+    for (var e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      var s = getComputedStyle(e); if (/(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 2) return e;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  function bloqueado(t) {
+    if (!t || !t.closest) return true;
+    if (t.closest('input,textarea,select,canvas,[contenteditable="true"],.livro,.palco,.ctn-vira,.no-puxar,.ci-gw,video')) return true;
+    var f = document.getElementById('folha'); if (f && !f.hidden && f.contains(t)) return true;
+    var m = document.getElementById('modal'); if (m && m.classList.contains('on')) return true;
+    // tela cheia por cima de tudo (gráfico da Central de inteligência): não atualiza ao arrastar
+    if (document.querySelector('.ci-cheio,.sem-puxar')) return true;
+    return false;
+  }
+  function mostrar(txt, p) {
+    if (!ind) { ind = document.createElement('div'); ind.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 6px);z-index:99999;transform:translate(-50%,-60px);background:#EEE5DB;color:#5F130F;border:1px solid #C6B098;border-radius:999px;padding:7px 14px;font:600 13px/1.2 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 4px 14px rgba(95,19,15,.15);pointer-events:none;transition:opacity .15s'; document.body.appendChild(ind); }
+    ind.textContent = txt; ind.style.opacity = '1'; ind.style.transform = 'translate(-50%,' + Math.round(p) + 'px)';
+  }
+  function esconder() { if (ind) { ind.style.opacity = '0'; ind.style.transform = 'translate(-50%,-60px)'; } }
+  document.addEventListener('touchstart', function (e) {
+    y0 = null; dy = 0; if (e.touches.length !== 1 || bloqueado(e.target)) return;
+    alvo = rolagem(e.target); if ((alvo.scrollTop || 0) > 0 || (window.scrollY || 0) > 0) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (y0 == null) return; var t = e.touches[0]; dy = t.clientY - y0;
+    if (Math.abs(t.clientX - x0) > Math.abs(dy) || (alvo && alvo.scrollTop > 0)) { y0 = null; esconder(); return; }
+    if (dy > 14) mostrar(dy > LIM ? 'Solte para atualizar' : '↓ Puxe para atualizar', Math.min(dy * 0.45, 46)); else esconder();
+  }, { passive: true });
+  document.addEventListener('touchend', function () {
+    if (y0 == null) return; var ok = dy > LIM; y0 = null;
+    if (!ok) { esconder(); return; }
+    mostrar('Atualizando…', 40);
+    // guarda onde a pessoa estava, para voltar à mesma tela depois de recarregar
+    try { var st = W.__estadoApp && W.__estadoApp(); if (st) { st.t = Date.now(); W.sessionStorage.setItem('cvh_volta', JSON.stringify(st)); } } catch (_) {}
+    var fim = function () { W.location.reload(); };
+    try { var N = W.navigator; if (N.serviceWorker && N.serviceWorker.getRegistration) N.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {}).then(fim); else fim(); } catch (_) { fim(); }
+    setTimeout(fim, 2500);
+  }, { passive: true });
+})();
+
+// Painel CVH · todo campo de CRMV vira "CRMV" + estado (DF já escolhido) + só o número.
+// O campo original continua no formulário (escondido) com o valor completo "CRMV-DF 1234", então o resto do código não muda.
+(function () {
+  if (window.__cvhCrmv) return; window.__cvhCrmv = 1;
+  var UFS = ['DF', 'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+  var PULAR = { i_sCrmv: 1 };   // a ficha de doação já tem o estado ao lado
+  var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function partes(v) {
+    v = String(v || '').toUpperCase();
+    var m = v.match(/CRMV\s*[-/]?\s*([A-Z]{2})\b/) || v.match(/\b([A-Z]{2})\b/), uf = m && UFS.indexOf(m[1]) >= 0 ? m[1] : '';
+    return { uf: uf, num: v.replace(/CRMV/g, '').replace(/\D/g, '') };
+  }
+  function eh(el) {
+    if (!el || el.tagName !== 'INPUT' || el.__crmv || PULAR[el.id] || /^(hidden|checkbox|radio|button|submit)$/i.test(el.type || '')) return false;
+    return /crmv/i.test([el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k')].join(' '));
+  }
+  function montar(el) {
+    el.__crmv = 1;
+    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;gap:6px;align-items:stretch;width:100%';
+    var pre = document.createElement('span'); pre.textContent = 'CRMV'; pre.style.cssText = 'display:flex;align-items:center;font-weight:700;font-size:15px;padding:0 2px;flex:none';
+    var uf = document.createElement('select'); uf.className = el.className; uf.setAttribute('aria-label', 'Estado do CRMV');
+    ['flex:0 0 76px', 'width:76px', 'min-width:0', 'max-width:76px', 'padding-left:10px', 'padding-right:22px'].forEach(function (d) { var k = d.split(':'); uf.style.setProperty(k[0], k[1], 'important'); });
+    UFS.forEach(function (u) { var o = document.createElement('option'); o.value = u; o.textContent = u; uf.appendChild(o); });
+    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 auto', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    if (el.readOnly) { n.readOnly = true; uf.disabled = true; }
+    var temRot = el.id && document.querySelector('label[for="' + el.id + '"]') || (el.closest('label') && /crmv/i.test(el.closest('label').textContent)) || (el.previousElementSibling && /crmv/i.test(el.previousElementSibling.textContent || ''));
+    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n);
+    el.parentNode.insertBefore(cx, el); el.style.display = 'none';
+    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; }
+    function gravar() { var num = n.value.replace(/\D/g, '').slice(0, 7); if (n.value !== num) n.value = num; desc.set.call(el, num ? 'CRMV-' + uf.value + ' ' + num : '');
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    // o código que preenche o campo (cadastro, sugestão do médico veterinário, pedido) continua escrevendo nele: a tela acompanha
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
+    uf.value = 'DF'; mostrar(desc.get.call(el));
+    n.addEventListener('input', gravar); uf.addEventListener('change', gravar);
+    new MutationObserver(function () { n.readOnly = el.readOnly; uf.disabled = el.readOnly; n.classList.toggle('lido', el.classList.contains('lido')); uf.classList.toggle('lido', el.classList.contains('lido')); }).observe(el, { attributes: true, attributeFilter: ['readonly', 'class'] });
+  }
+  function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
+  function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+})();
+
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261130031800">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Orçamento · CVH</title>
+<style>
+:root{--vinho:#5F130F;--verm:#A83D3D;--areia:#EEE5DB;--areia2:#E2D6C8;--caramelo:#C49A6C;--papel:#FBF8F4;--tinta:#2b2320;--tinta2:#6b5a52;--ok:#2F6B45}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--papel);color:var(--tinta);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:560px;margin:0 auto;padding:20px 16px 70px}
+h1{margin:0;font-size:22px;color:var(--vinho)}
+.sub{color:var(--tinta2);font-size:13.5px;margin:2px 0 12px}
+.cx{background:#fff;border:1px solid var(--areia2);border-radius:18px;padding:16px;margin:12px 0}
+.cx>h2{margin:0 0 10px;font-size:16px;color:var(--vinho);border-left:3px solid var(--caramelo);padding-left:8px}
+.pac{font-size:18px;font-weight:700;color:var(--vinho)}.pac small{display:block;font-size:14px;color:var(--tinta2);font-weight:600;margin-top:2px}
+.it{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid #f0e8de}
+.it:first-of-type{border-top:0}
+.it input[type=checkbox]{width:24px;height:24px;margin:1px 0 0;accent-color:var(--verm);flex:none}
+.it .t{flex:1}.it .t b{display:block;font-size:15.5px;font-weight:600}.it .t small{display:block;color:var(--tinta2);font-size:13px;margin-top:2px}
+.it .v{font-weight:700;white-space:nowrap}
+.it.off .t b,.it.off .v{color:#a8988e;text-decoration:line-through}
+.add{display:block;width:100%;text-align:left;background:none;border:1px dashed var(--caramelo);color:var(--vinho);border-radius:12px;padding:11px 12px;font:inherit;font-weight:600;margin-top:8px}
+.tot{display:flex;justify-content:space-between;align-items:baseline;font-size:20px;font-weight:800;color:var(--vinho);padding-top:12px;border-top:2px solid var(--areia2);margin-top:6px}
+.aviso{background:#FBF0DC;border-radius:12px;padding:11px 12px;font-size:14px;margin:10px 0 0}
+.aviso.verm{background:#F8E4E1;color:#5F130F}
+.bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.btn{display:block;width:100%;border:1px solid var(--verm);background:var(--verm);color:#fff;font:inherit;font-weight:700;border-radius:14px;padding:14px 10px;text-align:center;text-decoration:none}
+.btn.sec{background:var(--areia);color:var(--vinho);border-color:#C6B098}
+.btn:disabled{opacity:.6}
+label{display:block;font-size:13px;color:var(--tinta2);font-weight:600;margin:10px 0 4px}
+input[type=text],input[type=tel],select{width:100%;padding:12px;border:1px solid var(--areia2);border-radius:12px;background:#fff;color:var(--tinta);font:inherit;font-size:16px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.ck{display:flex;gap:10px;align-items:center;margin:10px 0 0;font-size:14.5px}.ck input{width:22px;height:22px;accent-color:var(--verm)}
+.cpfok{font-size:13px;margin-top:4px;font-weight:600}.cpfok.s{color:var(--ok)}.cpfok.n{color:var(--verm)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{border:1px solid #C6B098;background:var(--areia);color:var(--vinho);border-radius:999px;padding:10px 14px;font:inherit;font-size:14.5px}
+.pix{font-family:ui-monospace,Menlo,monospace;background:var(--areia);border-radius:12px;padding:12px;word-break:break-all;margin:8px 0}
+.teste{border:2px dashed var(--verm);background:#FBF7F2;color:var(--verm);font-weight:700;text-align:center;border-radius:12px;padding:8px;margin:0 0 10px}
+.erro{color:var(--verm);font-weight:700}
+.rod{color:var(--tinta2);font-size:12.5px;text-align:center;margin-top:18px}
+.ok{color:var(--ok);font-weight:700}
+</style>
+</head><body>
+<div class="wrap" id="app"><p>Abrindo o orçamento…</p></div>
+<script>
+// orçamento do CVH pelo link (sem login): itens desmarcáveis, aceite com o cadastro, forma de pagamento ou recusa com um toque
+const $ = (q) => document.querySelector(q), esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const R$ = (v) => "R$ " + (+v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const K = new URLSearchParams(location.search).get("o") || "";
+const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
+const TESTE_NOME = { tipagem: "tipagem", prova: "prova de compatibilidade" };
+let O = null, M = new Set(), tela = "orcamento", erro = "";
+const cpfOk = (c) => { c = String(c || "").replace(/\D/g, ""); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +c[9] && dv(10) === +c[10]; };
+const cpfFmt = (c) => { c = String(c || "").replace(/\D/g, "").slice(0, 11); return c.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2"); };
+function total() {
+  const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)); let t = 0;
+  for (const x of O.itens) { if (!(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0; else t += +x.valor || 0; }
+  return Math.round(t * 100) / 100;
+}
+async function abrir() {
+  try { O = await srv("fxOrcVer", K); } catch (e) { $("#app").innerHTML = '<h1>Orçamento CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
+  M = new Set((O.resposta.marcados || O.itens.filter((x) => x.marcado).map((x) => x.k)));
+  tela = O.resposta.recusadoEm ? "recusado" : O.resposta.pagamento ? "pago" : O.resposta.aceitoEm ? "pagamento" : "orcamento";
+  pintar();
+}
+function topo(comMsg) {
+  return (O.teste ? '<div class="teste">ORÇAMENTO DE TESTE · nada aqui é cobrado</div>' : "") + '<h1>Orçamento da transfusão</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia</div>' +
+    '<div class="cx"><div class="pac">' + esc(O.paciente || "Paciente") + "<small>" + esc([O.esp, O.peso ? O.peso + " kg" : "", O.volume ? "concentrado de hemácias, " + Math.round(O.volume) + " mL" : ""].filter(Boolean).join(" · ")) + "</small></div>" +
+    (comMsg && O.msgCalculo ? '<p style="white-space:pre-wrap;font-size:14.5px;margin:10px 0 0">' + esc(O.msgCalculo) + "</p>" : "") + "</div>";
+}
+function pintarOrcamento() {
+  const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)), sem = ["tipagem", "prova"].filter((k) => !M.has(k));
+  const linha = (x) => {
+    if (x.opcional && !M.has(x.k)) return '<button class="add" data-a="add" data-v="' + x.k + '">+ Adicionar: ' + esc(x.nome) + "</button>";
+    let v = +x.valor || 0, nota = "";
+    if (x.k === "transporte") { v = x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0;
+      nota = x.semEndereco ? "O CVH confirma o valor do transporte com você." : (comTeste ? "Buscar a amostra e levar a bolsa. " : "Levar a bolsa. ") + "Valor estimado: pode mudar para mais ou para menos quando a rota for calculada."; }
+    const on = x.fixo || M.has(x.k);
+    return '<div class="it' + (on ? "" : " off") + '"><input type="checkbox" data-a="ck" data-v="' + x.k + '"' + (on ? " checked" : "") + (x.fixo ? " disabled" : "") + '><div class="t"><b>' + esc(x.pergunta || x.nome) + "</b>" + (x.pergunta ? "<small>" + esc(x.nome) + "</small>" : "") + (nota ? "<small>" + esc(nota) + "</small>" : "") + '</div><div class="v">' + (x.k === "transporte" && x.semEndereco ? "a confirmar" : R$(v)) + "</div></div>";
+  };
+  const itens = O.itens.filter((x) => x.k !== "equipo").map(linha).join("") + O.itens.filter((x) => x.k === "equipo").map(linha).join("");
+  return topo(true) + '<div class="cx"><h2>O que está incluído</h2>' + itens +
+    (sem.length ? '<div class="aviso verm">Sem ' + sem.map((k) => TESTE_NOME[k]).join(" e ") + ", é obrigatório o termo de responsabilidade assinado pelo médico veterinário e pelo responsável. O CVH envia o termo para assinar.</div>" : "") +
+    '<div class="tot"><span>Total</span><span>' + R$(total()) + "</span></div>" +
+    '<p style="font-size:13.5px;color:var(--tinta2);margin:6px 0 0">No Pix, 10% de desconto: ' + R$(total() * 0.9) + "</p></div>" +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
+    '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar">Aceitar o orçamento</button></div>' +
+    '<p class="rod">Dúvidas, fale com o CVH pelo WhatsApp.</p>';
+}
+function pintarRecusa() {
+  return topo() + '<div class="cx"><h2>Pode contar o motivo?</h2><p style="font-size:14.5px;margin:0 0 10px">Um toque já basta. Isso ajuda o CVH a melhorar.</p><div class="chips">' +
+    ["Valor", "Decidimos não transfundir", "Vou fazer em outro lugar", "O paciente melhorou", "Outro motivo"].map((m) => '<button data-a="motivo" data-v="' + esc(m) + '">' + esc(m) + "</button>").join("") +
+    '</div></div><div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="voltar">Voltar ao orçamento</button></div>';
+}
+function pintarCadastro() {
+  const c = O.cadastro, f = (k, rot, tipo) => '<div><label for="c_' + k + '">' + rot + '</label><input type="' + (tipo || "text") + '" id="c_' + k + '" value="' + esc(c[k] || "") + '"' + (k === "cpf" ? ' inputmode="numeric" maxlength="14"' : k === "telefone" ? ' inputmode="tel"' : "") + "></div>";
+  return topo() + '<div class="cx"><h2>Dados para o atendimento</h2><p style="font-size:14px;margin:0;color:var(--tinta2)">O que veio do exame já está preenchido. Confira e complete.</p>' +
+    '<div class="g2">' + f("paciente", "Paciente") + f("especie", "Espécie") + f("raca", "Raça") + f("sexo", "Sexo") + f("idade", "Idade") + f("peso", "Peso (kg)") + "</div>" +
+    f("responsavel", "Nome do responsável") + '<div class="g2">' + f("cpf", "CPF do responsável") + f("telefone", "WhatsApp", "tel") + '</div><div class="cpfok" id="cpfMsg"></div>' +
+    f("vet", "Médico veterinário que acompanha") + f("crmv", "CRMV") + '<label class="ck"><input type="checkbox" id="c_crmvNaoSei"' + (c.crmvNaoSei ? " checked" : "") + "> Não sei o CRMV</label></div>" +
+    '<div class="cx"><h2>Onde vai ser a transfusão?</h2><p style="font-size:14px;margin:0 0 4px">A clínica do exame nem sempre é a da transfusão. Confirme ou corrija.</p>' + f("clinica", "Clínica") +
+    '<label class="ck"><input type="checkbox" id="c_clinicaConfirmada"' + (c.clinicaConfirmada ? " checked" : "") + "> Confirmo que a transfusão será nesta clínica</label></div>" +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
+    '<div class="bts"><button class="btn sec" data-a="voltar">Voltar</button><button class="btn" data-a="confirmar">Confirmar e ir para o pagamento</button></div>';
+}
+function pintarPagamento() {
+  const t = O.resposta.total || total();
+  return topo() + '<div class="cx"><h2>Orçamento aceito ✓</h2><p style="margin:0;font-size:14.5px">Agora escolha como vai pagar. O pagamento é feito antes de o CVH buscar a amostra.</p>' +
+    '<div class="tot"><span>Total</span><span>' + R$(t) + "</span></div></div>" +
+    '<div class="bts"><button class="btn" data-a="pix">Pix · ' + R$(t * 0.9) + '<br><small style="font-weight:600">10% de desconto</small></button><button class="btn sec" data-a="credito">Crédito em 3 vezes<br><small style="font-weight:600">3 × ' + R$(t / 3) + "</small></button></div>" +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "");
+}
+function pintarPago() {
+  const p = O.resposta.pagamento || {};
+  if (O.pagamentoConfirmado) return topo() + '<div class="cx"><h2>Pagamento confirmado ✓</h2><p style="margin:0">O CVH já está cuidando do atendimento. Você recebe as próximas informações pelo WhatsApp.</p></div>';
+  if (p.forma === "credito") return topo() + '<div class="cx"><h2>Link de pagamento pedido ✓</h2><p style="margin:0">O CVH vai gerar o link para pagar em 3 vezes no crédito (' + R$(p.valor) + ") e enviar pelo WhatsApp. Assim que o pagamento for feito, seguimos com o atendimento.</p></div>" +
+    '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="trocar">Prefiro pagar no Pix</button></div>';
+  return topo() + '<div class="cx"><h2>Pagamento por Pix</h2><p style="margin:0">Valor com 10% de desconto: <b>' + R$(p.valor) + "</b></p>" +
+    (O.pix ? '<label>Chave Pix do CVH</label><div class="pix" id="pix">' + esc(O.pix) + '</div><div class="bts" style="grid-template-columns:1fr 1fr"><button class="btn" data-a="copiar">Copiar a chave</button><button class="btn sec" data-a="trocar">Prefiro o crédito</button></div>' : '<p class="aviso">O CVH envia a chave Pix pelo WhatsApp.</p>') +
+    '<p style="font-size:14px;color:var(--tinta2);margin:12px 0 0">Depois de pagar, mande o comprovante pelo WhatsApp do CVH. Assim que o pagamento for confirmado, seguimos com o atendimento.</p></div>';
+}
+function pintar() {
+  $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "pago" ? pintarPago() :
+    topo() + '<div class="cx"><h2>Orçamento encerrado</h2><p style="margin:0">Obrigado por responder. Se mudar de ideia, fale com o CVH pelo WhatsApp.</p></div>';
+  const cpf = $("#c_cpf"); if (cpf) { const up = () => { cpf.value = cpfFmt(cpf.value); const d = cpf.value.replace(/\D/g, ""), m = $("#cpfMsg"); m.className = "cpfok " + (d.length < 11 ? "" : cpfOk(d) ? "s" : "n"); m.textContent = d.length < 11 ? "" : cpfOk(d) ? "CPF conferido ✓" : "Este CPF não confere. Confira os números."; }; cpf.addEventListener("input", up); up(); }
+  window.scrollTo(0, 0);
+}
+function lerCadastro() { const c = {}; for (const k of ["paciente", "especie", "raca", "sexo", "idade", "peso", "responsavel", "cpf", "telefone", "vet", "crmv", "clinica"]) { const e = $("#c_" + k); if (e) c[k] = e.value.trim(); } c.crmvNaoSei = !!($("#c_crmvNaoSei") || {}).checked; c.clinicaConfirmada = !!($("#c_clinicaConfirmada") || {}).checked; return c; }
+document.addEventListener("change", (e) => { const t = e.target; if (t.dataset.a === "ck") { t.checked ? M.add(t.dataset.v) : M.delete(t.dataset.v); erro = ""; pintar(); } });
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-a]"); if (!b || b.dataset.a === "ck") return; const a = b.dataset.a; erro = "";
+  if (a === "add") { M.add(b.dataset.v); return pintar(); }
+  if (a === "aceitar") { tela = "cadastro"; return pintar(); }
+  if (a === "recusar") { tela = "recusa"; return pintar(); }
+  if (a === "voltar") { if (tela === "cadastro") O.cadastro = Object.assign(O.cadastro, lerCadastro()); tela = "orcamento"; return pintar(); }
+  if (a === "motivo") { b.disabled = true; try { await srv("fxOrcResponder", K, { acao: "recusar", motivo: b.dataset.v }); tela = "recusado"; } catch (x) { erro = x.message; } return pintar(); }
+  if (a === "confirmar") {
+    const c = lerCadastro(); O.cadastro = Object.assign(O.cadastro, c);
+    if (!c.clinicaConfirmada) { erro = "Confirme a clínica onde será a transfusão."; return pintar(); }
+    if (!cpfOk(c.cpf)) { erro = "O CPF não confere. Confira os números."; return pintar(); }
+    b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "aceitar", marcados: [...M], cadastro: c }); O.resposta.aceitoEm = new Date().toISOString(); O.resposta.total = r.total; O.resposta.marcados = [...M]; tela = "pagamento"; } catch (x) { erro = x.message; b.disabled = false; }
+    return pintar();
+  }
+  if (a === "pix" || a === "credito") { b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "pagamento", forma: a }); O.resposta.pagamento = { forma: a, valor: r.pagamento.valor }; tela = "pago"; } catch (x) { erro = x.message; } return pintar(); }
+  if (a === "trocar") { tela = "pagamento"; return pintar(); }
+  if (a === "copiar") { try { await navigator.clipboard.writeText(O.pix.replace(/\s*\(chave de teste\)$/, "")); b.textContent = "Chave copiada ✓"; } catch (_) { b.textContent = "Selecione e copie a chave"; } }
+});
+abrir();
+</script></body></html>
