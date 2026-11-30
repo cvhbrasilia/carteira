@@ -1375,6 +1375,72 @@ window.__dbg={S:S,integrity:integrity};
   if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
 })();
 
+// Painel CVH · todo campo de idade vira número + "meses/anos" para tocar, e "Adulto" e "Não informado".
+// O campo original continua no formulário (escondido) com o texto completo ("3 meses", "1 ano", "adulto", "não informado"), então o resto do código não muda.
+(function () {
+  if (window.__cvhIdade) return; window.__cvhIdade = 1;
+  var PULAR = { i_idadeN: 1, i_idadeU: 1 };   // a ficha de doação já tem número e unidade
+  var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  var COR = { borda: '#C6B098', on: '#C49A6C', tinta: '#3D0C09', fundo: '#fff' };
+  function partes(v) {
+    v = String(v || '').trim();
+    if (/adult/i.test(v)) return { esp: 'adulto', num: '', un: '' };
+    if (/n[aã]o\s*inf|^n\.?\s*i\.?$|^ni$/i.test(v)) return { esp: 'ni', num: '', un: '' };
+    var m = /(\d+)/.exec(v); if (!m) return { esp: '', num: '', un: '' };
+    return { esp: '', num: m[1], un: /m[eê]s/i.test(v) ? 'meses' : 'anos' };
+  }
+  function texto(s) {
+    if (s.esp === 'adulto') return 'adulto'; if (s.esp === 'ni') return 'não informado'; if (!s.num) return '';
+    var um = +s.num === 1; return s.num + ' ' + (s.un === 'meses' ? (um ? 'mês' : 'meses') : (um ? 'ano' : 'anos'));
+  }
+  function rotulo(el) {
+    var l = el.id && document.querySelector('label[for="' + el.id + '"]'); if (l) return l.textContent;
+    var w = el.closest('label'); if (w) return w.textContent;
+    var p = el.previousElementSibling; if (p && p.tagName === 'LABEL') return p.textContent;
+    var c = el.closest('.campo,.f,.c'); if (c) { var q = c.querySelector('label,.rot,span'); if (q) return q.textContent; }
+    return '';
+  }
+  function eh(el) {
+    if (!el || el.tagName !== 'INPUT' || el.__idade || PULAR[el.id] || (el.closest && el.closest('.idade-cx')) || /^(hidden|checkbox|radio|button|submit|number|date|datetime-local)$/i.test(el.type || '')) return false;
+    var at = [el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k'), el.getAttribute('data-f'), el.getAttribute('data-er'), el.getAttribute('aria-label')].join(' ');
+    if (/(^|[^A-Za-z])idade|[a-z]Idade|^Idade/.test(at)) return true;
+    return /^\s*idade\b/i.test(rotulo(el)) && !/cidade/i.test(at);
+  }
+  function botao(t) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.style.cssText = 'min-height:44px;border-radius:12px;border:1px solid ' + COR.borda + ';background:' + COR.fundo + ';color:' + COR.tinta + ';font:inherit;font-size:14px;line-height:1.15;padding:6px 6px;cursor:pointer;width:100%'; return b; }
+  function montar(el) {
+    el.__idade = 1;
+    var cx = document.createElement('span'); cx.className = 'idade-cx'; cx.style.cssText = 'display:flex;flex-direction:column;gap:6px;width:100%';
+    var l1 = document.createElement('span'); l1.style.cssText = 'display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:6px';
+    var l2 = document.createElement('span'); l2.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px';
+    var n = document.createElement('input'); n.__idade = 1; n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Idade (número)');
+    ['width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    var bM = botao('meses'), bA = botao('anos'), bAd = botao('Adulto'), bNi = botao('Não informado');
+    l1.appendChild(n); l1.appendChild(bM); l1.appendChild(bA); l2.appendChild(bAd); l2.appendChild(bNi); cx.appendChild(l1); cx.appendChild(l2);
+    el.parentNode.insertBefore(cx, el); el.style.display = 'none';
+    var S = { esp: '', num: '', un: '' };
+    function pintar() {
+      var um = +S.num === 1; bM.textContent = um ? 'mês' : 'meses'; bA.textContent = um ? 'ano' : 'anos';
+      [[bM, !S.esp && S.un === 'meses'], [bA, !S.esp && S.un === 'anos'], [bAd, S.esp === 'adulto'], [bNi, S.esp === 'ni']].forEach(function (x) { x[0].style.background = x[1] ? COR.on : COR.fundo; x[0].style.borderColor = x[1] ? COR.on : COR.borda; x[0].setAttribute('aria-pressed', x[1] ? 'true' : 'false'); });
+      if (n.value !== S.num) n.value = S.num;
+    }
+    function gravar() { desc.set.call(el, texto(S)); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    function mostrar(v) { S = partes(v); pintar(); }
+    n.addEventListener('input', function () { var d = n.value.replace(/\D/g, '').slice(0, 3); if (n.value !== d) n.value = d; S.num = d; if (d) { S.esp = ''; if (!S.un) S.un = 'anos'; } pintar(); gravar(); });
+    bM.onclick = function () { S.un = 'meses'; S.esp = ''; pintar(); gravar(); };
+    bA.onclick = function () { S.un = 'anos'; S.esp = ''; pintar(); gravar(); };
+    bAd.onclick = function () { S = { esp: S.esp === 'adulto' ? '' : 'adulto', num: '', un: '' }; pintar(); gravar(); };
+    bNi.onclick = function () { S = { esp: S.esp === 'ni' ? '' : 'ni', num: '', un: '' }; pintar(); gravar(); };
+    // o código que preenche o campo (cadastro, leitura do laudo, pedido) continua escrevendo nele: a tela acompanha
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
+    function travar() { var t = el.readOnly || el.disabled; [n, bM, bA, bAd, bNi].forEach(function (x) { x.disabled = t; }); n.readOnly = t; cx.style.opacity = t ? '.7' : ''; }
+    new MutationObserver(travar).observe(el, { attributes: true, attributeFilter: ['readonly', 'disabled'] }); travar();
+    mostrar(desc.get.call(el));
+  }
+  function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
+  function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+})();
+
 </script>
 </body></html>
 <!--CVH-TCLE-COMPLETO-->
