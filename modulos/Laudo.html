@@ -4069,7 +4069,7 @@ function aplicarPedido(p) {
   if (k === "requisicao" && p.req) { estado.t.linhas = p.req.linhas || []; estado.t.solicitante = p.req.solicitante || null; if (p.req.assinatura) estado.fotos.assSol = p.req.assinatura; estado.exame.data = p.req.data || estado.exame.data; estado.exame.hora = p.req.hora || ""; }
   if (k === "compat" && p.htReceptor && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = p.htReceptor;
   notaTipagemExterna(p);
-  if (k === "compat" && (p.provas || []).length) estado.t.provas = p.provas.map((x) => Object.assign({ bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }, { bolsa: x.bolsa || "", doador: x.doador || "" }, x.maior ? { maior: x.maior } : {}));
+  if (k === "compat" && (p.provas || []).length && false) estado.t.provas = p.provas.map((x) => Object.assign({ bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }, { bolsa: x.bolsa || "", doador: x.doador || "" }, x.maior ? { maior: x.maior } : {}));
   // tipagem do receptor lançada no HemoPlusVet (DEA 1, DAL, grupos A, B e AB): já vem marcada, falta conferir e pôr as fotos
   const tp = tipAtual(); if (tp && (p.tipagemHP || []).length) { const R = {}; p.tipagemHP.forEach((x) => { R[semAc(x.exame)] = /posit/i.test(x.resultado) ? "Positivo" : /negat/i.test(x.resultado) ? "Negativo" : ""; });
     if (tp.dea1) { tp.dea1.on = !!R["dea 1"]; if (R["dea 1"]) tp.dea1.res = R["dea 1"]; } if (tp.dal) { tp.dal.on = !!R.dal; if (R.dal) tp.dal.res = R.dal; }
@@ -4213,7 +4213,7 @@ async function pintarProvasRes() {
   const doPac = (x) => (estado.pedidoId && x.atendimento === estado.pedidoId) || (pn && String(x.paciente || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/)[0] === pn);
   const LST = PROVAS_RES.map((x, i) => Object.assign({ i }, x)).filter((x) => !pn && !estado.pedidoId ? true : doPac(x));
   box.innerHTML = LST.length ? '<h3>Bolsas separadas para a prova</h3><p class="nota">Toque para usar na prova. Se a bolsa é de um pedido, o paciente, o solicitante e a clínica vêm junto.</p><div class="mini-bts" style="flex-wrap:wrap">' +
-    LST.map((x) => '<button type="button" class="btn sec mini" data-a="usarProva" data-v="' + x.i + '"' + (usada(x) ? " disabled" : "") + ">" + esc(x.unidade + (x.volume ? " · " + Math.round(x.volume) + " mL" : "") + (x.paciente ? " · " + x.paciente : "") + (usada(x) ? " ✓" : "")) + "</button>").join("") + "</div>" + trocaHtml(em) : '<h3>Bolsas separadas para a prova</h3><p class="nota">Nenhuma bolsa reservada para este paciente no estoque. Digite o número da doação ou leia a etiqueta.</p>';
+    LST.map((x) => '<button type="button" class="btn ' + (usada(x) ? "" : "sec ") + 'mini" data-a="usarProva" data-v="' + x.i + '">' + esc(x.unidade + (x.volume ? " · " + Math.round(x.volume) + " mL" : "") + (x.paciente ? " · " + x.paciente : "") + (usada(x) ? " ✓" : "")) + "</button>").join("") + "</div>" + trocaHtml(em) : '<h3>Bolsas separadas para a prova</h3><p class="nota">Nenhuma bolsa reservada para este paciente no estoque. Digite o número da doação ou leia a etiqueta.</p>';
 }
 // a prova deste pedido usa outra bolsa: trocar a reserva no estoque (libera a separada antes e reserva a testada)
 function trocaHtml(em) {
@@ -4224,7 +4224,8 @@ function trocaHtml(em) {
 }
 async function usarProva(i) {
   sairSub(); const x = (PROVAS_RES || [])[i]; if (!x || !estado.t || !Array.isArray(estado.t.provas)) return; const L = estado.t.provas;
-  let p = L.find((y) => !String(y.doador || "").trim()); if (!p) { p = { bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }; L.push(p); } p.doador = x.doacao; p.unidade = x.unidade;
+  { const j = L.findIndex((y) => (y.unidade && y.unidade === x.unidade) || (!y.unidade && y.doador === x.doacao)); if (j >= 0) { if (L.length > 1) L.splice(j, 1); else Object.assign(L[0], { bolsa: "", doador: "", unidade: "" }); mudou(true); return; } }
+  let p = L.find((y) => !String(y.doador || "").trim()); if (!p) { p = { bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }; L.push(p); } p.doador = x.doacao; p.unidade = x.unidade; if (x.segmento && !String(p.bolsa || "").trim()) p.bolsa = x.segmento;
   if (x.atendimento) { const vazio = !String(estado.paciente.nome || "").trim(); try { const o = await ponte("pedidoParaLaudo", { id: x.atendimento, tipo: "compat" }); notaTipagemExterna(o); if (o && o.htReceptor && estado.tipo === "compat" && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = o.htReceptor; if (o && !vazio) { if (!estado.paciente.tipo && (o.paciente || {}).tipo) estado.paciente.tipo = o.paciente.tipo; } else if (o) { estado.receptor = true; estado.pedidoId = o.id; Object.assign(estado.paciente, o.paciente || {}); estado.resp.nome = o.resp || estado.resp.nome; if (!estado.exame.solicitante) { estado.exame.solicitante = o.solNome || o.solicitante || ""; if (o.solNome && !estado.exame.solicitanteCrmv) estado.exame.solicitanteCrmv = o.solCrmv || ""; } if (!estado.exame.clinica) estado.exame.clinica = o.clinica || ""; } } catch (_) {} }
   mudou(true); const st = $("#st"); if (st) { st.className = "st"; st.textContent = "Doação " + x.doacao + " na prova" + (x.paciente ? ", paciente " + x.paciente : "") + ". Confira."; }
 }
