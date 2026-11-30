@@ -143,19 +143,48 @@ let tT = null;
 function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
 function abrirGaveta(t, h) { $("#gvT").textContent = t; $("#gvC").innerHTML = h; $("#gvC").scrollTop = 0; $("#gaveta").classList.add("on"); $("#veu").classList.add("on"); }
 var fecharGaveta = function () { $("#gaveta").classList.remove("on"); $("#veu").classList.remove("on"); }
-const S = { D: null, q: "", vets: [], ed: null, inativas: false };
+const S = { D: null, q: "", vets: [], ed: null, inativas: false, aba: "cli", qv: "", vEd: null, vCl: [], qc: "" };
 const TIPOS = ["Clínica veterinária", "Hospital veterinário", "Laboratório", "Outro"];
 async function carregar() { try { S.D = await trp("cliDados"); pintar(); } catch (e) { $("#app").innerHTML = '<div class="cx">' + esc(e.message) + "</div>"; } }
 function usoDe(c) { const n = semAc(c.nome).trim(), U = (S.D.uso || []).filter((u) => semAc(u.n || "").trim() === n || (u.n && semAc(u.n).includes(n) && n.length > 5)); const q = (k) => U.filter((u) => u.k === k).reduce((t, u) => t + u.q, 0); const ult = U.map((u) => u.ult).filter(Boolean).sort().pop(); return { at: q("atendimentos"), cam: q("camaras"), rec: q("receptores"), ult }; }
+const abas = () => '<div class="filtros abas2" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px">' + [["cli", "Clínicas"], ["vet", "Médicos veterinários"]].map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
+const nomeCli = (id) => ((S.D.clinicas || []).find((c) => c.id === id) || {}).nome || "";
 function pintar() {
+  if (S.aba === "vet") return pintarVetsLista();
   const q = semAc(S.q), L = (S.D.clinicas || []).filter((c) => (S.inativas || c.ativo) && (!q || semAc([c.nome, c.bairro, c.endereco, c.contato, (c.vets || []).map((v) => v.nome).join(" ")].join(" ")).includes(q)));
-  $("#app").innerHTML = '<div class="topo"><h1>Clínicas<small>Cadastro único: motoboy, câmaras, receptores, laudos e atendimentos</small></h1>' + (S.D.pode ? '<button class="btn" data-a="nova">Nova clínica</button>' : "") + "</div>" +
+  $("#app").innerHTML = '<div class="topo"><h1>Clínicas e médicos veterinários<small>Cadastro único: motoboy, câmaras, receptores, laudos e atendimentos</small></h1>' + (S.D.pode ? '<button class="btn" data-a="nova">Nova clínica</button>' : "") + "</div>" + abas() +
     '<div class="cx"><input type="search" id="busca" placeholder="Buscar por nome, bairro ou médico veterinário" value="' + esc(S.q) + '" style="width:100%"><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="inat"' + (S.inativas ? " checked" : "") + "> Mostrar desativadas</label></div>" +
     '<div class="cx"><h2>' + L.length + (L.length === 1 ? " clínica" : " clínicas") + "</h2>" + (L.length ? L.map((c) => { const u = usoDe(c);
       return '<div class="lin" data-a="abrir" data-v="' + esc(c.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(c.nome) + (c.ativo ? "" : ' <span class="chip ne">desativada</span>') + "</b><small>" + esc([c.tipo, [c.endereco, c.bairro].filter(Boolean).join(", "), c.telefone].filter(Boolean).join(" · ")) + "</small><small>" + ((c.vets || []).length ? (c.vets || []).length + ((c.vets || []).length === 1 ? " médico veterinário" : " médicos veterinários") + " · " : "") + [u.at ? u.at + " atendimentos" : "", u.cam ? u.cam + " câmaras" : "", u.rec ? u.rec + " receptores" : ""].filter(Boolean).join(" · ") + (u.ult ? " · último em " + dataBr(u.ult) : "") + "</small></div>" + (c.lat ? '<span class="chip ok">no mapa</span>' : '<span class="chip">sem mapa</span>') + "</div>"; }).join("") : '<p class="vazio">Nenhuma clínica encontrada.</p>') +
     '<p class="nota">Cole o link do Google Maps no cadastro da clínica. O ponto da rota do motoboy sai dele.</p></div>';
   const b = $("#busca"); b.oninput = () => { S.q = b.value; const pos = b.selectionStart; pintar(); const n = $("#busca"); n.focus(); n.setSelectionRange(pos, pos); };
   $("#inat").onchange = (e) => { S.inativas = e.target.checked; pintar(); };
+}
+function pintarVetsLista() {
+  const q = semAc(S.qv), L = (S.D.vets || []).filter((v) => (S.inativas || v.ativo) && (!q || semAc([v.nome, v.crmv, v.telefone, (v.clinicas || []).map(nomeCli).join(" ")].join(" ")).includes(q)));
+  $("#app").innerHTML = '<div class="topo"><h1>Clínicas e médicos veterinários<small>Um médico veterinário pode estar em mais de uma clínica</small></h1>' + (S.D.pode ? '<button class="btn" data-a="vetNovo">Novo médico veterinário</button>' : "") + "</div>" + abas() +
+    '<div class="cx"><input type="search" id="buscaV" placeholder="Buscar por nome, CRMV ou clínica" value="' + esc(S.qv) + '" style="width:100%"><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="inat"' + (S.inativas ? " checked" : "") + "> Mostrar desativados</label></div>" +
+    '<div class="cx"><h2>' + L.length + (L.length === 1 ? " médico veterinário" : " médicos veterinários") + "</h2>" + (L.length ? L.map((v) => '<div class="lin" data-a="vetAbrir" data-v="' + esc(v.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(v.nome) + (v.ativo ? "" : ' <span class="chip ne">desativado</span>') + "</b><small>" + esc(["CRMV " + (v.crmv || "não informado"), v.telefone].filter(Boolean).join(" · ")) + "</small><small>" + esc((v.clinicas || []).map(nomeCli).filter(Boolean).join(" · ") || "sem clínica") + "</small></div></div>").join("") : '<p class="nota">Nenhum médico veterinário encontrado.</p>') + "</div>";
+  const b = $("#buscaV"); b.oninput = () => { S.qv = b.value; const pos = b.selectionStart; pintar(); const n = $("#buscaV"); n.focus(); n.setSelectionRange(pos, pos); };
+  $("#inat").onchange = (e) => { S.inativas = e.target.checked; pintar(); };
+}
+function formVet(v) {
+  v = v || { ativo: true, clinicas: [] }; S.vEd = v.id || null; S.vCl = (v.clinicas || []).slice(); S.qc = "";
+  const campo = (id, rot, val, tipo) => '<label>' + rot + '</label><input type="' + (tipo || "text") + '" id="' + id + '" value="' + esc(val || "") + '">';
+  abrirGaveta(v.id ? v.nome : "Novo médico veterinário", (S.D.pode ? "" : '<p class="nota">Seu usuário só consulta o cadastro.</p>') + campo("vNome", "Nome e sobrenome", v.nome) + campo("vCrmv", "CRMV", v.crmv) + campo("vTel", "Telefone", v.telefone, "tel") + campo("vEmail", "E-mail", v.email, "email") +
+    '<label>Clínicas onde trabalha</label><div id="vCls"></div>' +
+    '<label>Observação</label><textarea id="vObs" rows="3" style="width:100%">' + esc(v.obs || "") + "</textarea>" +
+    '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="vAtivo"' + (v.ativo !== false ? " checked" : "") + "> Ativo</label>" +
+    (S.D.pode ? '<div class="bts" style="margin-top:12px;display:grid;grid-template-columns:' + (v.id ? "1fr 1fr" : "1fr") + ';gap:8px"><button class="btn" data-a="vetSalvar">Salvar</button>' + (v.id ? '<button class="btn sec" data-a="vetExcluir">Excluir</button>' : "") + "</div>" : ""));
+  pintarCls();
+}
+// clínicas do médico veterinário: as marcadas primeiro; a busca mostra as outras para marcar
+function pintarCls() {
+  const el = $("#vCls"); if (!el) return; const q = semAc(S.qc), todas = (S.D.clinicas || []).filter((c) => c.ativo || S.vCl.includes(c.id));
+  const marc = todas.filter((c) => S.vCl.includes(c.id)), out = q ? todas.filter((c) => !S.vCl.includes(c.id) && semAc([c.nome, c.bairro].join(" ")).includes(q)).slice(0, 12) : [];
+  el.innerHTML = (marc.length ? marc.map((c) => '<div class="lin" style="display:flex;align-items:center;gap:8px"><div class="t" style="flex:1"><b>' + esc(c.nome) + "</b><small>" + esc(c.bairro || "") + "</small></div>" + (S.D.pode ? '<button class="btn sec peq" data-a="clTirar" data-v="' + esc(c.id) + '">Tirar</button>' : "") + "</div>").join("") : '<p class="nota">Nenhuma clínica marcada.</p>') +
+    (S.D.pode ? '<input type="text" enterkeyhint="search" id="vBuscaCl" placeholder="Acrescentar clínica: digite o nome" value="' + esc(S.qc) + '" style="width:100%;margin-top:6px">' + out.map((c) => '<div class="lin" data-a="clPor" data-v="' + esc(c.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(c.nome) + "</b><small>" + esc(c.bairro || "") + "</small></div></div>").join("") + (q && !out.length ? '<p class="nota">Nenhuma clínica com esse nome. Cadastre a clínica na aba Clínicas.</p>' : "") : "");
+  const b = $("#vBuscaCl"); if (b) b.oninput = () => { S.qc = b.value; const pos = b.selectionStart; pintarCls(); const n = $("#vBuscaCl"); n.focus(); n.setSelectionRange(pos, pos); };
 }
 function form(c) {
   c = c || { ativo: true, tipo: TIPOS[0] }; S.ed = c.id || null; S.vets = (c.vets || []).map((v) => Object.assign({}, v));
@@ -208,8 +237,10 @@ async function imprimirEntrega(c, n, ex) {
   const limpar = () => { el.innerHTML = ""; const x = $("#impEstilo"); if (x) x.remove(); window.removeEventListener("afterprint", limpar); }; window.addEventListener("afterprint", limpar);
   setTimeout(() => { try { window.print(); } catch (e) { toast("A impressão está bloqueada neste aparelho.", 6000); } }, 80);
 }
-function pintarVets() { const el = $("#cVets"); if (!el) return; el.innerHTML = S.vets.length ? S.vets.map((v, i) => '<div style="display:grid;grid-template-columns:1.6fr 1fr 1fr 34px;gap:6px;margin-bottom:6px"><input data-v="nome" data-i="' + i + '" placeholder="Nome e sobrenome" value="' + esc(v.nome) + '"><input data-v="crmv" data-i="' + i + '" placeholder="CRMV" value="' + esc(v.crmv) + '"><input data-v="telefone" data-i="' + i + '" placeholder="Telefone" value="' + esc(v.telefone || "") + '"><button class="btn sec peq" data-a="vetTirar" data-i="' + i + '">×</button></div>').join("") : '<p class="nota">Nenhum cadastrado.</p>';
-  el.querySelectorAll("input[data-v]").forEach((x) => x.oninput = () => { S.vets[+x.dataset.i][x.dataset.v] = x.value; }); }
+function pintarVets() { const el = $("#cVets"); if (!el) return; el.innerHTML = '<datalist id="vetsTodos">' + (S.D.vets || []).filter((v) => v.ativo).map((v) => '<option value="' + esc(v.nome) + '">' + esc("CRMV " + (v.crmv || "")) + "</option>").join("") + "</datalist>" + (S.vets.length ? S.vets.map((v, i) => '<div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 40px;gap:6px;margin-bottom:6px"><input data-v="nome" data-i="' + i + '" list="vetsTodos" placeholder="Nome e sobrenome" value="' + esc(v.nome) + '"><input data-v="crmv" data-i="' + i + '" placeholder="CRMV" value="' + esc(v.crmv) + '"><input data-v="telefone" data-i="' + i + '" placeholder="Telefone" value="' + esc(v.telefone || "") + '"><button class="btn sec peq" data-a="vetTirar" data-i="' + i + '" aria-label="Tirar da clínica">×</button></div>').join("") : '<p class="nota">Nenhum cadastrado.</p>');
+  el.querySelectorAll("input[data-v]").forEach((x) => x.oninput = () => { const V = S.vets[+x.dataset.i]; V[x.dataset.v] = x.value;
+    // escolheu um médico veterinário já cadastrado: completa o CRMV e o telefone e liga ao cadastro dele
+    if (x.dataset.v === "nome") { const m = (S.D.vets || []).find((y) => semAc(y.nome).trim() === semAc(x.value).trim()); if (m && V.id !== m.id) { V.id = m.id; V.crmv = m.crmv || V.crmv; V.telefone = m.telefone || V.telefone; pintarVets(); } else if (!m && V.id) V.id = ""; } }); }
 // colar o link do Google Maps preenche nome, endereço, bairro e CEP que estiverem vazios
 document.addEventListener("change", async (ev) => {
   const i = ev.target; if (!i || i.id !== "cMaps" || !i.value.trim() || !S.D.pode) return;
@@ -223,6 +254,13 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "fechar") return fecharGaveta();
   if (a === "nova") return form(null);
+  if (a === "aba") { S.aba = v; return pintar(); }
+  if (a === "vetNovo") return formVet(null);
+  if (a === "vetAbrir") return formVet((S.D.vets || []).find((x) => x.id === v));
+  if (a === "clTirar") { S.vCl = S.vCl.filter((x) => x !== v); return pintarCls(); }
+  if (a === "clPor") { if (!S.vCl.includes(v)) S.vCl.push(v); S.qc = ""; return pintarCls(); }
+  if (a === "vetSalvar") { b.disabled = true; try { await trp("cliVetSalvar", { id: S.vEd || undefined, nome: $("#vNome").value, crmv: $("#vCrmv").value, telefone: $("#vTel").value, email: $("#vEmail").value, clinicas: S.vCl, obs: $("#vObs").value, ativo: $("#vAtivo").checked }); fecharGaveta(); toast("Médico veterinário salvo."); await carregar(); } catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } return; }
+  if (a === "vetExcluir") { if (!b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar a exclusão"; return; } b.disabled = true; try { await trp("cliVetExcluir", S.vEd); fecharGaveta(); toast("Médico veterinário excluído."); await carregar(); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
   if (a === "abrir") return form((S.D.clinicas || []).find((c) => c.id === v));
   if (a === "entMais" || a === "entMenos") { const el = $("#entQtd"); el.textContent = Math.max(1, Math.min(50, (parseInt(el.textContent, 10) || 1) + (a === "entMais" ? 1 : -1))); return; }
   if (a === "entVer") { const c = (S.D.clinicas || []).find((x) => x.id === v); if (!c) return; document.querySelectorAll('[data-a="entVer"]').forEach((x) => x.classList.toggle("sec", x !== b)); return previaEntrega(c, b.dataset.x === "1"); }
