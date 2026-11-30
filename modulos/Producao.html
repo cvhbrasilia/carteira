@@ -38,6 +38,8 @@ button{cursor:pointer}
 .kpi b{display:block;font-size:24px;color:var(--vinho);line-height:1.1}
 .kpi span{font-size:12.5px;color:var(--tinta2)}
 .lin{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #f0e8df}
+.emb-p{display:grid;grid-template-columns:1fr;gap:8px;padding:12px 0;border-top:1px solid #f0e8df}.emb-p .emb-a{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}.emb-p .emb-a>*{width:100%;max-width:none!important;margin:0!important}.emb-p small{grid-column:1/-1;color:#7a6a60}
+@media (min-width:760px){.emb-p{grid-template-columns:minmax(0,1fr) 420px;align-items:center}.emb-p .emb-s{grid-column:1/-1}}
 .lin:first-of-type{border-top:0}
 .lin .t{min-width:0}
 .lin.clic{cursor:pointer;border-radius:8px;padding-left:6px;padding-right:6px;margin:0 -6px}.lin.clic:hover{background:var(--areia)}
@@ -985,7 +987,7 @@ function entregaHtml(d) {
     '<span style="font-size:12.5px;font-weight:700;line-height:1.18">' + esc(end) + (d.cep ? " · CEP " + esc(d.cep) : "") + (d.telefone ? " · Tel. " + esc(d.telefone) : "") + "</span>" +
     lin("PACIENTE", d.paciente, 14, d.pacTipo) + lin("M.V.", d.vet, 12) + lin("ENVIO", d.envio, 12) + "</div>" +
     (d.qr ? '<div style="width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:1px">' + d.qr + '<b style="font-size:8px;text-align:center;line-height:1.05">' + esc(d.qrRot || "") + "</b></div>" : "") + "</div>" +
-    (d.barra ? '<div style="display:flex;align-items:center;gap:8px">' + d.barra + '<span style="font-size:10px;font-weight:800;line-height:1.15">' + esc(d.barraRot || "") + '<br><span style="font-weight:600;font-size:8.5px">ler no app da Intensivet ao receber</span></span></div>' : "") +
+    (d.barra ? '<div style="display:flex;align-items:center;gap:8px">' + d.barra + '<span style="font-size:10px;font-weight:800;line-height:1.15">' + esc(d.barraRot || "") + '<br><span style="font-weight:600;font-size:8.5px">' + esc(d.barraNota || "ler no app da Intensivet ao receber") + '</span></span></div>' : "") +
     '<div class="entf" style="font-size:11px;padding:3px 4px;line-height:1.2;letter-spacing:.02em;white-space:nowrap">FRÁGIL · FAVOR MANUSEAR COM CUIDADO · ENTREGAR NA RECEPÇÃO</div></div>';
 }
 // etiqueta de entrega da caixa (Brother 62 mm × 120 mm): destino, endereço, paciente, médico veterinário e o QR da caixa que a Intensivet (ou a clínica) lê
@@ -1001,11 +1003,11 @@ async function dadosEntrega(r) {
     vet: [(ped.vet || {}).nome || at.solicitante || V0.nome || "", (ped.vet || {}).crmv ? comCrmv(ped.vet.crmv) : V0.crmv ? comCrmv(V0.crmv) : ""].filter(Boolean).join(" · "),
     envio: (r.unidades || []).map((id) => { const u = S.uni.find((x) => x.id === id); if (!u) return id; const t = [etqTipo(doadorDe(u).tipoSanguineo), etqDal(doadorDe(u).dal)].filter(Boolean).join(" · "); return (NOME_ETQ[u.componente] || u.componente) + (u.volume_ml != null ? " " + fmt(u.volume_ml) + " mL" : "") + (t ? " · " + t : ""); }).join(" + "),
     qr: cli && cli.maps ? await qrHtml(cli.maps) : "", qrRot: "Leia para abrir no mapa",
-    // código de barras da caixa só para a Intensivet, que lê no app ao receber
-    ...(!r.soBolsa && /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? { barra: barrasEtq(qrCaixa(r), 26, 2), barraRot: "CAIXA " + qrCaixa(r) } : {}) };
+    // código de barras da caixa em toda entrega: a Intensivet lê no app ao receber, e o mesmo código serve para outros hospitais no futuro
+    ...(!r.soBolsa ? { barra: barrasEtq(qrCaixa(r), 26, 2), barraRot: "CAIXA " + qrCaixa(r), barraNota: /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? "ler no app da Intensivet ao receber" : "ler ao receber" } : {}) };
 }
 function blocoEntrega(r) {
-  return '<div class="cx" style="margin-top:12px"><h2>Etiqueta de entrega da caixa ' + esc(r.id) + ' (Brother 62 mm × 120 mm)</h2><div id="entPrev"></div><div class="bts" style="align-items:center;flex-wrap:wrap"><span>Quantidade</span>' + qtdHtml("entQtd", 1) + '<button class="btn peq" data-a="entImp" data-v="' + esc(r.id) + '">Imprimir na Brother</button></div><p><small>Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. O QR abre o endereço no mapa do motoboy; o código de barras é o da caixa, lido no app da Intensivet ao receber.</small></p></div>';
+  return '<div class="cx" style="margin-top:12px"><h2>Etiqueta de entrega da caixa ' + esc(r.id) + ' (Brother 62 mm × 120 mm)</h2><div id="entPrev"></div><div class="bts" style="align-items:center;flex-wrap:wrap"><span>Quantidade</span>' + qtdHtml("entQtd", 1) + '<button class="btn peq" data-a="entImp" data-v="' + esc(r.id) + '">Imprimir na Brother</button></div><p><small>Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. O QR abre o endereço no mapa do motoboy; o código de barras é o da caixa, lido ao receber.</small></p></div>';
 }
 async function previaEntrega(r) { const el = $("#entPrev"); if (!el) return; el.innerHTML = "<style>" + CSS_ENT.replace(/@page\{[^}]*\}/, "").replace("page-break-after:always;", "") + "#entPrev .ent{box-shadow:0 1px 8px rgba(0,0,0,.18);margin:6px auto}</style>" + entregaHtml(await dadosEntrega(r));
   await esperarImagensEtq(el.innerHTML); encaixarEtq(el);
@@ -1405,14 +1407,16 @@ document.addEventListener("change", async (e) => { const i = e.target; if (!i ||
 // sequência da embalagem: ler a bolsa, foto da bolsa, ler a caixa e dar a saída (Uber ou motoboy)
 function passosEmb(u, r, at) {
   const M = S.emb = S.emb && S.emb.rem === r.id ? S.emb : { rem: r.id, uni: u.id, at: at.id || "", bolsa: false, caixa: false, foto: "", via: at.modalidade === "uber" ? "uber" : "motoboy" };
-  const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "";
+  const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "", dig = '<input type="text" class="embDig" placeholder="digite o código" autocomplete="off">';
+  const passo = (t, feito, acoes, nota, um) => '<div class="emb-p"><b>' + t + ok(feito) + "</b>" + (acoes ? '<div class="emb-a"' + (um ? ' style="grid-template-columns:1fr"' : "") + ">" + acoes + "</div>" : "<span></span>") + (nota ? "<small>" + nota + "</small>" : "") + "</div>";
+  // sem tela de leitor: câmera ou código digitado; o leitor de código de barras funciona em qualquer momento
   return '<p><b>Caixa ' + esc(r.id) + "</b> criada para este atendimento. Etiquetas abaixo.</p>" +
-    '<div class="lin"><b>1. Ler a etiqueta da bolsa ' + esc(u.id) + "</b>" + ok(M.bolsa) + (M.bolsa ? "" : ' <button class="btn peq sec" data-a="camera">Ler com a câmera</button><input type="text" class="embDig" placeholder="ou digite o código" autocomplete="off" style="max-width:190px;margin-left:6px"><small> ou passe no leitor</small>') + "</div>" +
-    '<div class="lin"><b>2. Foto da bolsa com a etiqueta</b>' + ok(M.foto) + ' <button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button></div>" +
-    '<div class="lin"><b>3. Ler o código de barras da caixa ' + esc(r.id) + "</b>" + ok(M.caixa) + (M.caixa ? "" : ' <button class="btn peq sec" data-a="camera">Ler com a câmera</button><input type="text" class="embDig" placeholder="ou digite o código" autocomplete="off" style="max-width:190px;margin-left:6px">') + "</div>" +
-    '<div class="lin"><b>4. Saída</b><div class="filtros" style="margin:6px 0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
-    (M.via === "uber" ? '<input type="text" id="embUber" placeholder="link da corrida (opcional)" value="' + esc(M.link || "") + '">' : "") +
-    '<div class="bts" style="margin-top:8px"><button class="btn" data-a="embSaida"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button></div>" + (M.bolsa && M.caixa ? "" : "<small>Leia a bolsa e a caixa para liberar a saída.</small>") + "</div>";
+    passo("1. Ler a etiqueta da bolsa " + esc(u.id), M.bolsa, M.bolsa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.bolsa ? "" : "ou passe no leitor") +
+    passo("2. Foto da bolsa com a etiqueta", M.foto, '<button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button>", "", true) +
+    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.caixa ? "" : "ou passe no leitor") +
+    '<div class="emb-p"><b>4. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
+    '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="link da corrida (opcional)" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
+    '<button class="btn" data-a="embSaida" style="width:100%"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button>" + (M.bolsa && M.caixa ? "" : '<small style="display:block;margin-top:4px">Leia a bolsa e a caixa para liberar a saída.</small>') + "</div></div>";
 }
 // embalagem de um atendimento (vindo do preparo): etiqueta nova da bolsa e etiqueta (QR) da caixa de isopor
 async function embalagem(E0) {
