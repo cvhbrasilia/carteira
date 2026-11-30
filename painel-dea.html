@@ -276,7 +276,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261130225057">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261130225913">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1450,7 +1450,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261130225057';
+  var VERSAO = '20261130225913';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -8931,8 +8931,10 @@ function fxBlocoCadastros(d) {
     (cl ? lin('Clínica · ' + (cl.nome || ''), (cl.nova ? 'Cadastro iniciado pelo link. ' : 'Já cadastrada. ') + ((cl.falta || []).length ? 'Falta ' + cl.falta.join(', ') + '.' : 'Cadastro completo ✓'), !(cl.falta || []).length, '<button class="mini" data-acao="fx-cli" data-v="' + esc(cl.id) + '">' + ((cl.falta || []).length ? 'Completar' : 'Abrir') + '</button>') : '');
 }
 async function telaFx(id) {
+  // mesmo atendimento já aberto: atualiza no lugar, sem voltar para o topo da tela
+  const m0 = raiz.querySelector('main.fx-tela'), mesmo = m0 && E.fxAt === id && E.modulo === 'fx' && m0.dataset.at === id, sc = mesmo ? m0.scrollTop : 0, sw = mesmo ? window.scrollY : 0;
   E.fxAt = id; E.modulo = 'fx';
-  raiz.innerHTML = '<main class="tela"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div><p class="nota">Abrindo o atendimento…</p></div></main>';
+  if (!mesmo) raiz.innerHTML = '<main class="tela"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div><p class="nota">Abrindo o atendimento…</p></div></main>';
   let R; try { R = await api('fxAtendimento', E.sessao, id); } catch (e) { toast(e.message, 6000); return; }
   if (E.fxAt !== id) return; E.fxR = R;
   const a = R.a, d = a.dados || {}, p = d.pedido || {}, P = p.paciente || {}, Rs = p.responsavel || {}, V = p.vet || {}, pg = d.pagamento || {}, am = a.amostra || {};
@@ -9007,6 +9009,7 @@ async function telaFx(id) {
     // editar o orçamento até o pagamento; arquivar enquanto a bolsa não saiu (desistência)
     (d.orcamento && !(R.remessa && R.remessa.situacao !== 'preparo') ? '<div class="fx-bts" style="margin:4px 0 12px">' + (['pago', 'liberado'].includes((d.pagamento || {}).situacao) ? '' : '<button class="btn sec2" data-acao="fx-orc-editar" data-id="' + esc(d.orcamento) + '">Editar o orçamento</button>') + '<button class="btn sec2" data-acao="fx-orc-arquivar" data-id="' + esc(d.orcamento) + '" data-at="' + esc(a.id) + '">Arquivar</button></div>' : '') +
     cardPg + cardB + cardC + cardR + prox + cardT + cardL + cardOS + '</div></main>';
+  { const m1 = raiz.querySelector('main.fx-tela'); if (m1) { m1.dataset.at = id; if (mesmo) { m1.scrollTop = sc; if (sw) window.scrollTo(0, sw); } } }
   const drop = $('#fxDrop'), enviar = async files => { for (const f of files) { try { const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f); }); await api('fxAtArquivo', E.sessao, id, { b64, nome: f.name || 'Arquivo colado', mime: f.type }); } catch (e) { toast(e.message, 6000); } } telaFx(id); };
   $('#fxArq').onchange = e => enviar([...e.target.files]);
   // requisição assinada pelo link: o PDF no padrão dos documentos do CVH vai sozinho para os arquivos da OS
@@ -9706,6 +9709,8 @@ async function salvarLaudoReceptor(o) {
     const teste = o.tipo === 'compat' ? 'prova' : o.tipo === 'tipagem' || o.tipo === 'coombs' ? o.tipo : FL.teste;
     await api('fxAtArquivo', E.sessao, FL.id, { b64: o.a4.b64, nome: o.a4.nome, mime: 'application/pdf', tipo: 'laudo' });
     await api('fxAtTeste', E.sessao, FL.id, { acao: 'laudo', teste, codigo: (o.dados || {}).codigo || '', regId: salvo.id });
+    // tipagem feita no mesmo laudo da prova: marca as duas
+    if (teste === 'prova' && o.comTipagem) await api('fxAtTeste', E.sessao, FL.id, { acao: 'laudo', teste: 'tipagem', codigo: (o.dados || {}).codigo || '', regId: salvo.id });
     setTimeout(() => { E.fxVolta = null; E.fxLaudo = null; E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = 'fx'; E.txEst = null; toast('Laudo salvo e guardado na OS.', 5000); telaFx(FL.id); }, 300);
   }
   return { id: salvo.id, whats: '', historico: false };
