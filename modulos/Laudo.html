@@ -3690,9 +3690,9 @@ function montarForm() { montarForm0(); autoRaca(); }
 function montarForm0() {
   if (!estado.tipo) {
     // receptor: só os testes pré-transfusionais; doador: os exames da triagem (hemograma e bioquímica, TECSA, FIV e FeLV, tipagem)
-    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs"] : ["idexx", "tipagem", "tecsa", "fiv"];
+    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs", "idexx"] : ["idexx", "tipagem", "tecsa", "fiv"];
     const g = felino(), tipos = Object.entries(TIPOS).filter(([k, v]) => !v.oculto && PARA.includes(k) && !(v.so === "gato" && estado.paciente.especie && !g)).sort((a, b) => PARA.indexOf(a[0]) - PARA.indexOf(b[0]));
-    $("#form").innerHTML = `<div class="cx"><h3>${estado.receptor ? "Testes pré-transfusionais" : "Exames do doador"}${estado.paciente.nome ? " · " + esc(estado.paciente.nome) : ""}</h3><p class="nota">Escolha o laudo. Todos saem no padrão do CVH, em A4 e para celular, assinados com o seu CRMV.${estado.receptor ? " Receptor sem cadastro: você digita os dados e o laudo fica salvo e assinado no painel de laudos." : ""}</p>
+    $("#form").innerHTML = `<div class="cx"><h3>${estado.receptor ? "Laudos do paciente" : "Exames do doador"}${estado.paciente.nome ? " · " + esc(estado.paciente.nome) : ""}</h3><p class="nota">Escolha o laudo. Todos saem no padrão do CVH, em A4 e para celular, assinados com o seu CRMV.${estado.receptor ? " Receptor sem cadastro: você digita os dados e o laudo fica salvo e assinado no painel de laudos." : ""}</p>
       <div class="tipos">${tipos.map(([k, v]) => `<button type="button" class="tipo" data-a="tipo" data-v="${k}"><b>${esc(v.nome)}</b><small>${esc(v.sub)}</small></button>`).join("")}</div></div>`;
     $("#salvar").parentElement.hidden = true; return;
   }
@@ -4269,13 +4269,14 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
       aplicarLeitura(LIDOS);
       const juntei = () => { if (LIDOS.length > 1) estado.avisos.push("Juntei " + LIDOS.length + " PDFs da IDEXX do mesmo paciente e do mesmo dia (" + LIDOS.map((r) => r.linhas.length + " resultados").join(" e ") + ")."); };
       // sem animal escolhido: procura pelo número da doação ou pelo nome do paciente e do responsável no PDF
-      if (!estado.animalId) {
+      if (!estado.animalId && !estado.receptor) {
         const doa = LIDOS[0].cab.codigo ? acharDoacao(LIDOS[0].cab.codigo) : null;
         let cand = doa ? ANIMAIS.filter((a) => a.id === doa.animalId) : ANIMAIS.filter((a) => mesmoNome(a.nome, c0.nome) && (!c0.responsavel || !a.resp || mesmoNome(String(a.resp).split(" ")[0], c0.responsavel.split(" ")[0])));
         // nome escrito diferente: só vale se o responsável conferir
         if (!cand.length && !doa && c0.responsavel) cand = ANIMAIS.filter((a) => nomeParecido(a.nome, c0.nome) && respConfere(c0.responsavel, a.resp));
         if (cand.length === 1) { usarAnimal(cand[0].id); aplicarLeitura(LIDOS); if (doa) estado.exame.doacao = doa.numero; }
-        else estado.avisos.push("Não identifiquei o animal (" + (c0.nome || "sem nome no PDF") + "). Escolha o animal do cadastro antes de salvar.");
+        // não é doador do cadastro: segue como paciente (receptor), com os dados do PDF, sem precisar de cadastro
+        else { estado.receptor = true; estado.animalId = ""; aplicarLeitura(LIDOS); estado.avisos.push((c0.nome || "O paciente") + " não está entre os doadores do cadastro. O laudo segue como paciente (receptor), com os dados do PDF. Confira o nome, a espécie e o responsável. Se for doador, desmarque \"Paciente receptor\" e escolha o animal."); }
       }
       juntei();
       estado.origens = await origensDe(usados); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true);
