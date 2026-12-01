@@ -2299,6 +2299,17 @@ function aplicarTecsa(r, nomeArq) {
     estado.exame.data = isoDe(c.cadastro) || estado.exame.data;
   }
   t.avisos = av; estado.exame.titulo = tituloPadrao();
+  if (doa && !estado.receptor) lembrarExtraTecsa(doa, r.exames);
+}
+// exame acrescentado ao protocolo do TECSA para este doador (ex.: sorologia): lembra ao chegar o resultado e diz se apareceu neste PDF
+async function lembrarExtraTecsa(doa, exames) {
+  let L = []; try { L = await ponte("reqTecsaExtras") || []; } catch (e) { return; }
+  const x = L.find((q) => (q.animalId && q.animalId === doa.animalId && (!doa.data || q.data === doa.data)) || (q.numero && q.numero === doa.numero)); if (!x || !estado.t) return;
+  const txt = (exames || []).map((e) => [e.tipo, e.agente, e.metodo].join(" ")).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const pal = String(x.codExame).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !["sorologia", "codigo", "exame"].includes(w));
+  const veio = pal.some((w) => txt.includes(w));
+  estado.t.avisos = (estado.t.avisos || []).concat(["Na requisição do TECSA de " + br(x.data) + " foi acrescentado para este doador: " + x.codExame + ". " + (veio ? "O resultado aparece neste PDF." : "Não achei esse resultado neste PDF. Ele pode chegar em outro laudo.")]);
+  montarForm(); renderPrevia();
 }
 
 /* ═════════════ IDEXX: valores e referência ═════════════ */
