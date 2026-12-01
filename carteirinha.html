@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201182601">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201191104">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1458,7 +1458,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201182601';
+  var VERSAO = '20261201191104';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -8063,10 +8063,11 @@ async function escalaHome() {
 // pendência prioritária fica na frente de todas (a que virou prioridade por último fica no topo); depois o prazo e a data de criação
 const ordemPend = (a, b) => String(b.prioridade || '').localeCompare(String(a.prioridade || '')) || (a.prazo || '9999').localeCompare(b.prazo || '9999') || String(a.criadoEm).localeCompare(String(b.criadoEm));
 // coletas do dia na tela inicial, acima dos atendimentos: cada doador com as etapas (toque abre o roteiro) e, no fim, as duas requisições
-async function coletasHome() {
+async function coletasHome(soRelogio) {
   const box = $('#hjHome'); if (!box) return;
-  clearTimeout(E.tHjH); E.tHjH = setTimeout(() => { if ($('#hjHome')) coletasHome(); }, 120000);
-  try { await carregarPH(); } catch (_) {}
+  // relógio da espera a cada minuto; os dados do servidor a cada 2 minutos
+  clearTimeout(E.tHjH); E.hjN = soRelogio ? (E.hjN || 0) + 1 : 0; E.tHjH = setTimeout(() => { if ($('#hjHome')) coletasHome(E.hjN % 2 === 0); }, 60000);
+  if (!soRelogio || !E.ph) { try { await carregarPH(); } catch (_) {} }
   const b2 = $('#hjHome'); if (!b2) return; const L = hojeLista();
   if (!L.length) { b2.hidden = true; return; }
   b2.hidden = false;
@@ -8074,7 +8075,8 @@ async function coletasHome() {
     L.map(x => { const an = animalDe(x.aid), t = tipoTxt(an);
       return '<button type="button" class="hj-i" data-acao="hj-abrir" data-id="' + x.aid + '"><span class="hj-h">' + (x.ag && x.ag.hora ? esc(x.ag.hora) : '<small>sem<br>agenda</small>') + '</span><span class="hj-c"><b>' + esc(an.nome) + (t ? ' <small>' + esc(t) + '</small>' : '') + '</b><span class="hj-e">' +
         hojeEtapas(x).map(([k, v]) => '<em class="hj-' + k + '">' + esc(v) + '</em>').join('') + '</span></span><span class="hj-v">›</span></button>'; }).join('') +
-    (pode('requisicoes') ? '<div class="fx-bts"><button class="btn sec2" data-acao="hj-req" data-lab="tecsa">Requisição do TECSA</button><button class="btn sec2" data-acao="hj-req" data-lab="citopet">Requisição do Citopet</button></div>' : '');
+    // botões das requisições só enquanto algum doador do dia ainda tem requisição para fazer (depois, pelo módulo Requisições)
+    (pode('requisicoes') && L.some(x => LABS_HJ.some(([k]) => ['perg', 'pend'].includes(hojeLab(x.aid, k)))) ? '<div class="fx-bts">' + LABS_HJ.slice().reverse().filter(([k]) => L.some(x => ['perg', 'pend'].includes(hojeLab(x.aid, k)))).map(([k, n]) => '<button class="btn sec2" data-acao="hj-req" data-lab="' + k + '">Requisição do ' + n + '</button>').join('') + '</div>' : '');
 }
 async function pendenciasHome() {
   let R; try { R = await api('pendenciasListar', E.sessao); } catch (_) { return; }
@@ -8440,10 +8442,12 @@ function laudoLabHoje(aid, lab, desde) {
 }
 function hojeLab(aid, lab) {
   const h = hoje(), v = ((E.ph[lab] || {})[h] || {})[aid];
-  if (!v) return 'perg'; if (v === 'nao') return 'nao';
+  if (v === 'nao') return 'nao';
+  // requisição já feita (impressa ou enviada) ou laudo já chegou: resolvido, mesmo sem ter respondido a pergunta antes
   if ((((E.ph.ok || {})[h] || {})[aid] || {})[lab]) return 'feito';
   const rq = (E.ph.req || {})[(lab === 'citopet' ? 'doacao:' : 'tecsa:') + h]; if (rq && (rq.aids || []).indexOf(aid) >= 0) return 'feito';
-  return laudoLabHoje(aid, lab, h) ? 'feito' : 'pend';
+  if (laudoLabHoje(aid, lab, h)) return 'feito';
+  return v ? 'pend' : 'perg';
 }
 // doadores do dia: agendados para doação hoje e quem já tem ficha ou coleta de hoje (mesmo sem agendamento)
 function hojeLista() {
@@ -8465,12 +8469,19 @@ function hojeColeta(x) {
 }
 const hhmm = t => p2(t.getHours()) + ':' + p2(t.getMinutes());
 function hojeEtapas(x) {
-  const c = hojeColeta(x), e = [], prod = c && c.numero ? (E.ph.prod || {})[c.numero] : '';
+  const c = hojeColeta(x), e = [], p0 = c && c.numero ? (E.ph.prod || {})[c.numero] : '', P = typeof p0 === 'string' ? (p0 ? { etapa: p0 } : null) : p0 || null, prod = P ? P.etapa : '';
   e.push(c ? (c.nc ? ['ne', 'Sem coleta'] : ['ok', 'Coleta ' + c.numero]) : x.rasc ? ['av', 'Ficha em andamento'] : ['ne', 'Ficha não iniciada']);
   if (c && !x.reg) e.push(['av', 'Ficha em andamento']);
   LABS_HJ.forEach(([k, n]) => { const st = hojeLab(x.aid, k); if (st === 'perg') e.push(['av', n + '?']); else if (st === 'pend') e.push(['av', 'Imprimir requisição ' + n]); });
-  if (prod === 'concluida') return e;
-  if (c && !c.nc) e.push(c.lib ? ['ok', 'Liberada antes por ' + c.lib.por.split(' ')[0]] : !c.ate ? ['ne', 'Repouso sem horário'] : c.falta > 0 ? [c.ped ? 'al' : 'av', (c.ped ? 'Pedido de liberação · ' : 'Repouso até ') + hhmm(c.ate)] : ['ok', 'Liberada para produção']);
+  // depois da coleta: espera (relógio até o processamento), processamento, micro-Ht do CH e estoque aguardando a liberação
+  if (prod === 'concluida') {
+    if (P.temCH && !P.microHt) e.push(['av', 'Falta a leitura do micro-Ht']);
+    if (P.quarentena) e.push(['av', 'No estoque · aguardando liberação']); else if (P.bolsas) e.push(['ok', 'No estoque · liberada']); else e.push(['ok', 'Processamento concluído']);
+    return e;
+  }
+  if (prod) { e.push(['av', 'Em processamento']); return e; }
+  if (c && !c.nc) { const min = Math.ceil(c.falta / 6e4);
+    e.push(c.lib ? ['ok', 'Pronta para o processamento · liberada antes por ' + c.lib.por.split(' ')[0]] : !c.ate ? ['ne', 'Espera sem horário'] : c.falta > 0 ? [c.ped ? 'al' : 'av', (c.ped ? 'Pedido de liberação · ' : '') + 'Processamento em ' + (min >= 60 ? Math.floor(min / 60) + 'h' + p2(min % 60) : min + ' min') + ' (' + hhmm(c.ate) + ')'] : ['ok', 'Pronta para o processamento']); }
   return e;
 }
 function praHojeHtml() {
@@ -8483,7 +8494,7 @@ function praHojeHtml() {
 }
 async function abrirHojeAnimal(aid, passo) {
   const x = hojeLista().find(y => y.aid === aid) || { aid }, an = animalDe(aid); if (!an) return;
-  const c = hojeColeta(x), rp = respDe(an) || {}, prod = c && c.numero ? (E.ph.prod || {})[c.numero] : '';
+  const c = hojeColeta(x), rp = respDe(an) || {}, p0 = c && c.numero ? (E.ph.prod || {})[c.numero] : '', prod = typeof p0 === 'string' ? p0 : (p0 || {}).etapa || '';
   const perg = (k, n, p) => { const v = ((E.ph[k] || {})[hoje()] || {})[aid]; return '<p class="hj-q" style="font-size:16px;margin-top:10px">Vai para o ' + n + ' hoje?</p><div class="opc-hj">' + [['sim', 'Vai'], ['nao', 'Não vai']].map(([w, t]) => '<button type="button" data-acao="hj-lab" data-id="' + aid + '" data-lab="' + k + '" data-p="' + p + '" data-v="' + (v === w ? '' : w) + '" aria-pressed="' + (v === w) + '">' + t + '</button>').join('') + '</div>'; };
   // Citopet e TECSA antes de abrir a ficha
   if (passo === 'labs') { const falta = LABS_HJ.some(([k]) => hojeLab(aid, k) === 'perg');
