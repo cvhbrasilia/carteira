@@ -1185,6 +1185,8 @@ const FORMATOS = {
 // rolos da Zebra ZD220 do CVH: 50 × 30 mm (pequena) e 100 × 100 mm (grande); 104 × 50,8 mm era só a medida do driver, não existe etiqueta assim (21/11)
 const fmtEtq = () => { try { const f = localStorage.getItem("cvh_etq3"); return FORMATOS[f] ? f : "zg"; } catch (e) { return "zg"; } };
 // bolsa aguardando liberação (exames do TECSA): só a etiqueta pequena de produção; a etiqueta grande da bolsa sai depois de liberada
+// hematócrito da etiqueta do CH: micro-hematócrito primeiro; sem ele, o da IDEXX (vem do servidor como htIdexx)
+const htEtq = (D) => (D && D.htFinal != null ? D.htFinal : D && D.htIdexx != null ? D.htIdexx : null);
 const soPequena = (ids) => ids.some((i) => { const u = S.uni.find((x) => x.id === i); return u && u.situacao === "quarentena"; });
 const fmtDe = (ids, f) => (soPequena(ids) ? "z50" : f || fmtEtq());
 const CONSERVA = { CH: "Conservar entre 2 e 6 °C", PFC: "Conservar a −18 °C ou menos", CRIO: "Conservar a −18 °C ou menos", PPC: "Conservar a −18 °C ou menos", CP: "NÃO REFRIGERAR · 20 a 24 °C" };
@@ -1196,7 +1198,7 @@ function etiquetaHtml(u, f, qr) {
   if (f === "zg" || f === "b100") return etqBolsaHtml(u);
   const g = f === "zg";
   return '<div class="et g ' + f + '"><div class="cab"><b>CVH</b><span>Centro Veterinário de Hemoterapia<br>Brasília, DF · uso veterinário</span></div><div class="comp">' + esc(NOME_COMP[u.componente] || u.componente) + '</div><div class="id">' + esc(u.id) + '</div>' +
-    '<table><tr><td>Espécie</td><td>' + esc(esp) + "</td></tr><tr><td>Tipo sanguíneo</td><td><b>" + esc(tipo || "não informado") + "</b></td></tr><tr><td>Volume</td><td>" + esc(vol || "não informado") + (u.peso_g != null ? " (" + fmt(u.peso_g) + " g)" : "") + "</td></tr>" + (u.componente === "CH" && D.htFinal != null ? "<tr><td>Hematócrito</td><td>" + fmt(D.htFinal, 1) + "%</td></tr>" : "") +
+    '<table><tr><td>Espécie</td><td>' + esc(esp) + "</td></tr><tr><td>Tipo sanguíneo</td><td><b>" + esc(tipo || "não informado") + "</b></td></tr><tr><td>Volume</td><td>" + esc(vol || "não informado") + (u.peso_g != null ? " (" + fmt(u.peso_g) + " g)" : "") + "</td></tr>" + (u.componente === "CH" && htEtq(D) != null ? "<tr><td>Hematócrito</td><td>" + fmt(htEtq(D), 1) + "%</td></tr>" : "") +
     "<tr><td>Coleta</td><td>" + esc(col) + "</td></tr><tr><td>Validade</td><td><b>" + esc(val) + "</b></td></tr>" + (u.mae_id ? "<tr><td>Fração de</td><td>" + esc(u.mae_id) + "</td></tr>" : "") + '</table><div class="cons">' + esc(CONSERVA[u.componente] || "") + '</div><div class="cod">' + code128Svg(u.id, g ? 14 : 11) + '<span class="q">' + qr + '</span></div><div class="rt">Responsável técnico Plínio Rossi · CRMV-DF 2703</div></div>';
 }
 /* ── etiquetas térmicas 100 × 100 mm no modelo aprovado em 26/11/2026 (mesma estrutura da etiqueta do HemoPlusVet, visual CVH, só preto) ── */
@@ -1230,7 +1232,7 @@ function etqBolsaHtml(u) {
     '<div style="display:flex;align-items:center;gap:8px"><img src="etiqueta-logo.png" alt="CVH" style="height:38px;display:block;flex:none"><div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px"><img src="etiqueta-manguito.png" alt="" style="width:100%;max-width:205px;height:auto;display:block"><b style="font-size:10px;white-space:nowrap">(61) 98237-2772</b></div></div>' +
     '<div class="fino enc" style="font-size:8.6px;line-height:1.2;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 0">' + esc(OBS_BOLSA).replace("NÃO AQUECER", "<b>NÃO AQUECER</b>") + "</div>" +
     '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-end"><div style="display:flex;flex-direction:column;gap:1px">' + barrasEtq(u.id, 20, 2) + '<b style="font-size:11px">' + esc(u.id) + '</b></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px">' + (codHemo(u) ? barrasEtq(codHemo(u), 20, 2) : "") + '<b style="font-size:11px;white-space:nowrap">' + esc(comp) + "</b></div></div>" +
-    '<div style="display:grid;grid-template-columns:132px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid #000;padding-top:3px"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:' + (dal ? 22 : 25) + 'px;font-weight:800;line-height:.98">' + esc(dea || "TIPO NÃO INFORMADO").replace(/^(DEA \S+) /, "$1<br>") + "</b>" + (dal ? '<b style="font-size:15px;font-weight:800;line-height:1;border-top:1px solid #000;padding-top:2px">' + esc(dal) + "</b>" : "") + (u.componente === "CH" && D.htFinal != null ? '<span style="font-size:10px">Hematócrito <b>' + esc(fmt(D.htFinal, 0)) + "%</b></span>" : "") + "</div>" +
+    '<div style="display:grid;grid-template-columns:132px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid #000;padding-top:3px"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:' + (dal ? 22 : 25) + 'px;font-weight:800;line-height:.98">' + esc(dea || "TIPO NÃO INFORMADO").replace(/^(DEA \S+) /, "$1<br>") + "</b>" + (dal ? '<b style="font-size:15px;font-weight:800;line-height:1;border-top:1px solid #000;padding-top:2px">' + esc(dal) + "</b>" : "") + (u.componente === "CH" && htEtq(D) != null ? '<span style="font-size:10px">Hematócrito <b>' + esc(fmt(htEtq(D), 0)) + "%</b></span>" : "") + "</div>" +
     '<div style="text-align:center;display:flex;flex-direction:column;gap:2px;border-left:1px solid #000;padding-left:8px"><b style="font-size:9.5px">Triagem infecciosa não reagente ou negativa</b><span class="fino enc" style="font-size:9.5px;line-height:1.22">' + esc(TRIAGEM_ETQ) + "</span></div></div>" +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="faixa" style="display:flex;align-items:baseline;justify-content:center;gap:5px;padding:2px 0"><span style="font-size:10px;font-weight:800;letter-spacing:.04em">COLETA</span><b style="font-size:14px;font-weight:800">' + esc(col) + '</b></div><div class="faixa" style="display:flex;align-items:baseline;justify-content:center;gap:5px;padding:2px 0"><span style="font-size:10px;font-weight:800;letter-spacing:.04em">VENC.</span><b style="font-size:14px;font-weight:800">' + esc(venc) + "</b></div></div>" +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px;font-size:10.5px;line-height:1.2"><div style="display:flex;flex-direction:column"><b style="font-size:14px;font-weight:800;line-height:1.1">Contém ' + esc(u.volume_ml != null ? fmt(u.volume_ml) : "") + " mL</b>" + (doa.volume ? '<span class="fino" style="font-size:8.5px">obtidos de ' + esc(doa.volume) + " mL de sangue total</span>" : "") + L("Anticoagulante", anti) + '<b style="font-size:11px">Armazenamento ' + esc(ARMAZ_ETQ[u.componente] || "") + "</b></div>" +
@@ -1334,7 +1336,7 @@ async function pdfEtiquetas(us, f) {
       ret(3, 7, 98, 0.3);
       tx(u.id, 3, 15.5, 19, true);
       tx(tipo || "tipo não informado", 3, 21.3, 10.5, true);
-      tx([esp, vol].filter(Boolean).join(" · ") + (u.componente === "CH" && D.htFinal != null ? " · Ht " + fmt(D.htFinal, 1) + "%" : ""), 3, 25.8, 8);
+      tx([esp, vol].filter(Boolean).join(" · ") + (u.componente === "CH" && htEtq(D) != null ? " · Ht " + fmt(htEtq(D), 1) + "%" : ""), 3, 25.8, 8);
       tx("Coleta " + col + " · Validade " + val, 3, 30, 8.5, true);
       if (u.mae_id) tx("Fração de " + u.mae_id, 3, 34, 7.5);
       tx(CONSERVA[u.componente] || "", 3, u.mae_id ? 38 : 34.5, 7.3, true);
@@ -1353,7 +1355,7 @@ async function pdfEtiquetas(us, f) {
       ret(5, 15, F.w - 10, 0.4);
       tx(comp, 5, 22.5, 13, true); tx(u.id, 5, g ? 33 : 31, g ? 26 : 22, true);
       const lin = [["Espécie", esp], ["Tipo sanguíneo", tipo || "não informado"], ["Volume", (vol || "não informado") + (u.peso_g != null ? " (" + fmt(u.peso_g) + " g)" : "")]];
-      if (u.componente === "CH" && D.htFinal != null) lin.push(["Hematócrito", fmt(D.htFinal, 1) + "%"]);
+      if (u.componente === "CH" && htEtq(D) != null) lin.push(["Hematócrito", fmt(htEtq(D), 1) + "%"]);
       lin.push(["Coleta", col], ["Validade", val]); if (u.mae_id) lin.push(["Fração de", u.mae_id]);
       let y = g ? 39 : 34; const passo = g ? 7.2 : 5.2;
       for (const [k, v] of lin) { y += passo; tx(k, 5, y, g ? 11 : 9.5); tx(v, 40, y, g ? 11 : 9.5, k === "Tipo sanguíneo" || k === "Validade"); pg.drawLine({ start: { x: 5 * K, y: (H - y - 1.6) * K }, end: { x: (F.w - 5) * K, y: (H - y - 1.6) * K }, thickness: 0.4, color: L.rgb(0.6, 0.6, 0.6) }); }
@@ -1480,7 +1482,7 @@ function dadosBolsaEtq(u) {
   const D = u.dados || {}, a = doadorDe(u), doa = doacao(u.coleta) || {};
   const col = dataHoraBr(String(doa.data || u.data_coleta || "").slice(0, 10) + (doa.hora ? "T" + String(doa.hora).slice(0, 5) : "")), venc = dataHoraBr(String(u.validade || "").slice(0, 10)) + (u.validade ? " 23:59" : "");
   const valB = (() => { const v = String(doa.validade || "").trim(), m = /^(\d{4})-(\d\d)/.exec(v), m2 = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v); return m ? m[2] + "/" + m[1] : m2 ? m2[2] + "/" + m2[3] : v; })();
-  return { a, doa, comp: NOME_ETQ[u.componente] || u.componente, dea: etqTipo(a.tipoSanguineo), dal: etqDal(a.dal), col, venc, valB, anti: u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote: doa.lote || "", ht: u.componente === "CH" && D.htFinal != null ? fmt(D.htFinal, 0) : "" };
+  return { a, doa, comp: NOME_ETQ[u.componente] || u.componente, dea: etqTipo(a.tipoSanguineo), dal: etqDal(a.dal), col, venc, valB, anti: u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote: doa.lote || "", ht: u.componente === "CH" && htEtq(D) != null ? fmt(htEtq(D), 0) : "" };
 }
 async function zplBolsa(u, n) {
   const B = dadosBolsaEtq(u), L = await zplImg("etiqueta-logo.png", 400), hc = codHemo(u), mw = 776 - (24 + L.w + 20), M = await zplImg("etiqueta-manguito.png", Math.min(330, mw));
