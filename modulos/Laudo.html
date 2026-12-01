@@ -1811,6 +1811,57 @@ function lerCitopetLaudo(paginas) {
       labRt: rtm ? rtm[1].trim() + ", " + rtm[2].replace(/\s+/g, " ").replace(/CRMV\s*-?\s*/i, "CRMV-") : "Ana Carolina de Q. Machado, CRMV-DF 4332" } };
 }
 
+// ---------- leitura do PDF dos laboratórios no sistema Yzilab (Animalex e outros) ----------
+// cabeçalho "Paciente / Raça / Idade / Tutor / Clínica / Veterinário"; cada exame tem o título, "Material:", "Valores de referência:",
+// as linhas "Rótulo:   valor   [absoluto]   referência" (ou "Resultado:" quando o exame tem um valor só) e "Liberado em ... por ..."
+const AX_MAPA = [["^ALT", "ALT", "Bioquímica", "U/L", 1], ["^AST", "AST", "Bioquímica", "U/L", 1], ["^Creatinina", "Creatinina", "Bioquímica", "mg/dL", 1],
+  ["^Fosfatase", "Fosfatase alcalina", "Bioquímica", "U/L", 1], ["^Albumina", "Albumina", "Bioquímica", "g/dL", 1]].map(([re, nome, grupo, un, f]) => ({ re: new RegExp(re, "i"), nome, grupo, un, f })).concat(CIT_MAPA);
+const ehYzilab = (t) => /Yzilab|animalex/i.test(t) || (/Protocolo:/i.test(t) && /Valores de refer[êe]ncia:/i.test(t) && /Liberado em \d\d\/\d\d\/\d{4}/i.test(t));
+function lerYzilabLaudo(paginas) {
+  const L = linhasPdf(paginas), t = L.map((l) => l.t).join("\n");
+  const cp = (rot) => { const m = t.match(new RegExp("(?:^|\\s{3})(?:" + rot + "):\\s*(.*?)(?=\\s{3}|\\n|$)", "im")); return m ? m[1].trim() : ""; };
+  const labNome = /animalex/i.test(t) ? "Animalex" : ((t.match(/Email:\s*\S+@([a-z0-9-]+)\./i) || [])[1] || "Laboratório").replace(/^\w/, (x) => x.toUpperCase());
+  const vet = cp("Veterin[áa]rio"), crmv = (vet.match(/CRMV:?\s*([\d.]+)\s*-?\s*([A-Z]{2})?/i) || []);
+  const cab = { responsavel: cp("Tutor|Respons[áa]vel|Propriet[áa]rio"), chip: "", nome: cp("Paciente"), codigo: "", especie: cp("Esp[ée]cie"), raca: cp("Ra[çc]a"), sexo: cp("Sexo"), peso: (cp("Peso").match(/[\d.,]+/) || [""])[0], idade: cp("Idade"),
+    doutor: vet.replace(/\s*CRMV.*$/i, "").replace(/^Dr\(?a?\)?\.?\s*/i, "").trim(), crmv: crmv[1] ? "CRMV-" + (crmv[2] || "DF").toUpperCase() + " " + String(parseInt(crmv[1].replace(/\D/g, ""), 10)) : "", clinica: cp("Cl[íi]nica") };
+  const num = (x) => /^[<>]?\s*\d[\d.,]*$/.test(x), linhas = [], notas = [];
+  const ref = (x) => { const m = String(x || "").replace(/μ/g, "µ").match(/^(\d[\d.,]*)\s*(?:-\s*(\d[\d.,]*))?\s*(.*)$/); if (!m) return null; const a = nBr(m[1]); return { min: a, max: m[2] != null ? nBr(m[2]) : a, un: m[3].trim() }; };
+  const add = (rot, sec, op, v, pct, r) => {
+    const mp = AX_MAPA.find((x) => x.re.test(rot.trim())), f = mp ? mp.f : 1, cv = (x) => x == null || !isFinite(x) ? null : Math.round(x * f * 1e6) / 1e6;
+    const k = mp ? mp.nome : rot.trim(); if (linhas.some((l) => l.k === k)) return;
+    linhas.push({ k, nome: mp ? mp.nome : rot.trim(), grupo: mp ? mp.grupo : /bioqu/i.test(sec) ? "Bioquímica" : "Outros", un: mp ? mp.un : (r ? r.un : ""), op, ast: false,
+      v: cv(v), rmin: r ? cv(r.min) : null, rmax: r ? cv(r.max) : null, pct, flag: "", equip: labNome });
+  };
+  let sec = "", grupo = "", ant = "", valendo = false, obs = false;
+  for (const l of L) {
+    const s = l.t.replace(/μ/g, "µ").trim(); if (!s) continue;
+    if (/^Material:/i.test(s)) { sec = ant; valendo = false; obs = false; ant = s; continue; }
+    if (/^Valores de refer[êe]ncia:/i.test(s)) { valendo = true; continue; }
+    if (/^Liberado em/i.test(s) || /^(Data e hora da libera|Protocolo:|Paciente:|Ra[çc]a:|Idade:|Tutor:|Cl[íi]nica:|Veterin[áa]rio:|Rua |Tel:|Site:|CRMV)/i.test(s)) { valendo = false; obs = false; if (!/^Liberado/i.test(s)) ant = ""; continue; }
+    const mo = s.match(/^Observa[çc][õo]es:\s*(.*)$/i);
+    if (mo || obs) { const tx = mo ? mo[1].trim() : s; valendo = false;
+      if (tx) { if (obs && notas.length) notas[notas.length - 1] += " " + tx; else notas.push((sec ? sec + ": " : "") + tx); }
+      obs = true; continue; }
+    if (/^(Bioqu[íi]mica|Hemograma)/i.test(s) && !s.includes(":")) grupo = s;
+    const m = valendo && s.match(/^([^:]+):\s+(.*)$/);
+    if (m) {
+      const T = m[2].split(/\s{3,}/).map((x) => x.trim()).filter(Boolean); if (!T.length) continue;
+      let pct = null, i = 0; if (/^\d[\d.,]*\s*%$/.test(T[0])) { pct = nBr(T[0]); i = 1; }
+      if (!num(T[i] || "")) continue;
+      const op = (T[i].match(/^[<>]/) || [""])[0], v = nBr(T[i].replace(/^[<>]\s*/, "")), r = ref(T[T.length - 1] === T[i] ? "" : T[T.length - 1]);
+      add(/^Resultado$/i.test(m[1].trim()) ? sec : m[1].trim(), /bioqu/i.test(grupo) ? "Bioquímica" : sec, op, v, pct, r);
+      continue;
+    }
+    ant = s;
+  }
+  if (!linhas.length) throw new Error("Não encontrei resultados neste PDF do laboratório.");
+  linhas.sort((a, b) => GRUPO_ORD.indexOf(a.grupo) - GRUPO_ORD.indexOf(b.grupo));
+  const col = (t.match(/Data coleta:\s*(\d\d\/\d\d\/\d{4})/i) || [])[1] || "", lib = t.match(/Data e hora da libera[çc][ãa]o:\s*(\d\d\/\d\d\/\d{4})\s*(\d\d:\d\d)?/i) || [];
+  const por = t.match(/Liberado em [\d/]+\s+[\d:]+\s+por\s+(.+?)\s*-\s*(CRMV[\s-]*[A-Z]{2}\s*\d+)/i);
+  return { cab, secoes: [], linhas, notas: notas.filter((x) => !/nada digno de nota/i.test(x)), data: isoDe(col) || "", hora: "", equip: labNome, graf: [], lab: "yzilab",
+    labInfo: { labNome, labNumero: cp("Protocolo"), labLiberado: isoDe(lib[1] || ""), labHora: lib[2] || "", labRt: por ? por[1].trim() + ", " + por[2].replace(/\s+/g, " ").replace(/CRMV\s*-?\s*/i, "CRMV-") : "" } };
+}
+
 // ===================== Laudo de exame do CVH (resultado da IDEXX) =====================
 // ---------- leitura do PDF da TECSA (PCR em tempo real e sorologia) ----------
 function lerTecsa(paginas) {
@@ -2148,7 +2199,7 @@ async function lerArquivos(files) {
     const { doc, pags } = await abrirPdf(f);
     const txt0 = pags.map((p) => p.map((i) => i.str || "").join(" ")).join(" ");
     const cit = /CITOPET|citopet\.com\.br/i.test(txt0) && !/ProCyte|Catalyst|VetLab/i.test(txt0);
-    const r = cit ? lerCitopetLaudo(pags) : lerIdexxLaudo(pags); r.nome = f.name; r.imgs = [];
+    const r = cit ? lerCitopetLaudo(pags) : !/ProCyte|Catalyst|VetLab|IDEXX/i.test(txt0) && ehYzilab(txt0) ? lerYzilabLaudo(pags) : lerIdexxLaudo(pags); r.nome = f.name; r.imgs = [];
     for (const g of r.graf || []) { try { const im = await recortarGraficos(doc, g); if (im) r.imgs.push(im); } catch (e) {} }
     lidos.push(r);
   }
@@ -2176,19 +2227,21 @@ function avisoNome(c, an, av) {
 let GRAF = {}, LIDOS = [];
 function aplicarLeitura(lidos) {
   estado.arquivos = lidos.map((r) => r.nome);
-  // IDEXX e Citopet juntos no mesmo laudo: cada resultado fica com o laboratório e a referência dele
-  const cit = lidos.some((r) => r.lab === "citopet"), misto = cit && lidos.some((r) => r.lab !== "citopet"); estado.misto = misto;
-  const linhas = [], labDe = (r) => (misto ? (r.lab === "citopet" ? "Citopet" : "IDEXX") : "");
+  // IDEXX e laboratório externo (Citopet, Animalex) juntos no mesmo laudo: cada resultado fica com o laboratório e a referência dele
+  const ext = (r) => !!r.labInfo, cit = lidos.some(ext), misto = cit && lidos.some((r) => !ext(r)); estado.misto = misto;
+  const linhas = [], labDe = (r) => (misto ? (ext(r) ? r.labInfo.labNome : "IDEXX") : "");
   lidos.forEach((r) => r.linhas.forEach((l) => { const lab = labDe(r); if (!linhas.some((x) => x.k === l.k && x.grupo === l.grupo && (x.lab || "") === lab)) linhas.push(Object.assign({ id: linhas.length + 1 }, l, lab ? { lab } : {})); }));
-  linhas.sort((a, b) => GRUPO_ORD.indexOf(a.grupo) - GRUPO_ORD.indexOf(b.grupo) || (a.lab === "Citopet") - (b.lab === "Citopet"));
-  // no laudo junto, o cabeçalho vem do Citopet (data da coleta, número e liberação do laboratório)
-  const r0 = misto ? lidos.find((r) => r.lab === "citopet") : lidos[0], cits = lidos.filter((r) => r.lab === "citopet"), idxs = lidos.filter((r) => r.lab !== "citopet");
+  linhas.sort((a, b) => GRUPO_ORD.indexOf(a.grupo) - GRUPO_ORD.indexOf(b.grupo) || (!!a.lab && a.lab !== "IDEXX") - (!!b.lab && b.lab !== "IDEXX"));
+  // no laudo junto, o cabeçalho vem do laboratório (data da coleta, número e liberação do laboratório)
+  const r0 = misto ? lidos.find(ext) : lidos[0], cits = lidos.filter(ext), idxs = lidos.filter((r) => !ext(r)), labN = cit ? r0.labInfo.labNome : "";
   estado.linhas = linhas;
   estado.notas = [...new Set(lidos.flatMap((r) => r.notas))].join("\n");
   const sol = r0.cab.doutor ? r0.cab.doutor.replace(/^Dra?\.\s*/i, "") : "";
-  Object.assign(estado.exame, { titulo: tituloExame(linhas), data: r0.data || hojeISO(), hora: misto ? "" : r0.hora || "", equip: misto ? "IDEXX " + [...new Set(idxs.map((r) => r.equip))].join(" e ") + " e Citopet" : cit ? "Citopet" : "IDEXX " + [...new Set(lidos.map((r) => r.equip))].join(" e "), solicitante: sol || estado.exame.solicitante },
+  Object.assign(estado.exame, { titulo: tituloExame(linhas), data: r0.data || hojeISO(), hora: misto ? "" : r0.hora || "", equip: misto ? "IDEXX " + [...new Set(idxs.map((r) => r.equip))].join(" e ") + " e " + labN : cit ? labN : "IDEXX " + [...new Set(lidos.map((r) => r.equip))].join(" e "), solicitante: sol || estado.exame.solicitante },
     cit ? Object.assign({}, r0.labInfo, { labNumero: [...new Set(cits.map((r) => r.labInfo.labNumero).filter(Boolean))].join(" e "), labLiberado: cits.map((r) => r.labInfo.labLiberado).sort().pop(), labHora: cits.slice().sort((a, b) => (a.labInfo.labLiberado + a.labInfo.labHora).localeCompare(b.labInfo.labLiberado + b.labInfo.labHora)).pop().labInfo.labHora })
       : { labNome: "", labNumero: "", labLiberado: "", labHora: "", labRt: "" });
+  if (sol && r0.cab.crmv && !String(estado.exame.solicitanteCrmv || "").trim()) estado.exame.solicitanteCrmv = r0.cab.crmv;
+  if (r0.cab.clinica && !String(estado.exame.clinica || "").trim()) estado.exame.clinica = r0.cab.clinica;
   if (cit && r0.cab.sexo && !estado.paciente.sexo) estado.paciente.sexo = r0.cab.sexo;
   if (r0.cab.peso) estado.paciente.peso = r0.cab.peso;
   if (!estado.paciente.idade && r0.cab.idade) estado.paciente.idade = r0.cab.idade.replace(/Anos?/i, (s) => s.toLowerCase());
@@ -2199,8 +2252,13 @@ function aplicarLeitura(lidos) {
   estado.sugestao = null;
   if (estado.receptor) {
     if (doa) estado.sugestao = { animalId: doa.animalId, numero: doa.numero, nome: (ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "" };
-    if (!estado.paciente.nome && c.nome) estado.paciente.nome = c.nome;
-    if (!estado.resp.nome && c.responsavel) estado.resp.nome = c.responsavel;
+    const P = estado.paciente, tc = (x) => String(x || "").toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+    if (!P.nome && c.nome) P.nome = tc(c.nome);
+    if (!P.especie && c.especie) P.especie = /CAN|C[ÃA]O/i.test(c.especie) ? "Canina" : /FEL|GAT/i.test(c.especie) ? "Felina" : tc(c.especie);
+    if (!P.raca && c.raca) P.raca = c.raca;
+    if (!P.sexo && c.sexo) P.sexo = /^M/i.test(c.sexo) ? "Macho" : /^F/i.test(c.sexo) ? "Fêmea" : "";
+    if (!P.idade && c.idade) P.idade = c.idade.replace(/Anos?/i, (x) => x.toLowerCase());
+    if (!estado.resp.nome && c.responsavel) estado.resp.nome = tc(c.responsavel);
   } else {
     if (cod) {
       if (doEste) estado.exame.doacao = doa.numero;
@@ -2597,7 +2655,7 @@ function juntarProteinas(ls) {
 function blocosResultados(x, w, cel, so) {
   const blocos = [], grupos = GRUPO_ORD.filter((g) => (!so || so(g)) && estado.linhas.some((l) => l.grupo === g && (l.v != null || l.texto)));
   const tam = cel ? 11.4 : 9.8, rh = cel ? 29 : 17;
-  const pares = grupos.flatMap((g) => (estado.misto ? ["IDEXX", "Citopet"] : [""]).map((lab) => [g, lab])).filter(([g, lab]) => estado.linhas.some((l) => l.grupo === g && (l.v != null || l.texto) && (!lab || l.lab === lab)));
+  const pares = grupos.flatMap((g) => (estado.misto ? ["IDEXX", estado.exame.labNome || "Citopet"] : [""]).map((lab) => [g, lab])).filter(([g, lab]) => estado.linhas.some((l) => l.grupo === g && (l.v != null || l.texto) && (!lab || l.lab === lab)));
   pares.forEach(([g, lab]) => {
     const ls = juntarProteinas(estado.linhas.filter((l) => l.grupo === g && (l.v != null || l.texto) && (!lab || l.lab === lab))), leuco = g === "Leucograma" && ls.some((l) => l.pct != null);
     // celular: a mesma ordem do A4 (exame, resultado, unidade, referência, barra), com letra maior e colunas ajustadas à largura
@@ -2874,7 +2932,7 @@ function blocosRequisicao(x, w, cel) {
 function notaMetodo() {
   const t = estado.tipo, x = estado.t;
   if (t === "requisicao") return "Requisição feita pelo médico veterinário solicitante e registrada no CVH. Os resultados dos testes saem em laudos próprios.";
-  if (t === "idexx" && estado.misto) { const X = estado.exame; return "Resultados do analisador " + (String(X.equip || "IDEXX").replace(/\s*e Citopet$/, "")) + ", no CVH, e do laboratório Citopet" + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + ". Cada resultado traz a referência do seu método. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
+  if (t === "idexx" && estado.misto) { const X = estado.exame; return "Resultados do analisador " + ((q, f) => q.endsWith(f) ? q.slice(0, -f.length) : q)(String(X.equip || "IDEXX"), " e " + (X.labNome || "Citopet")) + ", no CVH, e do laboratório " + (X.labNome || "Citopet") + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + ". Cada resultado traz a referência do seu método. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx" && estado.exame.labNome) { const X = estado.exame; return "Exame realizado pelo laboratório " + X.labNome + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Intervalos de referência do laboratório. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx") return "Exame realizado no CVH, no analisador " + (estado.exame.equip || "IDEXX") + ". Intervalos de referência do fabricante para a espécie. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
   if (t === "tecsa") { const rg = registroTecsa(); return "Exames realizados pelo laboratório TECSA" + (rg ? " sob o registro " + rg : x.protocolo ? " (protocolo " + x.protocolo + ")" : "") + (x.liberado ? ", liberados em " + br(x.liberado) : "") + "." + (x.rt ? " Responsável técnica do laboratório " + x.rt + "." : "") + " O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
