@@ -48,7 +48,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201130928';
+  var VERSAO = '20261201131556';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -356,7 +356,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201130928">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201131556">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -417,10 +417,12 @@ let O = null, M = new Set(), tela = "orcamento", erro = "", TX = { modo: "endere
 const trItem = () => (O.itens || []).find((x) => x.k === "transporte"), trFalta = () => { const x = trItem(); return !!(x && x.semEndereco); }, trCalc = () => !!(O.transporte && O.transporte.situacao === "calculando");
 const cpfOk = (c) => { c = String(c || "").replace(/\D/g, ""); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +c[9] && dv(10) === +c[10]; };
 const cpfFmt = (c) => { c = String(c || "").replace(/\D/g, "").slice(0, 11); return c.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2"); };
+// desconto em porcentagem: sobre os itens do CVH (o transporte fica de fora)
+function descValor() { const dc = (O.itens || []).find((x) => x.k === "desconto" && !x.removido); if (!dc || !(+dc.pct > 0)) return 0; let b = 0; for (const x of O.itens) { if (x.removido || ["desconto", "transporte", "transpCamara"].includes(x.k) || !(x.fixo || M.has(x.k))) continue; b += +x.valor || 0; } return Math.round(b * +dc.pct) / 100; }
 function total() {
   const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)); let t = 0;
-  for (const x of O.itens) { if (x.removido || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0; else t += +x.valor || 0; }
-  return Math.round(t * 100) / 100;
+  for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0; else t += +x.valor || 0; }
+  return Math.round((t - descValor()) * 100) / 100;
 }
 async function abrir() {
   try { O = await srv("fxOrcVer", K); } catch (e) { $("#app").innerHTML = '<h1>Orçamento CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
@@ -447,12 +449,13 @@ function pintarOrcamento() {
     // com a câmara, o transporte aparece numa linha só (amostra, bolsa e câmara)
     const tc = (O.itens || []).find((y) => y.k === "transpCamara" && !y.removido);
     if (x.k === "transpCamara") return "";
+    if (x.k === "desconto") return +x.pct > 0 ? '<div class="it"><input type="checkbox" checked disabled><div class="t"><b>' + esc(x.nome) + '</b><small>Sobre os itens do CVH, sem o transporte.</small></div><div class="v">− ' + R$(descValor()) + '</div></div>' : "";
     if (x.k === "transporte" && tc) { x = Object.assign({}, x, { nome: "Transporte" }); v += +tc.valor || 0;
       nota = x.semEndereco ? (trCalc() ? "A equipe do CVH está cadastrando a clínica para calcular o transporte. O valor aparece aqui assim que ficar pronto." : "Calcule a taxa antes de aceitar o orçamento.") : (comTeste && x.idaVolta ? "Buscar a amostra " + R$(x.idaVolta.ida) + ", levar a bolsa " + R$(x.idaVolta.volta) : "Levar a bolsa " + R$(x.idaVolta ? x.idaVolta.volta : 0)) + " e levar e buscar a câmara " + R$(+tc.valor || 0) + ". Valor estimado, que pode mudar para mais ou para menos no dia."; }
     const on = x.fixo || M.has(x.k);
     return '<div class="it' + (on ? "" : " off") + '"><input type="checkbox" data-a="ck" data-v="' + x.k + '"' + (on ? " checked" : "") + (x.fixo ? " disabled" : "") + '><div class="t"><b>' + esc(x.pergunta || x.nome) + "</b>" + (x.pergunta ? "<small>" + esc(x.nome) + "</small>" : "") + (nota ? "<small>" + esc(nota) + "</small>" : "") + (x.k === "transporte" && x.semEndereco && !trCalc() ? '<button class="btn mini" data-a="taxa">Calcular a taxa de transporte</button>' : "") + '</div><div class="v">' + ((x.k === "transporte" || x.k === "transpCamara") && x.semEndereco ? (trCalc() ? "calculando…" : "a calcular") : R$(v)) + "</div></div>";
   };
-  const itens = O.itens.filter((x) => x.k !== "equipo").map(linha).join("") + O.itens.filter((x) => x.k === "equipo").map(linha).join("");
+  const itens = O.itens.filter((x) => x.k !== "equipo" && x.k !== "desconto").map(linha).join("") + O.itens.filter((x) => x.k === "equipo").map(linha).join("") + O.itens.filter((x) => x.k === "desconto").map(linha).join("");
   return topo(true) + '<div class="cx"><h2>O que está incluído</h2>' + itens +
     (O.semTestes ? caixaTermo() : "") +
     '<div class="tot"><span>Total</span><span>' + R$(total()) + "</span></div>" +
