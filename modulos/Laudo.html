@@ -3978,7 +3978,7 @@ function ligar() {
     if (t.tagName === "SELECT" && !(t._inp && Date.now() - t._inp < 400)) { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
     if (t.dataset && t.dataset.x === "clinica") { const c = CLINICAS.find((x) => semAc(x.nome) === semAc(t.value).trim()); if (c) usarClinica(c.nome); return; }
     if (t.dataset && t.dataset.pa === "nome" && estado.receptor) { sugerirReceptor(t.value, true); return; }
-    if (t.dataset && t.dataset.x === "amostra" && estado.receptor) { const num = String(t.value || "").trim(), ir = num ? RECEPTORES.findIndex((r) => r.cadastro && (r.amostras || []).includes(num)) : -1; if (ir >= 0 && estado.rcpSel !== String(ir)) { aplicarReceptor(ir); const st = $("#st"); if (st) { st.className = "st"; st.textContent = "Amostra " + num + ": cadastro de " + (RECEPTORES[ir].paciente || {}).nome + " carregado. Confira."; } } return; }
+    if (t.dataset && t.dataset.x === "amostra" && estado.receptor) { const num = String(t.value || "").trim(), ir = num ? RECEPTORES.findIndex((r) => r.cadastro && (r.amostras || []).includes(num)) : -1; if (ir >= 0 && estado.rcpSel !== String(ir)) { aplicarReceptor(ir); const st = $("#st"); if (st) { st.className = "st"; st.textContent = "Amostra " + num + ": cadastro de " + (RECEPTORES[ir].paciente || {}).nome + " carregado. Confira."; } } else if (ir < 0 && num) doHemoPlus(num); return; }
     if (t.id === "arq" && t.files.length) {
       const st = $("#stLer"); st.className = "st"; st.textContent = "Lendo o PDF…";
       try { const fs = [...t.files], somar = t.dataset.somar === "1" && estado.lido && LIDOS.length; t.dataset.somar = "";
@@ -4226,6 +4226,25 @@ const norm = (t) => codigo(t).toUpperCase().replace(/\s+/g, " ");
 window.lidoLeitor = lidoLeitor;
 // "Enviar ao CVH": qual campo recebe o PDF que chegou pelo Compartilhar (TECSA, IDEXX ou Citopet; foto da amostra)
 window.CVH_ALVO_ARQUIVO = (mime) => { if (/pdf/i.test(mime || "")) { if (estado.tipo === "tecsa") return $("#arqT"); if (!estado.tipo || estado.tipo === "idexx") { if (!estado.tipo) iniciarTipo("idexx"), montarForm(), renderPrevia(); return $("#arq"); } return null; } return null; };
+// número da amostra do receptor (o mesmo do HemoPlus, 935-0): paciente, responsável, clínica e solicitante com CRMV vêm do HemoPlus;
+// com o receptor já cadastrado no painel (mesmo número do HemoPlus), vale o cadastro
+async function doHemoPlus(num) {
+  const st = $("#st"), n0 = String(num || "").trim(); if (!/^\d+-?\d?$/.test(n0)) return;
+  let L = []; try { L = await ponte("hemoReceptor", n0); } catch (e) { return; }
+  const h = (L || []).find((x) => x.numero === n0 || (!/-/.test(n0) && String(x.numrec) === n0)); if (!h) { if (st) { st.className = "st"; st.textContent = "Amostra " + n0 + ": não achei esse número nos receptores do HemoPlus. Preencha os dados."; } return; }
+  const ir = RECEPTORES.findIndex((r) => r.cadastro && String(r.hemoplusId || "") === String(h.numrec));
+  if (ir >= 0) aplicarReceptor(ir);
+  const P = estado.paciente, X = estado.exame, tc = (x) => String(x || "").toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+  if (h.nome) P.nome = h.nome;
+  if (h.especie) P.especie = /CAN|C[ÃA]O/i.test(h.especie) ? "Canina" : /FEL|GAT/i.test(h.especie) ? "Felina" : tc(h.especie);
+  if (h.raca) P.raca = /^[A-Z]{2,4}$/.test(h.raca) ? h.raca : tc(h.raca); if (h.sexo) P.sexo = /^M/i.test(h.sexo) ? "Macho" : /^F/i.test(h.sexo) ? "Fêmea" : P.sexo;
+  if (h.idade && !P.idade) P.idade = h.idade + (/\d$/.test(h.idade) ? " anos" : "");
+  if (h.responsavel) estado.resp.nome = tc(h.responsavel);
+  if (h.clinica) X.clinica = tc(h.clinica);
+  if (h.medico) { X.solicitante = tc(h.medico); if (h.crmv) X.solicitanteCrmv = "CRMV-" + String(h.uf || "DF").toUpperCase() + " " + String(parseInt(String(h.crmv).replace(/\D/g, ""), 10) || h.crmv); }
+  X.amostra = h.numero; mudou(true);
+  if (st) { st.className = "st"; st.textContent = "Amostra " + h.numero + ": dados de " + (P.nome || "paciente") + " carregados do HemoPlus. Confira."; }
+}
 function lidoLeitor(c) {
   if (CAM_FIM) return CAM_FIM(c);
   const st = $("#st"), msg = (t, erro) => { if (st) { st.className = "st" + (erro ? " erro" : ""); st.textContent = t; } };
@@ -4235,7 +4254,7 @@ function lidoLeitor(c) {
   if (/^\d{2,8}$/.test(limpo)) { const num = limpo.slice(0, -1) + "-" + limpo.slice(-1), f = aplicarEtiqueta({ amostra: num }); bipe();
     const ir = estado.receptor ? RECEPTORES.findIndex((r) => r.cadastro && (r.amostras || []).includes(num)) : -1;
     if (ir >= 0) { aplicarReceptor(ir); estado.exame.amostra = num; mudou(true); return msg("Etiqueta " + num + ": cadastro de " + (RECEPTORES[ir].paciente || {}).nome + " carregado. Confira."); }
-    mudou(true); return msg("Etiqueta lida: amostra " + num + ". Confira com o número impresso no tubo."); }
+    mudou(true); msg("Etiqueta lida: amostra " + num + ". Confira com o número impresso no tubo."); if (estado.receptor) doHemoPlus(num); return; }
   c = limpo || c;
   const m = c.toUpperCase().replace(/\s+/g, " ").match(/^(\d{1,6}-\d{1,2})(?:\s+(CH|PFC|CRIO|CP|PPC|ST))?$/);
   if (estado.tipo === "compat" && m) {
