@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201212541">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201213626">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1458,7 +1458,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201212541';
+  var VERSAO = '20261201213626';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -4852,7 +4852,7 @@ async function carregarPainel() {
   telaHome();
   // toque numa notificação com o app fechado: abre o módulo do assunto
   { const q = new URLSearchParams(location.search); if (q.get('aprovar')) { const cod = q.get('aprovar'); try { history.replaceState(null, '', location.pathname); } catch (_) {} setTimeout(() => aprovarComputador(cod), 300); } }
-  { const q = new URLSearchParams(location.search); if (q.get('abrir')) { const k = q.get('abrir'), aba = q.get('aba') || ''; try { history.replaceState(null, '', location.pathname); } catch (_) {} abrirDestino(k, aba); } }
+  { const q = new URLSearchParams(location.search); if (q.get('abrir')) { const k = q.get('abrir'), aba = q.get('aba') || '', item = q.get('item') || ''; try { history.replaceState(null, '', location.pathname); } catch (_) {} abrirDestino(k, aba, item); } }
   voltarAposAtualizar();
 }
 // puxar para baixo atualiza o app e volta para a mesma tela (módulo, dia da agenda, aba da escala e a altura da rolagem)
@@ -4866,10 +4866,14 @@ function voltarAposAtualizar() {
   if (v.y) [400, 1200, 2500].forEach(ms => setTimeout(() => { if (E.modulo === v.k && (window.scrollY || 0) < v.y - 40) window.scrollTo(0, v.y); }, ms));
 }
 // leva ao módulo (e à aba) do assunto de um aviso
-function abrirDestino(k, aba) {
+function abrirDestino(k, aba, item) {
   if (!k || !E.u || E.u.trocarSenha) return;
   if (E.modSujo && !confirm('Há alterações não salvas neste módulo. Sair mesmo assim?')) return;
-  fecharFolha(); E.modSujo = false; E.abrirAba = aba || '';
+  fecharFolha(); E.modSujo = false; E.abrirAba = aba || ''; E.abrirItem = item || '';
+  // sem acesso ao estoque, a mesma bolsa abre na produção (e vice-versa)
+  if (k === 'estoque' && !pode('estoque') && pode('producao')) k = 'producao'; else if (k === 'producao' && !pode('producao') && pode('estoque')) k = 'estoque';
+  if (k === 'animal') { E.abrirItem = ''; return abrirAnimalAviso(item || aba); }
+  if (k === 'pendencias' && item) { E.abrirItem = ''; E.modulo = 'pendencias'; return abrirPendenciaAviso(item); }
   if (k === 'ajustes') return ACOES.ajustes();
   if (k === 'fxtaxa' && aba) return telaFxTaxa(aba);
   if (k === 'fx' && aba) { E.modulo = 'fx'; return telaFx(aba); }
@@ -4888,7 +4892,23 @@ async function abrirFichaAviso(alvo) {
   if (an) { E.modulo = 'fichas'; E.voltarFichas = null; return telaFichas(an.id); }
   toast('A ficha não está mais em andamento. Pode já ter sido salva ou apagada.', 6000); abrirModPorK('fichas');
 }
-function abrirDestinoUrl(url) { try { const q = new URL(url, location.href).searchParams; if (q.get('abrir')) abrirDestino(q.get('abrir'), q.get('aba') || ''); } catch (_) {} }
+function abrirDestinoUrl(url) { try { const q = new URL(url, location.href).searchParams; if (q.get('abrir')) abrirDestino(q.get('abrir'), q.get('aba') || '', q.get('item') || ''); } catch (_) {} }
+// aviso sobre um animal: abre a carteira dele (ou o cadastro, para quem não vê carteiras)
+async function abrirAnimalAviso(aid) {
+  let a = animalDe(aid); if (!a) { try { E.d = await api('painelDados', E.sessao); E.u = E.d.usuario; } catch (_) {} a = animalDe(aid); }
+  if (!a) { toast('Este animal não está mais no cadastro. Pode estar na Lixeira.', 6000); return telaHome(); }
+  E.resp = a.responsavelId; E.animal = a.id;
+  if (pode('carteiras')) { E.modulo = 'carteiras'; return abrirCarteira(a.id, 0); }
+  E.modulo = 'cadastro'; abrirFormAnimal(a);
+}
+// aviso sobre uma pendência: abre a lista em que ela está e mostra a pendência
+async function abrirPendenciaAviso(id) {
+  await telaPendencias(); if (!E.pd) return;
+  const p = E.pd.lista.find(x => x.id === id); if (!p) return toast('Esta pendência não existe mais.', 5000);
+  const f = p.feitoEm ? 'feitas' : p.paraId === E.u.id ? 'minhas' : p.criadoPorId === E.u.id ? 'criadas' : 'todas';
+  if (E.pdFiltro !== f) { E.pdFiltro = f; pintarPendencias(); }
+  formPendencia(p);
+}
 // primeiro acesso com a senha provisória criada pelo administrador: a pessoa cria a senha pessoal antes de usar o painel
 function telaTrocarSenha() {
   raiz.innerHTML = '<main class="tela"><form class="tela-c login" id="fTroca"><i class="lg-vert"></i><h1>Crie a sua senha</h1><p>' + esc(String(E.u.nome || '').trim().split(/\s+/)[0]) + ', você entrou com a senha provisória. Para continuar, crie a sua senha pessoal.</p>' +
@@ -10525,7 +10545,7 @@ async function abrirModulo(nome, aid, rid) {
   const v = vetLogado(), vp = (E.d.vets || []).find(x => x.padrao === '1') || (E.d.vets || [])[0];
   E.ponte = { animal: an ? { id: an.id, nome: an.nome, especie: an.especie, sexo: an.sexo, raca: an.raca, microchip: an.microchip, tipoSanguineo: tipagemDe(an).tipoSanguineo, dal: tipagemDe(an).dal, nascimento: an.nascimento, doador: an.doador === '1' } : null,
     responsavel: { nome: rp.nome || '', cpf: rp.cpf || '' }, vet: v ? { nome: v.nome, crmv: v.crmv, rubrica: v.rubrica || '' } : null, temGemini: !!E.d.config.temGemini, fichas: an ? fichasDe(aid) : [],
-    racasExtra: { cao: racasExtra(false), gato: racasExtra(true) }, aba: E.abrirAba || '' }; E.abrirAba = '';
+    racasExtra: { cao: racasExtra(false), gato: racasExtra(true) }, aba: E.abrirAba || '', item: E.abrirItem || '' }; E.abrirAba = ''; E.abrirItem = '';
   if (nome === 'fichas') { E.ponte.urlVerificacao = (E.d.config || {}).urlExec || '';
     // lotes de bolsa já usados e a validade de cada um (o mais recente vale)
     E.ponte.lotes = {}; [...E.d.registros.filter(r => r.tipo === 'doacao' && r.excluido !== '1').sort((a, b) => String(a.data).localeCompare(b.data)).map(r => ((r.dados || {}).ficha || {})), ...andamentoDe().map(f => f.ficha || {})]
