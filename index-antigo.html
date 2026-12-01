@@ -280,7 +280,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261201122700">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261201125130">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1454,7 +1454,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201122700';
+  var VERSAO = '20261201125130';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -8746,6 +8746,8 @@ function fxBarraTeste() {
     '<div class="fx-bts"><button class="btn ' + (E.fxTeste ? 'sec2' : '') + '" data-acao="fx-modo">' + (E.fxTeste ? 'Desligar o modo teste' : 'Ligar o modo teste') + '</button>' + (E.fxTeste ? '<button class="btn sec2" data-acao="fx-bolsas">Criar as bolsas de teste</button>' : '') + '</div>' +
     (E.fxTeste ? '<button class="mini" data-acao="fx-apagar" style="margin-top:8px">Apagar tudo do teste</button>' : '') + '</section>';
 }
+// volume que vai ser separado da bolsa (dose + margem do cálculo): com a bolsa mãe cheia, o orçamento vai por ele e a OS prevê o fracionamento
+function fxNecessario() { const U = E.fxUlt; if (!U || !U.r || !(U.r.vol > 0)) return 0; const m = numTx(U.T.margem); return Math.ceil(U.r.vol + (m != null ? m : 15)); }
 async function fxGarantirOrc() {
   const T = E.tx; orcTx('link'); for (let i = 0; i < 40 && (T.orcPend || !T.orcId); i++) { if (T.orcPend) await T.orcPend.catch(() => {}); else await new Promise(ok => setTimeout(ok, 150)); }
   if (!T.orcId) throw new Error('Não consegui registrar o orçamento. Confira o cálculo e tente de novo.'); return T.orcId;
@@ -8979,8 +8981,11 @@ async function telaFx(id) {
     (!pagoOk && ['pedir_link', 'aguardando_credito'].includes(pg.situacao) ? '<label class="rot">Link de pagamento do banco (Stone)' + (pg.linkBanco ? ' · anexado ✓' : '') + '</label><input type="text" id="fxLinkBanco" placeholder="Cole a mensagem ou o link da Stone" value="' + esc(pg.linkBanco || '') + '"><div class="fx-bts" style="margin-top:6px"><button class="btn sec2" data-acao="fx-link-banco">' + (pg.linkBanco ? 'Trocar o link' : 'Anexar o link') + '</button>' + (pg.linkBanco && R.orcamento && R.orcamento.url ? '<button class="btn sec2" data-acao="fx-copiar" data-v="' + esc('O link de pagamento já está no orçamento. É só abrir, tocar em Pagar no banco Stone e depois mandar o comprovante por aqui.\n\n' + fxUrl(R.orcamento.url)) + '">Copiar a mensagem</button>' : '') + '</div><p class="nota">Aparece no link do orçamento como um botão que abre o pagamento no banco Stone, com o valor total.</p>' : '') +
     (pagoOk ? '' : '<div class="fx-bts">' + (pg.situacao === 'pedir_link' ? '<button class="btn" data-acao="fx-pg" data-v="linkEnviado">Link enviado</button>' : ['aguardando_pix', 'aguardando_credito'].includes(pg.situacao) ? '<button class="btn" data-acao="fx-pg" data-v="confirmar">Confirmar o pagamento</button>' : R.orcamento && R.orcamento.url ? '<button class="btn sec2" data-acao="fx-copiar" data-v="' + esc(fxUrl(R.orcamento.url)) + '">Copiar o link do orçamento</button>' : '') +
       (pode('admin') ? '<button class="btn sec2" data-acao="fx-pg" data-v="liberar">Liberar sem pagamento</button>' : '<button class="btn sec2" data-acao="fx-pg" data-v="pedirLiberacao">Pedir para seguir sem pagamento</button>') + '</div>') + '</section>';
-  const res = R.reservadas[0], bp = R.bolsaPre;
-  const cardB = '<section class="cartao fx-c' + (res ? ' ok' : '') + '"><h3>Bolsa</h3>' +
+  const res = R.reservadas[0], bp = R.bolsaPre, frP = (d.pedido || {}).fracionar, frFeito = ((d.calculo || {}).fracao || {});
+  // fracionamento previsto no orçamento (bolsa mãe cheia): separar o volume calculado antes de liberar; o restante volta ao estoque
+  const frAviso = !frP || d.liberadaFx ? '' : res && res.id === frP.mae && !frFeito.id ? '<p class="nota"><b>Fracionar antes de liberar.</b> Separar cerca de ' + frP.vol + ' mL desta bolsa ' + fxDoDa(((d.pedido || {}).paciente || {}).sexo, a.paciente || 'paciente') + '. O restante volta ao estoque.</p><div class="fx-bts"><button class="btn" data-acao="fx-frac" data-v="' + esc(frP.mae) + '">Fracionar a bolsa</button></div>' :
+    frFeito.id && res && res.id === frFeito.id ? '<p class="nota">Fração de ' + esc(frFeito.de || frP.mae) + ' ✓</p>' : '';
+  const cardB = '<section class="cartao fx-c' + (res ? ' ok' : '') + '"><h3>Bolsa</h3>' + frAviso +
     (res ? '<p><b>' + esc(res.id) + ' · ' + Math.round(res.volume_ml) + ' mL</b> · ' + (R.remessa && R.remessa.situacao !== 'preparo' ? 'saiu do CVH' : d.liberadaFx ? 'liberada ✓' : 'reservada ✓') + '<br><small>' + esc([res.tipagem, 'vence ' + br(String(res.validade).slice(0, 10))].filter(Boolean).join(' · ')) + '</small></p>' + (d.liberadaFx ? '' : '<button class="mini" data-acao="fx-trocar-ver">Trocar a bolsa</button>') :
       bp && bp.disponivel ? '<p><b>' + esc(bp.id) + ' · ' + Math.round(bp.volume) + ' mL</b> · pré-selecionada e disponível</p><button class="btn" data-acao="fx-trocar" data-v="' + esc(bp.id) + '">Reservar esta bolsa</button>' :
       '<p>' + (bp ? '<b>' + esc(bp.id) + '</b> não está mais disponível. ' : '') + 'Escolha outra:</p>' + R.alternativas.map(x => '<button class="venc" data-acao="fx-trocar" data-v="' + esc(x.id) + '"><span class="t"><b>' + esc(x.id) + ' · ' + Math.round(x.volume_ml) + ' mL</b><small>' + esc([x.tipagem, 'vence ' + br(String(x.validade).slice(0, 10))].filter(Boolean).join(' · ')) + '</small></span></button>').join('') || '<p class="nota">Nenhuma bolsa disponível.</p>') +
@@ -10485,7 +10490,7 @@ async function abrirModulo(nome, aid, rid) {
   }
   E.modSujo = false;
   const quem = an ? an.nome : rp.nome;
-  const doFx = E.fxVolta && ['laudos', 'estoque'].includes(nome), soEmb = doFx && nome === 'estoque' && E.ponte.embalar && E.ponte.embalar.so;
+  const doFx = E.fxVolta && ['laudos', 'estoque', 'producao'].includes(nome), soEmb = doFx && nome === 'estoque' && E.ponte.embalar && E.ponte.embalar.so;
   const barra = '<div class="mod-barra"><button type="button" data-acao="sair-modulo">' + (doFx ? '‹ Atendimento' : '‹ Painel') + '</button><b>' + (soEmb ? 'Etiqueta, caixa e saída' + (E.fxVoltaNome ? ' · ' + esc(E.fxVoltaNome) : '') : quem ? cfg.titulo + ' de ' + esc(quem) : nome === 'laudos' ? (E.ponte.receptor ? 'Testes pré-transfusionais' : 'Exames do doador') : nome === 'estoque' && E.ponte.aba === 'estacao' ? 'Estação Intensivet' : nome === 'qualidade' ? 'Controle de qualidade dos hemocomponentes' : nome === 'estoque' ? 'Estoque de hemocomponentes' : nome === 'producao' ? 'Produção de hemocomponentes' : nome === 'transporte' ? (marcaDea() ? 'Logística DEA+' : 'Logística CVH') : nome === 'tcle' ? 'Termos' : cfg.titulo) + '</b>' + (nome === 'historico' && an && pode('perfil') ? '<button type="button" data-acao="perfil-mod" data-id="' + an.id + '">Perfil individual</button>' : '<span>' + esc(v ? v.nome : E.u.nome) + '</span>') + '</div>';
   const h = E.modHtml[nome];
   // confere se o arquivo do módulo no Apps Script está completo (colagem cortada é a causa mais comum de falha)
@@ -10512,7 +10517,7 @@ window.CVH_ERRO_MODULO = m => erroModulo(String(m));
 function sairModulo(b) {
   if (E.modSujo && b && !b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Sair sem salvar?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = '‹ Painel'; } }, 4000); return; }
   // laudo ou embalagem abertos a partir do atendimento do fluxo novo: a volta é sempre para o atendimento
-  if (E.fxVolta && ['laudos', 'estoque'].includes(E.modAberto)) { const id = E.fxVolta; E.fxVolta = null; E.fxLaudo = null; E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = 'fx'; E.txEst = null; return telaFx(id); }
+  if (E.fxVolta && ['laudos', 'estoque', 'producao'].includes(E.modAberto)) { const id = E.fxVolta; E.fxVolta = null; E.fxLaudo = null; E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = 'fx'; E.txEst = null; return telaFx(id); }
   // o controle de qualidade não tem lista de animais: volta direto para a tela inicial
   if (['qualidade', 'estoque', 'producao', 'transporte', 'camaras', 'clinicas', 'requisicoes', 'cartaovacina'].includes(E.modAberto)) { try { const w = $('#modulo').contentWindow; if (w && w.CVH_VOLTAR && w.CVH_VOLTAR()) return; } catch (_) {}
     E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = null; return telaHome(); }
@@ -12036,7 +12041,7 @@ const ACOES = {
     try { const id = await fxGarantirOrc(), o = E.fxOrc, bu = ((E.txEst || {}).d || {}).unidades || [], u = bu.find(x => x.id === E.tx.fxPre) || {};
       // câmara: pré-reserva antes do link (sem câmara livre, para aqui com o aviso)
       if (cirV) { const c = new Date(cirV), ini = new Date(c.getTime() - 36e5), fim = new Date(ini.getTime() + 24 * 36e5); const cr = await api('fxCamaraReservar', E.sessao, id, { inicio: ini.toISOString(), fim: fim.toISOString(), cirurgia: c.toISOString() }); toast((cr.camaraNome || 'Câmara') + ' pré-reservada (' + cr.id + ').', 5000); }
-      const x = await api('fxOrcLink', E.sessao, id, { bolsaId: E.tx.fxPre, bolsaVol: u.volume_ml, testes: ['tipagem', 'prova'], destinatario: o.dest, juntarCalculo: o.dest === 'responsavel' ? !!o.juntarResp : o.juntar, msgCalculo: ($('#txMsg') || {}).value || '', clinica: E.tx.clinica || '', camara: fxCir() && E.fxOrc.camara === true, teste: !!E.fxTeste });
+      const x = await api('fxOrcLink', E.sessao, id, { bolsaId: E.tx.fxPre, bolsaVol: u.volume_ml, necessario: fxNecessario(), testes: ['tipagem', 'prova'], destinatario: o.dest, juntarCalculo: o.dest === 'responsavel' ? !!o.juntarResp : o.juntar, msgCalculo: ($('#txMsg') || {}).value || '', clinica: E.tx.clinica || '', camara: fxCir() && E.fxOrc.camara === true, teste: !!E.fxTeste });
       const url = fxUrl(x.url), pac = E.tx.paciente || 'o paciente';
       const passos = 'Confira o orçamento pelo link.\n\n';
       const msg = 'Olá! Segue o orçamento da transfusão ' + fxDoDa(E.tx.sexo, E.tx.paciente) + (o.dest === 'responsavel' ? '' : ', para conferir e repassar ao responsável') + '.\n\n' + passos + url;
@@ -12074,7 +12079,7 @@ const ACOES = {
   'fx-seguir': async b => {
     if (!E.tx.fxPre) return toast('Toque numa bolsa para pré-selecionar antes de seguir.', 5000);
     if (!confirm('Abrir o atendimento com ' + E.tx.fxPre + ' reservada?')) return; b.disabled = true;
-    try { const id = await fxGarantirOrc(), x = await api('fxAtCriarDireto', E.sessao, id, { bolsaId: E.tx.fxPre, teste: !!E.fxTeste }); E.txEst = null; telaFx(x.atendimento); } catch (e) { b.disabled = false; toast(e.message, 6000); }
+    try { const id = await fxGarantirOrc(), x = await api('fxAtCriarDireto', E.sessao, id, { bolsaId: E.tx.fxPre, necessario: fxNecessario(), teste: !!E.fxTeste }); E.txEst = null; telaFx(x.atendimento); } catch (e) { b.disabled = false; toast(e.message, 6000); }
   },
   'fx-abrir': b => telaFx(b.dataset.id),
   'fx-pg': async b => { const v = b.dataset.v; let motivo = '';
@@ -12111,6 +12116,7 @@ const ACOES = {
     if (v === 'entregue' && !confirm('A bolsa chegou à clínica? O atendimento continua aberto e só será encerrado depois de confirmar que a bolsa foi transfundida.')) return;
     if (v === 'concluir' && !confirm('A bolsa foi transfundida? O atendimento será encerrado, sai da lista de atendimentos abertos e continua no módulo Transfusão.')) return; b.disabled = true;
     try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: v }); E.txEst = null; if (v === 'concluir') { toast('Atendimento encerrado. Ele continua no módulo Transfusão, em Encerradas.', 6000); telaHome(); } else { if (v === 'entregue') toast('Entrega concluída. O atendimento continua aberto até a transfusão.', 6000); telaFx(E.fxAt); } } catch (e) { toast(e.message, 7000); b.disabled = false; } },
+  'fx-frac': b => { const a = E.fxR.a, fr = ((a.dados || {}).pedido || {}).fracionar || {}; E.fxVolta = a.id; E.fxVoltaNome = a.paciente || ''; E.fracAbrir = { unidade: b.dataset.v, volume: fr.vol, atendimento: a.id, paciente: a.paciente }; const k = pode('estoque') || pode('admin') ? 'estoque' : 'producao'; E.modulo = k; abrirModulo(k); },
   'fx-embalar': () => { const a = E.fxR.a, lib = (a.dados || {}).liberadaFx || {}; E.fxVolta = a.id; E.fxVoltaNome = a.paciente || ''; E.embAbrir = { atendimento: a.id, unidade: lib.bolsa || ((E.fxR.reservadas || [])[0] || {}).id || '', so: true }; E.modulo = 'estoque'; abrirModulo('estoque'); },
   'fx-prox': b => { E.fxProx = b.dataset.v; telaFx(E.fxAt); },
   'fx-copiar-uber': async b => toast(await copiar(E.fxMsgUber) ? 'Mensagem copiada.' : 'Não consegui copiar.'),
