@@ -48,7 +48,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201132035';
+  var VERSAO = '20261201132618';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -356,7 +356,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Requisição CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201132035">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Requisição CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201132618">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Requisição CVH</title>
 <style>
@@ -410,6 +410,9 @@ const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
 let tracos = 0, R = null, urg = "", editando = false, ED = { paciente: {}, responsavel: {} };
 const it = (rot, v, cls) => '<div class="' + (cls || "") + '"><span>' + rot + "</span><b" + (cls && cls.indexOf("nm") >= 0 ? ' class="nome"' : "") + ">" + esc(v || "·") + "</b></div>";
 const campo = (rot, grupo, k, v, cls) => '<div class="' + (cls || "") + '"><span>' + rot + '</span><input data-g="' + grupo + '" data-k="' + k + '" value="' + esc(v || "") + '"></div>';
+const HEMO_REQ = [["Série vermelha", [["hemacias", "Hemácias", "x10⁶/µL"], ["hb", "Hemoglobina", "g/dL"], ["ht", "Hematócrito", "%"], ["vcm", "VCM", "fL"], ["hcm", "HCM", "pg"], ["chcm", "CHCM", "g/dL"], ["rdw", "RDW", "%"], ["reticulocitos", "Reticulócitos", "x10³/µL"], ["proteinaTotal", "Proteína plasmática total", "g/dL"]]],
+  ["Plaquetas", [["plaquetas", "Plaquetas", "x10³/µL"], ["vpm", "VPM", "fL"], ["pdw", "PDW", "%"], ["plaquetocrito", "Plaquetócrito", "%"]]], ["Coagulação", [["tp", "TP", "s"], ["ttpa", "TTPa", "s"], ["fibrinogenio", "Fibrinogênio", "mg/dL"]]]];
+function hemoGrupos(H) { if (!H) return []; const f = (v) => String(Math.round(+v * 100) / 100).replace(".", ","); return HEMO_REQ.map(([t, L]) => [t, L.filter((x) => H[x[0]] != null).map((x) => [x[1], f(H[x[0]]) + " " + x[2]])]).filter((g) => g[1].length); }
 function pintar() {
   const r = R, p = r.pedido || {}, P = Object.assign({}, p.paciente, ED.paciente), Rs = Object.assign({}, p.responsavel, ED.responsavel), V = p.vet || {};
   const testes = (p.testes || []).map((t) => TESTES[t] || t).join(", ") || "nenhum", sem = (p.semTeste || []).map((x) => x === "prova" ? "prova de compatibilidade" : "tipagem").join(" e ");
@@ -426,6 +429,8 @@ function pintar() {
     h += '<div class="cx"><h2>Solicitação</h2><p style="margin:0"><small>Solicitado</small></p>' + lis(bol.map((b) => (b.qtd || 1) + " " + b.componente + " - " + (NB[b.componente] || b.componente))) +
       (tL.length ? '<p style="margin:10px 0 0"><small>Com testes pré-transfusionais</small></p>' + lis(tL) : "") + (sem ? '<p style="margin:8px 0 0"><small>Sem ' + esc(sem) + " (termo de responsabilidade)</small></p>" : "") +
       '<button class="btn sec" id="rEd" type="button" style="margin-top:12px">' + (editando ? "Pronto" : "Corrigir algum dado") + "</button></div>";
+    // recorte do hemograma usado no cálculo: série vermelha, plaquetas com os índices e coagulação, só o que tiver valor
+    hemoGrupos(r.hemograma).forEach(([t, L]) => { h += '<div class="cx"><h2>Hemograma · ' + t.toLowerCase() + '</h2><div class="dd">' + L.map(([rt, v]) => it(rt, v)).join("") + "</div></div>"; });
     if (r.obsCvh) h += '<div class="cx"><h2>Observações do CVH</h2><p style="margin:0;white-space:pre-line">' + esc(r.obsCvh) + "</p></div>";
   }
   if (r.assinada) { h += '<div class="cx"><p class="ok">Requisição assinada eletronicamente por ' + esc(r.nome) + " (" + esc(r.crmv) + ") em " + esc(hora(r.assinadoEm)) + (r.urgencia ? ", " + (r.urgencia === "emergencia" ? "emergência" : "rotina") : "") + "." + (r.codigo ? " Código " + esc(r.codigo) + "." : "") + "</p><p><small>Obrigado. O documento fica guardado no atendimento do CVH.</small></p></div>"; $("#app").innerHTML = h; return; }
