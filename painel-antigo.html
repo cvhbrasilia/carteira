@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201020331">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261201022604">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1455,7 +1455,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201020331';
+  var VERSAO = '20261201022604';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -8793,6 +8793,7 @@ async function telaFxTaxa(orcId, cliId) {
   raiz.innerHTML = '<main class="tela fx-tela"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div>' +
     '<header class="topo"><div class="t"><span>Taxa de transporte' + (R.orcamento.teste ? ' · TESTE' : '') + '</span><b>' + esc(R.orcamento.paciente || 'Paciente') + '</b></div></header>' + '<div class="fx-bts" style="margin:4px 0 12px"><button class="btn sec2" data-acao="fx-orc-editar" data-id="' + esc(orcId) + '">Editar o orçamento</button><button class="btn sec2" data-acao="fx-orc-arquivar" data-id="' + esc(orcId) + '">Arquivar</button></div>' + fxLinkBloco(R.chave, R.orcamento.paciente, R.destinatario, R.sexo) + inf + cand + val + '</div></main>';
   fxTaxaTotPinta();
+  if (c && c.lat == null && R.buscar && R.buscar.length && !(E.fxPontoT = E.fxPontoT || {})[c.id]) { E.fxPontoT[c.id] = 1; fxPontoAparelho(orcId, c.id, R.buscar); }
 }
 // total do orçamento com o transporte (o valor do link da Stone é o do crédito)
 function fxTaxaTotal() { const R = E.fxTaxaR || {}, n = id => +String(($('#' + id) || {}).value || '').replace(',', '.') || 0; if (R.base == null) return null; return Math.round((R.base + n('fxTxV') * (R.comTestes ? 2 : 1) + (R.camara ? n('fxTxCam') : 0)) * 100) / 100; }
@@ -8803,6 +8804,14 @@ document.addEventListener('input', ev => { const t = ev.target; if (!t || t.id !
   const val = Math.ceil(Math.max((+T.base || 0) + km * (+T.km || 0), +T.minima || 0) * 1.25 * 100) / 100; v.value = val.toFixed(2).replace('.', ','); const so = $('#fxTxSoma'); if (so) so.innerHTML = fxTaxaSoma(val); fxTaxaTotPinta(); });
 // câmara: ao escolher a chegada na clínica, a volta fica 24 h depois (dá para mudar)
 document.addEventListener('change', ev => { const t = ev.target; if (!t || t.id !== 'fxCamIni' || !t.value) return; const f = $('#fxCamFim'); if (!f) return; const d = new Date(new Date(t.value).getTime() + 24 * 36e5), p2 = n => String(n).padStart(2, '0'); f.value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()); });
+// procura a clínica no mapa aberto pelo próprio aparelho (só no DF) e, achando, grava o ponto e recalcula
+async function fxPontoAparelho(orcId, cliId, buscar) {
+  const nt = document.querySelector('#fxTxKm') ? document.querySelector('#fxTxKm').closest('section').querySelector('.nota') : null; if (nt) nt.textContent = 'Procurando a clínica no mapa…';
+  for (const q of buscar) { try { const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&viewbox=-48.40,-15.40,-47.20,-16.15&bounded=1&q=' + encodeURIComponent(q + ', Brasília, DF'), { signal: ctl.signal }); clearTimeout(tm);
+      const x = ((await r.json()) || [])[0]; if (x && x.lat && x.lon) { await api('fxTaxaPonto', E.sessao, cliId, +x.lat, +x.lon); if (E.fxTaxa && E.fxTaxa.cli === cliId) telaFxTaxa(orcId, cliId); return; } } catch (_) {} }
+  if (nt) nt.textContent = 'Não consegui achar a clínica no mapa. Digite a distância do CVH até a clínica (o Google Maps mostra) e o app calcula o valor, ou digite direto o valor do trajeto.';
+}
 function fxTaxaSoma(v) { v = +String(v == null ? '' : v).replace(',', '.') || 0; if (!(v > 0)) return 'Com testes, o link cobra dois trajetos (buscar a amostra e levar a bolsa). Sem testes, só levar a bolsa.';
   return 'Buscar a amostra ' + finR(v) + ' + levar a bolsa ' + finR(v) + ' = <b>' + finR(Math.round(v * 200) / 100) + '</b> com testes.<br>Sem testes, só levar a bolsa, <b>' + finR(v) + '</b>.'; }
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'fxTxV') { const o = $('#fxTxSoma'); if (o) o.innerHTML = fxTaxaSoma(ev.target.value); } });
