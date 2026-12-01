@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201193715">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261201194220">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1458,7 +1458,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261201193715';
+  var VERSAO = '20261201194220';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -3153,9 +3153,9 @@ function cTcle(r, ult, ed, maisRecente) {
     assinatura(r) + '</article>';
 }
 const CARTAO = { vacina: cVacina, vermifugo: cVerm, ecto: cEcto, obs: cObs, receita: cReceita };
-function cReceita(r) {
+function cReceita(r, ult, ed) {
   const d = r.dados || {}, lk = x => { const u = x.url || (x.assinado ? x.assinado.url : x.publico === '1' && x.a4 && x.a4.url); return u ? '<a class="pdf" href="' + esc(u) + '" target="_blank" rel="noopener">' + IC_PDF + esc(x.titulo || 'Receita') + '</a>' : ''; };
-  return '<article class="reg" data-id="' + r.id + '"><div><span class="rot">' + br(r.data) + '</span></div><ul class="rc-cart">' + (d.itens || []).map(i => '<li>' + esc([i.med, i.conc].filter(Boolean).join(' ')) + '</li>').join('') + '</ul>' +
+  return '<article class="reg" data-id="' + r.id + '">' + (ed && E.modo === 'painel' && !E.comoResp && pode('receitas') ? '<button class="ed" data-acao="rc-excluir-cart" data-id="' + r.id + '">Apagar</button>' : '') + '<div><span class="rot">' + br(r.data) + '</span></div><ul class="rc-cart">' + (d.itens || []).map(i => '<li>' + esc([i.med, i.conc].filter(Boolean).join(' ')) + '</li>').join('') + '</ul>' +
     '<div class="pdfs">' + (d.docs || []).map(lk).join('') + '</div>' + (r.vetNome ? assinatura(r) : '') + '</article>';
 }
 
@@ -8430,9 +8430,13 @@ E.ph = { citopet: {}, tecsa: {}, ok: {}, req: {}, prod: {}, lib: {}, ped: {}, so
 function carregarPH() { return podeHoje() ? Promise.all([api('estHojeDados', E.sessao).catch(() => null), api('estHojeProducao', E.sessao).catch(() => null)]).then(([r, p]) => { E.ph = Object.assign({ tecsa: {}, ok: {}, req: {} }, r || E.ph, { prod: p || E.ph.prod || {} }); }) : Promise.resolve(); }
 // Citopet e TECSA de cada doador do dia: pergunta (vai ou não), requisição a imprimir ou resolvido (não vai, já impressa, já enviada ou laudo já chegou)
 const LABS_HJ = [['citopet', 'Citopet'], ['tecsa', 'TECSA']];
-function perguntarReqDia(nome, sexo) {
-  abrirFolha('Requisições do dia', '<p class="nota">Ficha ' + (nome ? esc(fxDoDa(sexo, nome)) + ' ' : '') + 'salva. Já quer imprimir as requisições de hoje do TECSA e do Citopet, ou ainda vai ter outra coleta para juntar?</p>' +
-    '<div class="fx-bts" style="grid-template-columns:1fr 1fr"><button class="btn" data-acao="hj-req" data-lab="tecsa">Requisição do TECSA</button><button class="btn" data-acao="hj-req" data-lab="citopet">Requisição do Citopet</button></div>' +
+async function perguntarReqDia(nome, sexo, aid) {
+  // requisição deste doador já feita (impressa ou enviada), ou laboratório marcado como "não vai": não pergunta de novo
+  try { await carregarPH(); } catch (_) {}
+  const L = aid ? LABS_HJ.filter(([k]) => ['perg', 'pend'].includes(hojeLab(aid, k))) : LABS_HJ;
+  if (!L.length) return;
+  abrirFolha('Requisições do dia', '<p class="nota">Ficha ' + (nome ? esc(fxDoDa(sexo, nome)) + ' ' : '') + 'salva. Já quer imprimir ' + (L.length > 1 ? 'as requisições de hoje do TECSA e do Citopet' : 'a requisição de hoje do ' + L[0][1]) + ', ou ainda vai ter outra coleta para juntar?</p>' +
+    '<div class="fx-bts" style="grid-template-columns:' + (L.length > 1 ? '1fr 1fr' : '1fr') + '">' + L.slice().reverse().map(([k, n]) => '<button class="btn" data-acao="hj-req" data-lab="' + k + '">Requisição do ' + n + '</button>').join('') + '</div>' +
     '<div class="fx-bts" style="grid-template-columns:1fr"><button class="btn sec2" data-acao="fechar">Ainda vai ter outra coleta</button></div>');
 }
 function laudoLabHoje(aid, lab, desde) {
@@ -10734,7 +10738,7 @@ const PONTE = {
     await cadastroDaFicha(animalDe(E.animal), o.ficha);
     E.d.fichasAndamento = (E.d.fichasAndamento || []).filter(x => x.id !== r.id).concat([r]);
     // ficha salva à mão depois da coleta (continua depois, por exemplo esperando a PPT): também pergunta pelas requisições do dia, uma vez por animal
-    { const an = animalDe(E.animal) || {}, k = an.id + '|' + hoje(); E.reqPerg = E.reqPerg || {}; if (o.manual && !E.reqPerg[k] && pode('requisicoes') && !(o.ficha || {}).clinico) { E.reqPerg[k] = 1; setTimeout(() => perguntarReqDia(an.nome, an.sexo), 900); } }
+    { const an = animalDe(E.animal) || {}, k = an.id + '|' + hoje(); E.reqPerg = E.reqPerg || {}; if (o.manual && !E.reqPerg[k] && pode('requisicoes') && !(o.ficha || {}).clinico) { E.reqPerg[k] = 1; setTimeout(() => perguntarReqDia(an.nome, an.sexo, an.id), 900); } }
     return { id: r.id };
   },
   fechar: () => sairModulo(),
@@ -10889,7 +10893,7 @@ const PONTE = {
     if (o.rascunhoId) { try { await api('fichaAndamentoExcluir', E.sessao, o.rascunhoId); } catch (_) {} E.d.fichasAndamento = (E.d.fichasAndamento || []).filter(x => x.id !== o.rascunhoId); }
     await cadastroDaFicha(an, (o.dados || {}).ficha);
     // fim da doação de hoje: imprimir já as requisições do dia (TECSA e Citopet) ou esperar outra coleta para juntar
-    if (o.data === hoje() && !((o.dados || {}).naoColetado || ((o.dados || {}).ficha || {}).tempo === 'NC') && pode('requisicoes') && !(E.reqPerg || {})[an.id + '|' + hoje()]) { (E.reqPerg = E.reqPerg || {})[an.id + '|' + hoje()] = 1; setTimeout(() => perguntarReqDia(an.nome, an.sexo), 900); }
+    if (o.data === hoje() && !((o.dados || {}).naoColetado || ((o.dados || {}).ficha || {}).tempo === 'NC') && pode('requisicoes') && !(E.reqPerg || {})[an.id + '|' + hoje()]) { (E.reqPerg = E.reqPerg || {})[an.id + '|' + hoje()] = 1; setTimeout(() => perguntarReqDia(an.nome, an.sexo, an.id), 900); }
     return { atualizado: !!igual, animal: an.nome, fichas: fichasDe(an.id) };
   }
 };
@@ -12824,6 +12828,13 @@ const ACOES = {
     catch (e) { toast(e.message, 5000); b.disabled = false; }
   },
   'rc-anexar': b => anexarReceitaAssinada(b),
+  // apagar a receita direto na carteira (vai para a lixeira; o QR Code dela passa a mostrar que foi cancelada)
+  'rc-excluir-cart': async b => {
+    if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmar: apagar'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Apagar'; } }, 5000); return; }
+    const r = regPorId(b.dataset.id); if (!r) return; b.disabled = true;
+    try { await api('excluirRegistro', E.sessao, r.id); E.d.registros = E.d.registros.filter(x => x.id !== r.id); toast('Receita apagada. O QR Code dela passa a mostrar que foi cancelada.'); reabrir(); }
+    catch (e) { toast(e.message, 5000); b.disabled = false; }
+  },
   'rc-baixar': async b => { b.disabled = true; try { await baixarDocReceita(regPorId(b.dataset.id), +b.dataset.k, b.dataset.v); } catch (e) { toast(e.message, 5000); } finally { b.disabled = false; } },
   'resultado-excluir': async b => {
     const r = (E.resultados || []).find(x => x.id === b.dataset.id); if (!r) return;
