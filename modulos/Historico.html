@@ -147,6 +147,14 @@ h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 
 .btn:hover { background: #8f3232; }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.sec { background: var(--claro); color: var(--bordo); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--verm) 45%, transparent); }
+.conf-gm { border: 1.5px solid var(--dour); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; background: color-mix(in srgb, var(--dour) 10%, var(--campo)); }
+.conf-gm h3 { margin: 0 0 4px; color: var(--bordo); font-size: 1rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.conf-gm .chip-c { background: var(--dour); color: #3D0C09; border-radius: 999px; padding: 2px 10px; font-size: .75rem; font-weight: 700; }
+.conf-gm .it { border-top: 1px solid var(--linha); padding: 10px 0 4px; }
+.conf-gm .it b { display: block; color: var(--bordo); }
+.conf-gm .it small { display: block; color: var(--tinta2, #6b5a52); word-break: break-word; }
+.conf-gm .bts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.conf-gm .bts .btn { padding: 10px 6px; }
 .btn.sec:hover { background: color-mix(in srgb, var(--dour) 25%, var(--claro)); }
 .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .opcoes-previa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 0 16px; font-size: .86rem; color: var(--suave); }
@@ -266,6 +274,7 @@ svg.folha { display: block; width: 100%; height: auto; font-family: "Laudo CVH",
     </section>
     <section class="etapa">
       <h2><span class="n">2</span>Laudos em PDF</h2>
+      <div id="conferir" class="conf-gm" hidden></div>
       <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="drop-dica">
         <b>Arraste os PDFs aqui ou toque para escolher</b>
         <span id="drop-dica">Laudos do Citopet, IDEXX, Vetex, TECSA, Progen e GenomaVet, laudos e fichas de doação do CVH, e também um histórico já gerado (PDF A4), para atualizar ou acrescentar exames novos. Os arquivos são lidos no próprio navegador e não saem do seu aparelho.</span>
@@ -4127,6 +4136,39 @@ async function lerHistorico(doc, nome) {
     };
   }
 
+  // laudos baixados do Gmail para conferir: cada um abre o PDF, entra neste histórico ou sai da lista
+  let CONF = [];
+  function pintarConferir() {
+    const box = document.querySelector("#conferir"); if (!box) return;
+    CONF = CONF.length ? CONF : (ctx.conferir || []).slice();
+    if (!CONF.length) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.innerHTML = `<h3>Laudos baixados do Gmail <span class="chip-c">Conferir</span></h3><p class="dica" style="margin:0 0 4px">Baixados automaticamente do e-mail. Abra o PDF, confira e toque em Adicionar para entrar neste histórico. Ignorar tira da lista.</p>` +
+      CONF.map((x, i) => `<div class="it"><b>${esc(x.laboratorio || "Laboratório")}${x.data ? " · " + esc(x.data) : ""}${x.numero ? " · nº " + esc(x.numero) : ""}</b><small>${esc(x.nome || "")}</small>
+        <div class="bts"><button type="button" class="btn sec" data-cf="ver" data-i="${i}">Ver PDF</button><button type="button" class="btn" data-cf="add" data-i="${i}">Adicionar</button><button type="button" class="btn sec" data-cf="ign" data-i="${i}">Ignorar</button></div></div>`).join("");
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-cf]"); if (!b) return;
+    const x = CONF[+b.dataset.i]; if (!x) return;
+    const tira = () => { CONF = CONF.filter((y) => y !== x); if (!CONF.length) ctx.conferir = []; pintarConferir(); };
+    if (b.dataset.cf === "ign") { if (!b.dataset.ok) { b.dataset.ok = "1"; b.textContent = "Confirmar"; return; } try { await ponte("conferirMarcar", x.id, "ignorado"); tira(); } catch (e) { mensagem("erro", "Não consegui tirar da lista. " + e.message); atualizar(); } return; }
+    b.disabled = true; const t0 = b.textContent; b.textContent = "Abrindo...";
+    try {
+      const r = await ponte("lerPdf", x.arquivoId), u8 = bytesDe(r.base64);
+      if (b.dataset.cf === "ver") { const url = URL.createObjectURL(new Blob([u8], { type: "application/pdf" })), a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+      else {
+        for (let i = 0; i < 40 && !window.pdfjsLib; i++) await new Promise((ok) => setTimeout(ok, 200));
+        if (!window.pdfjsLib) throw new Error("O leitor de PDF não carregou. Confira a internet e tente de novo.");
+        const antes = estado.exames.length;
+        await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })]);
+        await ponte("conferirMarcar", x.id, "feito");
+        mensagem("info", estado.exames.length > antes ? `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} entrou no histórico. Confira na lista e na prévia.` : `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} já estava no histórico (repetido).`);
+        tira(); revisarExames(); atualizar(); sujo = true;
+      }
+    } catch (e) { mensagem("erro", "Não consegui abrir este laudo. " + (e && e.message ? e.message : "")); atualizar(); }
+    if (b.isConnected) { b.disabled = false; b.textContent = t0; }
+  });
+
   let sujoV = false;
   const marcaSujo = (v) => { if (sujoV === v) return; sujoV = v; ponte("sujo", v).catch(() => {}); };
   Object.defineProperty(window, "sujo", { get: () => sujoV, set: marcaSujo });
@@ -4153,6 +4195,7 @@ async function lerHistorico(doc, nome) {
       $("#fotos-cvh").hidden = false;
     }
     atualizar();
+    pintarConferir();
 
     // reabre sozinho o último histórico salvo deste animal, para só acrescentar os exames novos
     if (ctx.ultimo && ctx.ultimo.id) {
