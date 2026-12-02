@@ -48,7 +48,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261202201811';
+  var VERSAO = '20261202202919';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -356,7 +356,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261202201811">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261202202919">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -400,6 +400,7 @@ input.atn,select.atn,.atn input,.atn select{border:2px solid #C49A6C!important;b
 .btn.mini{display:inline-block;width:auto;padding:9px 14px;font-size:14px;border-radius:12px;margin-top:8px}
 .opc{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:4px}.opc button{border:1px solid #C6B098;background:var(--areia);color:var(--vinho);border-radius:12px;padding:10px 6px;font:inherit;font-size:13.5px;font-weight:600;line-height:1.25}.opc button.on{background:var(--verm);border-color:var(--verm);color:#fff}
 input[type=url]{width:100%;padding:12px;border:1px solid var(--areia2);border-radius:12px;background:#fff;color:var(--tinta);font:inherit;font-size:16px}
+.cx.atn{border:2px solid var(--caramelo);background:#FBF1E4}
 </style>
 </head><body>
 <div class="wrap" id="app"><p>Abrindo o orçamento…</p></div>
@@ -417,13 +418,15 @@ let O = null, M = new Set(), tela = "orcamento", erro = "", TX = { modo: "endere
 const trItem = () => (O.itens || []).find((x) => x.k === "transporte"), trFalta = () => { const x = trItem(); return !!(x && x.semEndereco); }, trCalc = () => !!(O.transporte && O.transporte.situacao === "calculando");
 const cpfOk = (c) => { c = String(c || "").replace(/\D/g, ""); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +c[9] && dv(10) === +c[10]; };
 const cpfFmt = (c) => { c = String(c || "").replace(/\D/g, "").slice(0, 11); return c.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2"); };
-// desconto em porcentagem: sobre os itens do CVH (o transporte fica de fora)
-function descValor() { const dc = (O.itens || []).find((x) => x.k === "desconto" && !x.removido); if (!dc || !(+dc.pct > 0)) return 0; let b = 0; for (const x of O.itens) { if (x.removido || ["desconto", "transporte", "transpCamara"].includes(x.k) || !(x.fixo || M.has(x.k))) continue; b += +x.valor || 0; } return Math.round(b * +dc.pct) / 100; }
+// desconto do Pix, em reais: a porcentagem do orçamento (10% se a equipe não mudou), sobre os itens do CVH, sem o transporte
+function descValor() { const dc = (O.itens || []).find((x) => x.k === "desconto" && !x.removido), pct = dc ? +dc.pct || 0 : 10; let b = 0; for (const x of O.itens) { if (x.removido || ["desconto", "transporte", "transpCamara"].includes(x.k) || !(x.fixo || M.has(x.k))) continue; b += +x.valor || 0; } return Math.round(b * pct) / 100; }
+// total cheio (crédito); o Pix tem o desconto
 function total() {
   const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)); let t = 0;
   for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0; else t += +x.valor || 0; }
-  return Math.round((t - descValor()) * 100) / 100;
+  return Math.round(t * 100) / 100;
 }
+const pixValor = (t) => Math.round((t - descValor()) * 100) / 100;
 async function abrir() {
   try { O = await srv("fxOrcVer", K); } catch (e) { $("#app").innerHTML = '<h1>Orçamento CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
   M = new Set((O.resposta.marcados || O.itens.filter((x) => x.marcado).map((x) => x.k)));
@@ -449,7 +452,7 @@ function pintarOrcamento() {
     // com a câmara, o transporte aparece numa linha só (amostra, bolsa e câmara)
     const tc = (O.itens || []).find((y) => y.k === "transpCamara" && !y.removido);
     if (x.k === "transpCamara") return "";
-    if (x.k === "desconto") return +x.pct > 0 ? '<div class="it"><input type="checkbox" checked disabled><div class="t"><b>' + esc(x.nome) + '</b><small>Sobre os itens do CVH, sem o transporte.</small></div><div class="v">− ' + R$(descValor()) + '</div></div>' : "";
+    if (x.k === "desconto") return "";
     if (x.k === "transporte" && tc) { x = Object.assign({}, x, { nome: "Transporte" }); v += +tc.valor || 0;
       nota = x.semEndereco ? (trCalc() ? "A equipe do CVH está cadastrando a clínica para calcular o transporte. O valor aparece aqui assim que ficar pronto." : "Calcule a taxa antes de aceitar o orçamento.") : (comTeste && x.idaVolta ? "Buscar a amostra " + R$(x.idaVolta.ida) + ", levar a bolsa " + R$(x.idaVolta.volta) : "Levar a bolsa " + R$(x.idaVolta ? x.idaVolta.volta : 0)) + " e levar e buscar a câmara " + R$(+tc.valor || 0) + ". Valor estimado, que pode mudar para mais ou para menos no dia."; }
     const on = x.fixo || M.has(x.k);
@@ -459,10 +462,19 @@ function pintarOrcamento() {
   return topo(true) + '<div class="cx"><h2>O que está incluído</h2>' + itens +
     (O.semTestes ? caixaTermo() : "") +
     '<div class="tot"><span>Total</span><span>' + R$(total()) + "</span></div>" +
-    '<p style="font-size:13.5px;color:var(--tinta2);margin:6px 0 0">No Pix, 10% de desconto: ' + R$(total() * 0.9) + "</p></div>" +
+    (descValor() > 0 ? '<p style="font-size:13.5px;color:var(--tinta2);margin:6px 0 0">No Pix, com desconto de ' + R$(descValor()) + ', fica ' + R$(pixValor(total())) + ".</p>" : "") + "</div>" +
+    cxClinica() +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
     '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar"' + (termoPendente() ? " disabled" : "") + ">" + (termoPendente() ? "Aguardando o termo" : "Aceitar o orçamento") + "</button></div>" +
     '<p class="rod">Dúvidas, fale com o CVH pelo WhatsApp.</p>';
+}
+// transporte calculado pela equipe do CVH pela clínica que já conhece: o responsável confirma que a transfusão vai ser mesmo lá
+const cliPergunta = () => !!(O.transporte && O.transporte.pelaEquipe && O.transporte.situacao === "calculado" && !(O.resposta || {}).aceitoEm);
+function cxClinica() {
+  if (!cliPergunta()) return "";
+  const T = O.transporte, ok = O.cadastro.clinicaConfirmada;
+  return '<div class="cx' + (ok ? "" : " atn") + '" id="cxCli"><h2>Clínica da transfusão</h2><p style="margin:0">O transporte foi calculado para <b>' + esc(T.clinica) + "</b>" + (T.endereco ? " (" + esc(T.endereco) + ")" : "") + ".</p>" +
+    (ok ? '<p class="ok" style="margin:10px 0 0">Confirmado. A transfusão vai ser nessa clínica.</p>' : '<p style="margin:8px 0 0">A transfusão vai ser mesmo nessa clínica? Confira se não mudou.</p><div class="bts"><button class="btn" data-a="cli-sim">Sim, é nessa clínica</button><button class="btn sec" data-a="cli-nao">Não, mudou</button></div>') + "</div>";
 }
 // sem os testes: aviso, prazo da tipagem pela espécie e as duas assinaturas do termo (responsável e médico veterinário)
 const diasTipagem = () => /gat|fel/i.test(O.esp || "") ? 30 : 60;
@@ -534,7 +546,7 @@ function pintarPagamento() {
   const t = O.resposta.total || total();
   return topo() + '<div class="cx"><h2>Orçamento aceito ✓</h2><p style="margin:0;font-size:14.5px">Agora escolha como vai pagar. O pagamento é feito antes de o CVH buscar a amostra.</p>' + '<p class="aviso">O pagamento não é feito dentro deste link. O Pix vai para a chave CNPJ do CVH, que aparece aqui. O crédito em até 3 vezes é pago no banco Stone, por um botão que aparece aqui ' + (O.linkBancoPronto ? "assim que você escolher o crédito" : "assim que o CVH gerar o link de pagamento") + '.</p>' +
     '<div class="tot"><span>Total</span><span>' + R$(t) + "</span></div></div>" +
-    '<div class="bts"><button class="btn" data-a="pix">Pix · ' + R$(t * 0.9) + '<br><small style="font-weight:600">10% de desconto</small></button><button class="btn sec" data-a="credito">Crédito em 3 vezes<br><small style="font-weight:600">3 × ' + R$(t / 3) + "</small></button></div>" +
+    '<div class="bts"><button class="btn" data-a="pix">Pix · ' + R$(pixValor(t)) + (descValor() > 0 ? '<br><small style="font-weight:600">desconto de ' + R$(descValor()) + '</small>' : "") + '</button><button class="btn sec" data-a="credito">Crédito em 3 vezes<br><small style="font-weight:600">3 × ' + R$(t / 3) + "</small></button></div>" +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
     '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="conferir">Voltar e conferir o orçamento</button></div>';
 }
@@ -545,7 +557,7 @@ function pintarPago() {
     '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="trocar">Prefiro pagar no Pix</button></div>';
   if (p.forma === "credito") return topo() + '<div class="cx"><h2>Link de pagamento pedido ✓</h2><p style="margin:0">Estamos gerando o seu link de pagamento pelo banco Stone (3 vezes no crédito, ' + R$(p.valor) + "). Aguarde um instante nesta página. Assim que o link ficar pronto, ele aparece aqui para você pagar e também enviamos pelo WhatsApp.</p><p style=\"margin:10px 0 0\">Assim que o pagamento for feito, envie o comprovante para confirmarmos e seguirmos com o atendimento.</p></div>" +
     '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="trocar">Prefiro pagar no Pix</button></div>';
-  return topo() + '<div class="cx"><h2>Pagamento por Pix</h2><p style="margin:0">Valor com 10% de desconto: <b>' + R$(p.valor) + "</b></p>" +
+  return topo() + '<div class="cx"><h2>Pagamento por Pix</h2><p style="margin:0">Valor no Pix, já com o desconto, <b>' + R$(p.valor) + "</b>.</p>" +
     (O.pix ? '<label>Chave Pix do CVH (CNPJ)</label><div class="pix" id="pix">' + esc(O.pix) + '</div><div class="bts" style="grid-template-columns:1fr 1fr"><button class="btn" data-a="copiar">Copiar a chave</button><button class="btn sec" data-a="trocar">Prefiro o crédito</button></div>' : '<p class="aviso">O CVH envia a chave Pix pelo WhatsApp.</p>') +
     '<p style="font-size:14px;color:var(--tinta2);margin:12px 0 0">Depois de pagar, mande o comprovante pelo WhatsApp do CVH. Assim que o pagamento for confirmado, seguimos com o atendimento.</p></div>';
 }
@@ -587,6 +599,9 @@ document.addEventListener("change", (e) => { const t = e.target;
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]"); if (!b || b.dataset.a === "ck") return; const a = b.dataset.a; erro = "";
   if (a === "add") { M.add(b.dataset.v); return pintar(); }
+  if (a === "cli-sim") { O.cadastro.clinica = O.transporte.clinica; O.cadastro.clinicaConfirmada = true; return pintar(); }
+  if (a === "cli-nao") { TX.clinica = ""; erro = ""; tela = "taxa"; return pintar(); }
+  if (a === "aceitar" && cliPergunta() && !O.cadastro.clinicaConfirmada) { erro = "Confirme a clínica da transfusão, logo acima."; pintar(); const c = $("#cxCli"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
   if (a === "aceitar") { if (trFalta()) { if (trCalc()) { erro = "Aguarde o valor do transporte. Ele aparece aqui assim que o CVH calcular."; return pintar(); } erro = "Antes de aceitar, calcule a taxa de transporte."; tela = "taxa"; return pintar(); } tela = "cadastro"; return pintar(); }
   if (a === "taxa") { if (!TX.clinica) TX.clinica = O.clinica || ""; tela = "taxa"; return pintar(); }
   if (a === "tx-modo") { lerTaxa(); TX.modo = b.dataset.v; return pintar(); }
@@ -595,7 +610,7 @@ document.addEventListener("click", async (e) => {
     if (TX.modo === "endereco" && !TX.endereco) { erro = "Informe o endereço da clínica."; return pintar(); }
     if (TX.modo === "maps" && !/^https?:\/\//.test(TX.maps)) { erro = "Cole o link do Google Maps da clínica."; return pintar(); }
     if (TX.modo === "nome" && !TX.cidade) { erro = "Informe a cidade ou o bairro da clínica."; return pintar(); }
-    b.disabled = true; try { const r = await srv("fxOrcResponder", K, Object.assign({ acao: "transporte" }, TX)); O.transporte = r.transporte; O.clinica = TX.clinica; O.cadastro.clinica = TX.clinica; tela = "orcamento"; } catch (x) { erro = x.message; b.disabled = false; }
+    b.disabled = true; try { const r = await srv("fxOrcResponder", K, Object.assign({ acao: "transporte" }, TX)); O.transporte = r.transporte; if (r.itens) O.itens = r.itens; O.cadastro.clinicaConfirmada = false; O.clinica = TX.clinica; O.cadastro.clinica = TX.clinica; tela = "orcamento"; } catch (x) { erro = x.message; b.disabled = false; }
     return pintar(); }
   if (a === "recusar") { tela = "recusa"; return pintar(); }
   if (a === "cirSim" || a === "cirNao") { O.cadastro = Object.assign(O.cadastro, lerCadastro(), { cirTem: a === "cirSim" }); return pintar(); }
