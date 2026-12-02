@@ -145,6 +145,7 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}
 .fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
 .fl-op{display:flex;flex-direction:column;gap:6px;grid-column:1 / -1}.fl-op>span{font-size:13px}.fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips button{font:inherit;font-size:15px;min-width:54px;padding:8px 10px;border-radius:999px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;cursor:pointer}.fl-chips button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}
+.fl-outro{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px;max-width:220px}.fl-pv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px}.fl-pv label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-pf{display:flex;gap:6px}.fl-pf .fl-in{flex:1;min-width:0}.fl-cam{font-size:18px;padding:0 12px;border-radius:10px;border:1px solid #C6B098;background:#EEE5DB;cursor:pointer}.fl-vc{color:#7a6a5e;font-size:12.5px}
 .bts-iguais{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
 .ex-multi{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-bottom:10px}.ex-chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}.ex-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border:1.5px solid;border-radius:999px;background:#fff;font-size:13px}.ex-chip i{width:9px;height:9px;border-radius:50%}.ex-chip button{border:0;background:#EEE5DB;color:#5F130F;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:15px;line-height:1}
 .ex-add{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1;min-width:240px}.ex-add select{font:inherit;padding:8px;border:1px solid #C6B098;border-radius:10px}
@@ -437,10 +438,14 @@ function avisarAba() { ponte("qcAba", S.aba).catch(() => {}); }
 // faixa da fita de pH: só tocar
 // o controle do CP começou com a planilha de validação (primeira bolsa 544-4, de 20/10/2026): antes disso não se media pH nem swirling
 const INICIO_CQ = "2026-10-20";
-const PH_OP = ["6.0", "6.2", "6.4", "6.6", "6.8", "7.0", "7.2", "7.4", "7.6", "7.8", "8.0"];
+// fita de pH: 6, 7 ou 8 por toque; "outro" abre o campo para digitar (ex.: 6,5)
+const PH_OP = ["6", "7", "8", "outro"];
 function faltas() {
   const L = [], semD = (x) => String((x && x.semDado) || "").split(",");
   [...new Set(S.regs.filter((r) => r.componente === "CP" && String(r.data) >= INICIO_CQ).map((r) => r.bolsa).concat((CTX.cpColetas || []).map((x) => x.coleta)))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
+    // volume: sem volume informado, sem peso e sem o volume da produção, o CP fica só com a estimativa das plaquetas e sem leucócitos
+    const semVol = r ? !volume(r) && d.peso !== "nr" && d.volume !== "nr" : !((CTX.cpColetas || []).find((y) => y.coleta === b && num(y.volume) > 0));
+    if (semVol) f.push(["peso", "Peso da bolsa de CP (g)", "peso", "CP"]);
     if (d.ph == null || d.ph === "") f.push(["ph", "pH", PH_OP, "CP"]); if (!d.swirling) f.push(["swirling", "Swirling", ["presente", "ausente"], "CP"]);
     if (f.length) L.push({ b, comp: "CP", data: r ? r.data : ((CTX.cpColetas || []).find((x) => x.coleta === b) || {}).data || dataColeta(b) || "", f, over: !d.overnight }); });
   S.sag.filter((x) => String(x.data || dataColeta(x.bolsa) || "9") >= INICIO_CQ).forEach((x) => { const f = [];
@@ -452,7 +457,8 @@ function telaFalta() {
   const L = faltas(); if (!L.length) return cartao("Falta lançar", "", '<p class="vazio">Nada faltando. Tudo o que é digitado já foi lançado.</p>');
   return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é digitado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão. Se um dado não existe, digite nr.",
     L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
-      ? `<div class="fl-op"><span>${rot}</span><input type="hidden" class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" value=""><div class="fl-chips">${tp.concat(["nr"]).map((o) => `<button type="button" data-a="flOp" data-v="${o}">${o === "nr" ? "não feito" : o.replace(".", ",")}</button>`).join("")}</div></div>`
+      ? `<div class="fl-op"><span>${rot}</span><input type="hidden" class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" value=""><div class="fl-chips">${tp.concat(["nr"]).map((o) => `<button type="button" data-a="flOp" data-v="${o}">${o === "nr" ? "não feito" : o === "outro" ? "outro valor" : o.replace(".", ",")}</button>`).join("")}</div>${tp.includes("outro") ? '<input class="fl-outro" inputmode="decimal" placeholder="digite o pH, ex.: 6,5" hidden>' : ""}</div>`
+      : tp === "peso" ? `<div class="fl-op fl-peso"><span>Volume do CP</span><div class="fl-pv"><label>Peso da bolsa (g)<span class="fl-pf"><input id="flP${i}" class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="peso" data-alvo="CP" placeholder="digite ou foto"><button type="button" class="fl-cam" data-a="flFoto" data-v="flP${i}" aria-label="Foto do visor da balança">📷</button></span></label><label>ou o volume (mL)<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="volume" data-alvo="CP" placeholder="digite"></label></div><small class="fl-vc" data-p="flP${i}">O volume sai do peso pela tara (${fmt(S.P.taraCP, 0)} g) e pela densidade do CP. Sem o peso, as plaquetas usam o volume médio e os leucócitos ficam sem cálculo.</small></div>`
       : `<label>${rot}<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" placeholder="digite"></label>`).join("")}</div>
       <button class="btn peq" data-a="flSalvar" data-v="${i}"${x.over ? ' data-over="1"' : ""}>Salvar ${esc(x.b)}</button></div>`).join(""));
 }
@@ -466,6 +472,28 @@ async function salvarFalta(bt) {
     if (bt.dataset.over) await gravarCelula(bt, ins[0].dataset.b, "overnight", "CP", "sim");
     toast("Salvo na planilha."); pintar();
   } catch (e) { toast(e.message, 7000); bt.disabled = false; }
+}
+// Falta lançar: o pH digitado em "outro valor" e o volume estimado enquanto se digita o peso
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t.classList && t.classList.contains("fl-outro")) { t.closest(".fl-op").querySelector(".fl-in").value = t.value.trim(); return; }
+  if (t.id && /^flP\d+$/.test(t.id)) { const sm = document.querySelector('.fl-vc[data-p="' + t.id + '"]'), p = num(t.value); if (sm) sm.textContent = p != null && p > S.P.taraCP ? "Volume estimado " + fmt((p - S.P.taraCP) / S.P.densCP, 0) + " mL (tara " + fmt(S.P.taraCP, 0) + " g, densidade " + fmt(S.P.densCP, 2) + ")." : p != null ? "O peso precisa ser maior que a tara da bolsa (" + fmt(S.P.taraCP, 0) + " g)." : ""; }
+});
+// peso pela foto do visor da balança (a mesma leitura da produção): o número entra no campo para conferir
+let FL_FOTO = "";
+async function flPesoFoto(file) {
+  const campo = $("#" + FL_FOTO); if (!campo || !file) return;
+  toast("Lendo o peso…", 20000);
+  try {
+    const img = await new Promise((ok, erro) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
+    const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const r = await ponte("iaRapida", "balanca", "image/jpeg", cv.toDataURL("image/jpeg", 0.7).split(",")[1]);
+    let g = num(r && r.peso); if (g != null && /kg/i.test((r && r.unidade) || "")) g = g * 1000;
+    if (!r || !r.legivel || g == null) throw new Error("Não deu para ler o visor. Tire outra foto, de frente e sem reflexo, ou digite o peso.");
+    campo.value = Math.round(g * 10) / 10; campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
+    toast("Peso identificado: " + fmt(g, g % 1 ? 1 : 0) + " g. Confira antes de salvar.", 6000);
+  } catch (e) { toast(e.message || String(e), 6000); }
 }
 function pintarAba() { avisarAba(); const f = { falta: telaFalta, geral: telaGeral, ch: () => telaComp(["CH", "CHD"]), cp: () => telaComp(["CP"]), plasma: () => telaComp(["PFC", "PC", "PIC", "CRIO"]), rend: telaRend, sag: telaSag, bolsas: telaBolsas, refs: telaRefs, explorar: telaExplorar, planilhas: telaPlanilhas }[S.aba]; $("#conteudo").innerHTML = f(); }
 const cartao = (t, sub, corpo, extra) => `<section class="cx">${extra ? '<div class="cab-it"><h2>' + t + "</h2>" + extra + "</div>" : "<h2>" + t + "</h2>"}${sub ? '<p class="sub">' + sub + "</p>" : ""}${corpo}</section>`;
@@ -1225,7 +1253,10 @@ document.addEventListener("click", (ev) => {
   if (a === "exmTira") { S.ex.multi = (S.ex.multi || []).filter((x) => x !== v); return pintarAba(); }
   if (a === "exmLimpa") { S.ex.multi = []; return pintarAba(); }
   if (a === "exOrd") { S.ex.ordem = v; const y = window.scrollY; pintarAba(); window.scrollTo(0, y); return; }
-  if (a === "flOp") { const g = b.closest(".fl-op"); g.querySelectorAll("[data-a=flOp]").forEach((x) => x.classList.toggle("on", x === b)); g.querySelector(".fl-in").value = v; return; }
+  if (a === "flOp") { const g = b.closest(".fl-op"), o = g.querySelector(".fl-outro"); g.querySelectorAll("[data-a=flOp]").forEach((x) => x.classList.toggle("on", x === b));
+    if (o) { o.hidden = v !== "outro"; if (v === "outro") { g.querySelector(".fl-in").value = o.value; o.focus(); return; } }
+    g.querySelector(".fl-in").value = v; return; }
+  if (a === "flFoto") { FL_FOTO = v; let c = $("#flCam"); if (!c) { document.body.insertAdjacentHTML("beforeend", '<input type="file" id="flCam" accept="image/*" capture="environment" hidden>'); c = $("#flCam"); c.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; flPesoFoto(f); }); } c.click(); return; }
   else if (a === "per") { S.periodo = v; pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
   else if (a === "bolsa") abrirBolsa(v);
