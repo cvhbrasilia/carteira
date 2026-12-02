@@ -148,6 +148,7 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .bts-iguais{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
 .ex-multi{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-bottom:10px}.ex-chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}.ex-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border:1.5px solid;border-radius:999px;background:#fff;font-size:13px}.ex-chip i{width:9px;height:9px;border-radius:50%}.ex-chip button{border:0;background:#EEE5DB;color:#5F130F;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:15px;line-height:1}
 .ex-add{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1;min-width:240px}.ex-add select{font:inherit;padding:8px;border:1px solid #C6B098;border-radius:10px}
+.tab-fixa{max-height:72vh;overflow:auto;border:1px solid #EEE5DB;border-radius:10px}.tab-fixa table{border-collapse:separate;border-spacing:0}.tab-fixa th{position:sticky;top:0;z-index:2;background:#EEE5DB;box-shadow:0 1px 0 #C6B098}.tab-fixa td:first-child,.tab-fixa th:first-child{position:sticky;left:0;background:#fff;z-index:1}.tab-fixa th:first-child{z-index:3;background:#EEE5DB}.ex-ord{margin:10px 0 8px;max-width:520px}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -923,6 +924,8 @@ function telaExplorar() {
     <details class="ex-bol"><summary>Bolsas incluídas (${bs.length} de ${todas.length})</summary><div class="ex-fil">${todas.map((b) => `<button class="${E.fora[b] ? "" : "on"}" data-a="exbol" data-v="${esc(b)}">${esc(b)}</button>`).join("")}<button data-a="exbol" data-v="*">${Object.keys(E.fora).length ? "incluir todas" : "tirar todas"}</button></div></details>`);
   return multiEx(bs) + h + resultadoEx(bs);
 }
+// ordem das tabelas do Explorar: mais novas primeiro (padrão) ou mais antigas primeiro
+const ordemBts = () => `<div class="bts-iguais ex-ord"><button class="btn peq ${S.ex.ordem === "antiga" ? "sec" : ""}" data-a="exOrd" data-v="nova">Mais novas primeiro</button><button class="btn peq ${S.ex.ordem === "antiga" ? "" : "sec"}" data-a="exOrd" data-v="antiga">Mais antigas primeiro</button></div>`;
 // vários parâmetros juntos: vai acrescentando quantos quiser; cada um ganha uma faixa no gráfico (mesmas bolsas no eixo horizontal) e uma coluna na tabela
 function multiEx(bs) {
   const E = S.ex; E.multi = E.multi || [];
@@ -954,8 +957,8 @@ function multiEx(bs) {
   g += "</svg>";
   // tabela: uma linha por bolsa, uma coluna por parâmetro, com média e mediana no fim
   const st = (k) => { const v = linhas.map((l) => l.v[k]).filter((x) => typeof x === "number" && !isNaN(x)).sort((a, b) => a - b); if (!v.length) return ["", "", 0]; const m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; return [fmt(media(v), 2), fmt(m, 2), v.length]; };
-  const tb = '<div class="tab-sc"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th>' + sel.map((id) => `<th>${esc(rot(VAR[id]))}</th>`).join("") + "</tr>" +
-    linhas.map((l) => `<tr class="pt" data-bolsa="${esc(l.b)}"><td style="white-space:nowrap"><b>${esc(l.b)}</b></td><td style="white-space:nowrap">${esc(br(l.d))}</td>` + l.v.map((v) => `<td>${v == null ? "" : typeof v === "number" ? fmt(v, 2) : esc(String(v))}</td>`).join("") + "</tr>").join("") +
+  const tb = ordemBts() + '<div class="tab-fixa"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th>' + sel.map((id) => `<th>${esc(rot(VAR[id]))}</th>`).join("") + "</tr>" +
+    (E.ordem === "antiga" ? linhas : linhas.slice().reverse()).map((l) => `<tr class="pt" data-bolsa="${esc(l.b)}"><td style="white-space:nowrap"><b>${esc(l.b)}</b></td><td style="white-space:nowrap">${esc(br(l.d))}</td>` + l.v.map((v) => `<td>${v == null ? "" : typeof v === "number" ? fmt(v, 2) : esc(String(v))}</td>`).join("") + "</tr>").join("") +
     `<tr class="pr"><td colspan="2">Média</td>${sel.map((_, k) => `<td>${st(k)[0]}</td>`).join("")}</tr><tr class="pr"><td colspan="2">Mediana</td>${sel.map((_, k) => `<td>${st(k)[1]}</td>`).join("")}</tr><tr class="pr"><td colspan="2">Bolsas com o dado</td>${sel.map((_, k) => `<td>${st(k)[2]}</td>`).join("")}</tr></table></div>`;
   // correlação entre os parâmetros numéricos (r de Pearson, só com 4 bolsas ou mais em comum)
   const numIdx = sel.map((id, k) => VAR[id].tipo === "num" ? k : -1).filter((k) => k >= 0);
@@ -1010,8 +1013,8 @@ function resultadoEx(bs) {
     if (X.tipo === "num" && vs.length) { const l = pts.map((p) => ({ v: p.x, ok: null, bolsa: p.bolsa, data: p.data, tt: "Bolsa " + p.bolsa + " · " + fmt(p.x, 2) })).sort((a, b) => a.data.localeCompare(b.data)); graf = grafPontos(l, { titulo: X.nome, linha: true }); resumo = `<p class="nota">${vs.length} bolsas · média ${fmt(media(vs), 2)} · menor ${fmt(Math.min(...vs), 2)} · maior ${fmt(Math.max(...vs), 2)}</p>`; }
     else { const c = {}; pts.forEach((p) => { c[p.x] = (c[p.x] || 0) + 1; }); graf = grafBarras(Object.keys(c).map((k) => ({ bolsa: X.id === "mes" ? mesTxt(k) : k, v: c[k], txt: c[k] + (c[k] === 1 ? " bolsa" : " bolsas") })), {}); }
   }
-  const tabela = '<div class="tab-sc"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th><th>' + esc(rot(X)) + "</th>" + (Y ? "<th>" + esc(rot(Y)) + "</th>" : "") + (G ? "<th>" + esc(G.nome) + "</th>" : "") + "</tr>" +
-    pts.slice().sort((a, b) => b.data.localeCompare(a.data)).map((p) => `<tr class="cl" data-a="bolsa" data-v="${esc(p.bolsa)}"><td><b>${esc(p.bolsa)}</b></td><td>${br(p.data)}</td><td>${X.tipo === "num" ? fmt(p.x, 2) : X.tipo === "data" ? br(p.x) : esc(X.id === "mes" ? mesTxt(p.x) : p.x)}</td>${Y ? `<td>${Y.tipo === "num" ? fmt(p.y, 2) : esc(p.y)}</td>` : ""}${G ? `<td>${esc(p.g == null ? "–" : G.id === "mes" ? mesTxt(p.g) : p.g)}</td>` : ""}</tr>`).join("") + "</table></div>";
+  const tabela = ordemBts() + '<div class="tab-fixa"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th><th>' + esc(rot(X)) + "</th>" + (Y ? "<th>" + esc(rot(Y)) + "</th>" : "") + (G ? "<th>" + esc(G.nome) + "</th>" : "") + "</tr>" +
+    pts.slice().sort((a, b) => S.ex.ordem === "antiga" ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data)).map((p) => `<tr class="cl" data-a="bolsa" data-v="${esc(p.bolsa)}"><td><b>${esc(p.bolsa)}</b></td><td>${br(p.data)}</td><td>${X.tipo === "num" ? fmt(p.x, 2) : X.tipo === "data" ? br(p.x) : esc(X.id === "mes" ? mesTxt(p.x) : p.x)}</td>${Y ? `<td>${Y.tipo === "num" ? fmt(p.y, 2) : esc(p.y)}</td>` : ""}${G ? `<td>${esc(p.g == null ? "–" : G.id === "mes" ? mesTxt(p.g) : p.g)}</td>` : ""}</tr>`).join("") + "</table></div>";
   return cartao(Y ? esc(X.nome) + " × " + esc(Y.nome) : esc(X.nome), "", graf + lg + resumo, '<button class="info" data-a="excsv">Baixar planilha</button>') + cartao("Bolsas do gráfico", "Toque numa linha para abrir a bolsa.", tabela);
 }
 function csvEx() {
@@ -1214,6 +1217,7 @@ document.addEventListener("click", (ev) => {
   if (a === "flSalvar") return salvarFalta(b);
   if (a === "exmTira") { S.ex.multi = (S.ex.multi || []).filter((x) => x !== v); return pintarAba(); }
   if (a === "exmLimpa") { S.ex.multi = []; return pintarAba(); }
+  if (a === "exOrd") { S.ex.ordem = v; const y = window.scrollY; pintarAba(); window.scrollTo(0, y); return; }
   if (a === "flOp") { const g = b.closest(".fl-op"); g.querySelectorAll("[data-a=flOp]").forEach((x) => x.classList.toggle("on", x === b)); g.querySelector(".fl-in").value = v; return; }
   else if (a === "per") { S.periodo = v; pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
