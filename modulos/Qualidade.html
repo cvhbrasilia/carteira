@@ -146,6 +146,8 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
 .fl-op{display:flex;flex-direction:column;gap:6px;grid-column:1 / -1}.fl-op>span{font-size:13px}.fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips button{font:inherit;font-size:15px;min-width:54px;padding:8px 10px;border-radius:999px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;cursor:pointer}.fl-chips button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}
 .bts-iguais{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.ex-multi{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-bottom:10px}.ex-chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}.ex-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border:1.5px solid;border-radius:999px;background:#fff;font-size:13px}.ex-chip i{width:9px;height:9px;border-radius:50%}.ex-chip button{border:0;background:#EEE5DB;color:#5F130F;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:15px;line-height:1}
+.ex-add{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1;min-width:240px}.ex-add select{font:inherit;padding:8px;border:1px solid #C6B098;border-radius:10px}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -886,12 +888,12 @@ const VARS = [
     ["tempo", "Tempo de coleta", "min", "num", (b) => { const r = regDe(b, "ST"), d = doacaoDe(b); return r && num(r.dados.duracao) != null ? num(r.dados.duracao) : d ? num(d.tempo) : null; }]]],
   ["Doador", [["doaHt", "Ht do doador, Hemochromax", "%", "num", (b) => { const s = regDe(b, "ST"), d = doacaoDe(b); return s && num(s.dados.htColeta) != null ? num(s.dados.htColeta) : d ? num(d.ht) : null; }],
     ["doaHb", "Hb do doador, Hemochromax", "g/dL", "num", (b) => { const d = doacaoDe(b); return d ? num(d.hb) : null; }],
-    ["doaHtP", "Ht do doador, ProCyte", "%", "num", vH("DOA", "HCT")],
+    ["doaHtP", "Ht do doador, ProCyte", "%", "num", (b) => htDoaPro(b)], ["doaHtC", "Ht do doador, Citopet", "%", "num", (b) => htDoaCito(b)],
     ["doaPlq", "Plaquetas do doador", "mil/µL", "num", vH("DOA", "PLQ")], ["doaWbc", "Leucócitos do doador", "mil/µL", "num", vH("DOA", "WBC")]]],
   ["Sangue total", [["stHt", "Ht do ST", "%", "num", vH("ST", "HCT")], ["stHb", "Hb do ST", "g/dL", "num", vH("ST", "HGB")], ["stVcm", "VCM do ST", "fL", "num", vH("ST", "VCM")], ["stPlq", "Plaquetas do ST", "mil/µL", "num", vH("ST", "PLQ")], ["stWbc", "Leucócitos do ST", "mil/µL", "num", vH("ST", "WBC")]]],
   ["Concentrado de hemácias", [["chHt", "Ht do CH (usado no controle)", "%", "num", (b) => { const r = regDe(b, "CH") || regDe(b, "CHD"), h = r && htCH(r); return h ? h.v : null; }],
     ["chHtP", "Ht do CH no ProCyte", "%", "num", vH("CH", "HCT")], ["chMicro", "Micro-hematócrito do CH", "%", "num", (b) => { const r = regDe(b, "CH"), s = sagDe(b); return r && num(r.dados.microHt) != null ? num(r.dados.microHt) : s ? num(s.htFinalMicro) : null; }],
-    ["chHb", "Hb por unidade", "g", "num", vA("CH", "ch_hb")], ["chVol", "Volume do CH", "mL", "num", vV("CH")], ["chVcm", "VCM do CH", "fL", "num", vH("CH", "VCM")], ["chChcm", "CHCM do CH", "g/dL", "num", vH("CH", "CHCM")],
+    ["chHb", "Hb por unidade", "g", "num", vA("CH", "ch_hb")], ["chVol", "Volume do CH", "mL", "num", vV("CH")], ["chVcm", "VCM do CH", "fL", "num", vH("CH", "VCM")], ["chChcm", "CHCM do CH", "g/dL", "num", vH("CH", "CHCM")], ["chPlq", "Plaquetas remanescentes no CH com SAG", "mil/µL", "num", vH("CH", "PLQ")],
     ["chSag", "SAG adicionado", "mL", "num", (b) => { const s = sagDe(b); return s && num(s.pesoFinal) != null && num(s.pesoCH) != null ? num(s.pesoFinal) - num(s.pesoCH) : null; }],
     ["chHem", "Hemólise do CH", "%", "num", vA("CH", "ch_hem")], ["recHb", "Hb recuperada no CH", "%", "num", (b) => rendimento(b).recHb],
     ["chSol", "Solução do CH", "", "cat", (b) => { const r = regDe(b, "CH") || regDe(b, "CHD"); return r ? r.dados.solucao || "SAG" : null; }]]],
@@ -917,7 +919,48 @@ function telaExplorar() {
     <div class="grade ex-sel"><label>Eixo horizontal<select id="exX">${opVar(E.x)}</select></label><label>Eixo vertical<select id="exY">${opVar(E.y, "nenhum, só a distribuição")}</select></label><label class="larga">Separar por<select id="exG">${opVar(E.g, "sem grupos", true)}</select></label></div>
     <div class="ex-fil"><b>Meses</b>${ms.map((m) => `<button class="${E.meses.includes(m) ? "on" : ""}" data-a="exmes" data-v="${m}">${mesTxt(m)}</button>`).join("")}${E.meses.length ? '<button data-a="exmes" data-v="">todos</button>' : ""}</div>
     <details class="ex-bol"><summary>Bolsas incluídas (${bs.length} de ${todas.length})</summary><div class="ex-fil">${todas.map((b) => `<button class="${E.fora[b] ? "" : "on"}" data-a="exbol" data-v="${esc(b)}">${esc(b)}</button>`).join("")}<button data-a="exbol" data-v="*">${Object.keys(E.fora).length ? "incluir todas" : "tirar todas"}</button></div></details>`);
-  return h + resultadoEx(bs);
+  return multiEx(bs) + h + resultadoEx(bs);
+}
+// vários parâmetros juntos: vai acrescentando quantos quiser; cada um ganha uma faixa no gráfico (mesmas bolsas no eixo horizontal) e uma coluna na tabela
+function multiEx(bs) {
+  const E = S.ex; E.multi = E.multi || [];
+  const sel = E.multi.filter((id) => VAR[id] && VAR[id].tipo !== "data");
+  const nr = (v) => v === "nr" || v === "" ? null : v, rot = (v) => v.nome + (v.un ? " (" + v.un + ")" : "");
+  let h = `<div class="ex-multi"><div class="ex-chips">${sel.map((id, i) => `<span class="ex-chip" style="border-color:${COR_G[i % COR_G.length]}"><i style="background:${COR_G[i % COR_G.length]}"></i>${esc(rot(VAR[id]))}<button data-a="exmTira" data-v="${id}" aria-label="Tirar">×</button></span>`).join("")}</div>
+    <label class="ex-add">Acrescentar parâmetro<select id="exAdd"><option value="">escolha</option>${opVar("", "")}</select></label>${sel.length ? '<button class="btn sec peq" data-a="exmLimpa">Limpar</button>' : ""}</div>`;
+  if (!sel.length) return cartao("Vários parâmetros juntos", "Acrescente quantos parâmetros quiser. Cada um entra no gráfico, alinhado pelas mesmas bolsas, e na tabela, para avaliar em conjunto.", h);
+  const linhas = bs.map((b) => ({ b, d: dataColeta(b), v: sel.map((id) => nr(VAR[id].f(b))) })).filter((l) => l.v.some((x) => x != null));
+  if (!linhas.length) return cartao("Vários parâmetros juntos", "", h + '<p class="nota">Nenhuma bolsa tem esses parâmetros no período. Inclua mais meses.</p>');
+  // gráfico: uma faixa por parâmetro, cada uma com a sua escala
+  const W = 680, ml = 150, mr = 12, fh = 74, gap = 10, mb = 46, Hh = sel.length * (fh + gap) + mb, n = linhas.length, xp = (i) => ml + (n === 1 ? (W - ml - mr) / 2 : (W - ml - mr) * i / (n - 1));
+  let g = `<svg class="graf" viewBox="0 0 ${W} ${Hh}">`;
+  sel.forEach((id, k) => { const V = VAR[id], cor = COR_G[k % COR_G.length], top = k * (fh + gap), num_ = V.tipo === "num";
+    g += `<rect x="${ml}" y="${top}" width="${W - ml - mr}" height="${fh}" fill="#FBF8F4" stroke="#EEE5DB"/><text x="${ml - 8}" y="${top + fh / 2 - 4}" text-anchor="end" font-weight="700" fill="${cor}">${esc(V.nome.length > 26 ? V.nome.slice(0, 25) + "…" : V.nome)}</text><text x="${ml - 8}" y="${top + fh / 2 + 12}" text-anchor="end">${esc(V.un || "")}</text>`;
+    if (num_) { const vs = linhas.map((l) => l.v[k]).filter((x) => x != null && !isNaN(x)); if (!vs.length) return;
+      let lo = Math.min(...vs), hi = Math.max(...vs); (LIM_EX()[id] || []).forEach((v) => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); const pd = (hi - lo) * 0.15 || Math.abs(hi) * 0.1 || 1; lo -= pd; hi += pd;
+      const yp = (v) => top + fh - 6 - (fh - 12) * (v - lo) / (hi - lo);
+      (LIM_EX()[id] || []).forEach((v) => { if (v != null) g += `<line x1="${ml}" x2="${W - mr}" y1="${yp(v)}" y2="${yp(v)}" stroke="#A83D3D" stroke-dasharray="4 3"/>`; });
+      g += `<text x="${W - mr - 4}" y="${top + 11}" text-anchor="end">${fmt(hi - pd, 1)}</text><text x="${W - mr - 4}" y="${top + fh - 3}" text-anchor="end">${fmt(lo + pd, 1)}</text>`;
+      let path = ""; linhas.forEach((l, i) => { const v = l.v[k]; if (v == null || isNaN(v)) { path += " "; return; } path += (path.trim() && !path.endsWith(" ") ? " L" : " M") + xp(i).toFixed(1) + " " + yp(v).toFixed(1); });
+      g += `<path d="${path.trim()}" fill="none" stroke="${cor}" stroke-width="1.5" opacity=".55"/>`;
+      linhas.forEach((l, i) => { const v = l.v[k]; if (v == null || isNaN(v)) return; g += `<g><title>Bolsa ${esc(l.b)} · ${esc(V.nome)} ${fmt(v, 2)}</title><circle class="pt" data-bolsa="${esc(l.b)}" cx="${xp(i)}" cy="${yp(v)}" r="4" fill="${cor}"/></g>`; });
+    } else { const cats = [...new Set(linhas.map((l) => l.v[k]).filter((x) => x != null).map(String))].sort(), yc = (c) => top + 10 + (fh - 20) * (cats.length === 1 ? 0.5 : cats.indexOf(c) / (cats.length - 1));
+      cats.forEach((c) => { g += `<text x="${W - mr - 4}" y="${yc(c) + 4}" text-anchor="end">${esc(c)}</text>`; });
+      linhas.forEach((l, i) => { const v = l.v[k]; if (v == null) return; g += `<g><title>Bolsa ${esc(l.b)} · ${esc(V.nome)} ${esc(String(v))}</title><circle class="pt" data-bolsa="${esc(l.b)}" cx="${xp(i)}" cy="${yc(String(v))}" r="4" fill="${cor}"/></g>`; }); }
+  });
+  const passo = Math.max(1, Math.ceil(n / 14)); linhas.forEach((l, i) => { if (i % passo === 0 || i === n - 1) g += `<text x="${xp(i)}" y="${Hh - mb + 16}" text-anchor="end" transform="rotate(-40 ${xp(i)} ${Hh - mb + 16})">${esc(l.b)}</text>`; });
+  g += "</svg>";
+  // tabela: uma linha por bolsa, uma coluna por parâmetro, com média e mediana no fim
+  const st = (k) => { const v = linhas.map((l) => l.v[k]).filter((x) => typeof x === "number" && !isNaN(x)).sort((a, b) => a - b); if (!v.length) return ["", "", 0]; const m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; return [fmt(media(v), 2), fmt(m, 2), v.length]; };
+  const tb = '<div class="tab-sc"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th>' + sel.map((id) => `<th>${esc(rot(VAR[id]))}</th>`).join("") + "</tr>" +
+    linhas.map((l) => `<tr class="pt" data-bolsa="${esc(l.b)}"><td style="white-space:nowrap"><b>${esc(l.b)}</b></td><td style="white-space:nowrap">${esc(br(l.d))}</td>` + l.v.map((v) => `<td>${v == null ? "" : typeof v === "number" ? fmt(v, 2) : esc(String(v))}</td>`).join("") + "</tr>").join("") +
+    `<tr class="pr"><td colspan="2">Média</td>${sel.map((_, k) => `<td>${st(k)[0]}</td>`).join("")}</tr><tr class="pr"><td colspan="2">Mediana</td>${sel.map((_, k) => `<td>${st(k)[1]}</td>`).join("")}</tr><tr class="pr"><td colspan="2">Bolsas com o dado</td>${sel.map((_, k) => `<td>${st(k)[2]}</td>`).join("")}</tr></table></div>`;
+  // correlação entre os parâmetros numéricos (r de Pearson, só com 4 bolsas ou mais em comum)
+  const numIdx = sel.map((id, k) => VAR[id].tipo === "num" ? k : -1).filter((k) => k >= 0);
+  const corr = (a, b) => { const P = linhas.map((l) => [l.v[a], l.v[b]]).filter(([x, y]) => typeof x === "number" && typeof y === "number" && !isNaN(x) && !isNaN(y)); if (P.length < 4) return null; const mx = media(P.map((p) => p[0])), my = media(P.map((p) => p[1])); let sxy = 0, sx = 0, sy = 0; P.forEach(([x, y]) => { sxy += (x - mx) * (y - my); sx += (x - mx) ** 2; sy += (y - my) ** 2; }); return sx && sy ? { r: sxy / Math.sqrt(sx * sy), n: P.length } : null; };
+  const mat = numIdx.length >= 2 ? '<h3 style="margin-top:14px">Correlação entre os parâmetros</h3><p class="sub">r de Pearson: perto de 1 andam juntos, perto de −1 um sobe quando o outro desce, perto de 0 sem relação. Descritivo, sem teste estatístico.</p><div class="tab-sc"><table class="tab"><tr><th></th>' + numIdx.map((k) => `<th>${esc(VAR[sel[k]].nome)}</th>`).join("") + "</tr>" +
+    numIdx.map((a) => `<tr><th>${esc(VAR[sel[a]].nome)}</th>` + numIdx.map((b) => { if (a === b) return "<td>–</td>"; const c = corr(a, b); if (!c) return "<td></td>"; const f = Math.abs(c.r); return `<td style="background:${c.r >= 0 ? "rgba(168,61,61," : "rgba(196,154,108,"}${(f * 0.6).toFixed(2)})" title="${c.n} bolsas">${fmt(c.r, 2)}</td>`; }).join("") + "</tr>").join("") + "</table></div>" : "";
+  return cartao("Vários parâmetros juntos", linhas.length + (linhas.length === 1 ? " bolsa" : " bolsas") + " no período. Toque num ponto ou numa linha da tabela para abrir a bolsa.", h + g + tb + mat);
 }
 const LIM_EX = () => ({ cpPlq: [S.P.cpPlqMin], cpVol: [S.P.cpVolMin, S.P.cpVolMax], cpPh: [S.P.cpPhMin], chHt: [S.P.chHtMin, S.P.chHtMax], chMicro: [S.P.chHtMin, S.P.chHtMax], chHtP: [S.P.chHtMin, S.P.chHtMax], chHb: [S.P.chHbMin], cpLeu: [S.P.cpLeucMax], pfVol: [S.P.pfcVolMin], pfHem: [S.P.pfcHemMax], chHem: [S.P.hemoliseMax] });
 const minus = (t) => /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
@@ -975,7 +1018,7 @@ function csvEx() {
   const linhas = [["Bolsa", "Coleta", X.nome].concat(Y ? [Y.nome] : [], G ? [G.nome] : []).map(c).join(";")].concat(todas.map((b) => [b, br(dataColeta(b)), X.f(b)].concat(Y ? [Y.f(b)] : [], G ? [G.f(b)] : []).map(c).join(";")));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv" })); a.download = "controle-de-qualidade.csv"; document.body.appendChild(a); a.click(); a.remove();
 }
-document.addEventListener("change", (ev) => { const id = ev.target.id; if (id === "exX" || id === "exY" || id === "exG") { S.ex[{ exX: "x", exY: "y", exG: "g" }[id]] = ev.target.value; pintarAba(); } });
+document.addEventListener("change", (ev) => { const id = ev.target.id; if (id === "exAdd" && ev.target.value) { S.ex.multi = (S.ex.multi || []).filter((x) => x !== ev.target.value).concat([ev.target.value]); pintarAba(); return; } if (id === "exX" || id === "exY" || id === "exG") { S.ex[{ exX: "x", exY: "y", exG: "g" }[id]] = ev.target.value; pintarAba(); } });
 /* ── Planilhas: validação do CP (FORM.0048) e estudo de SAG do CH, preenchidas pelos laudos e completadas aqui ── */
 function calcSagM(b) {
   const p = S.sagP || {}, s = sagDe(b) || {}, peso = num(s.pesoCH), htM = num(s.htCH), ht = htM != null ? htM : num(p.htMedioCH), r = {};
@@ -1167,6 +1210,8 @@ document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
   if (a === "flSalvar") return salvarFalta(b);
+  if (a === "exmTira") { S.ex.multi = (S.ex.multi || []).filter((x) => x !== v); return pintarAba(); }
+  if (a === "exmLimpa") { S.ex.multi = []; return pintarAba(); }
   if (a === "flOp") { const g = b.closest(".fl-op"); g.querySelectorAll("[data-a=flOp]").forEach((x) => x.classList.toggle("on", x === b)); g.querySelector(".fl-in").value = v; return; }
   else if (a === "per") { S.periodo = v; pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
