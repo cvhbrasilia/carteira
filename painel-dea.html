@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261202163956">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261202164856">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1346,7 +1346,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
 .imp{display:flex;align-items:center;gap:10px;border:1px solid var(--linha);background:#fff;border-radius:12px;padding:10px 12px}
 .imp .t{flex:1;min-width:0;font-size:14px}
 .imp .t b{color:var(--vinho);display:block}
-.imp.feito{opacity:.55}
+.imp.feito{opacity:.55}.imp-bts{display:flex;gap:6px;flex:0 0 auto}.imp-bts .btn{width:96px;justify-content:center}
 .login input.cred{font-size:17px;letter-spacing:0;max-width:280px}
 /* tela inicial com os módulos */
 .ola{font-size:15px;color:var(--tinta2);margin-top:-6px}
@@ -1469,7 +1469,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261202163956';
+  var VERSAO = '20261202164856';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -10535,6 +10535,7 @@ function ativarListas(c) {
   if (raca) autoLista(raca, () => { const e = $('#aEsp') ? $('#aEsp').value : 'Canina', gato = /fel|gat/i.test(e); return (gato ? RACAS_GATO : RACAS_CAO).concat(racasExtra(gato), ((E.d && E.d.animais) || []).filter(a => /fel|gat/i.test(a.especie || '') === gato).map(a => a.raca)); });
 }
 function abrirFolha(titulo, html, montar) {
+  E.impRevendo = null;
   const c = $('#folhaC');
   c.innerHTML = '<div class="folha-tit"><h2>' + esc(titulo) + '</h2><button class="x" data-acao="fechar" aria-label="Fechar">×</button></div>' + html;
   $('#folha').hidden = false; c.scrollTop = 0;
@@ -10542,7 +10543,9 @@ function abrirFolha(titulo, html, montar) {
   ativarListas(c);
 }
 function fecharFolha() { $('#folha').hidden = true; $('#folhaC').innerHTML = ''; }
-$('#folha').addEventListener('click', e => { if (e.target.id === 'folha') fecharFolha(); });
+// fechar pelo × ou tocando fora: a revisão de um item lido do cartão volta para a lista dos registros encontrados
+function fecharFolhaUsuario() { if (E.impRevendo != null && E.imp) return telaImportacao(); fecharFolha(); }
+$('#folha').addEventListener('click', e => { if (e.target.id === 'folha') fecharFolhaUsuario(); });
 const campo = (id, rot, inner, cls) => '<div class="campo ' + (cls || '') + '"><label for="' + id + '">' + rot + '</label>' + inner + '</div>';
 const inp = (id, v, at) => '<input id="' + id + '" value="' + esc(v == null ? '' : v) + '" ' + (at && /autocomplete=/.test(at) ? '' : 'autocomplete="off" ') + (at || '') + '>';
 const sel = (id, ops, v) => '<select id="' + id + '">' + ops.map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
@@ -11968,10 +11971,11 @@ function telaImportacao() {
   const im = E.imp;
   const rot = x => ({ vacina: 'Vacina', vermifugo: 'Vermífugo', ecto: 'Ectoparasitas' }[x.tipo] || 'Registro');
   const det = x => (x.tipo === 'vacina' ? (x.etiquetas || []).map(e => e.produto).join(' + ') : (x.produto || '')) + (x.vet ? ' · carimbo ' + x.vet : '');
-  abrirFolha('Registros encontrados', (im.itens.length ? '<p class="nota">Revise cada item. Ele abre preenchido, você confere e salva.</p>' + im.itens.map((x, i) =>
+  im.apagados = im.apagados || new Set();
+  abrirFolha('Registros encontrados', (im.itens.length ? '<p class="nota">Revise cada item. Ele abre preenchido, você confere e salva. Se um item veio repetido, toque em Apagar.</p>' + im.itens.map((x, i) => im.apagados.has(i) ? '' :
     '<div class="imp' + (im.feitos.has(i) ? ' feito' : '') + '"><div class="t"><b>' + rot(x) + ' · ' + (br(x.data) || 'sem data') + '</b>' + esc(det(x)) + '</div>' +
-    (im.feitos.has(i) ? '<span class="chip ok">Salvo</span>' : '<button class="btn peq" data-acao="imp-item" data-i="' + i + '">Revisar</button>') + '</div>').join('') : '<p class="nota">Não encontrei registros legíveis nesta foto. Tente uma foto mais nítida, de frente e com boa luz.</p>') +
-    (() => { const falta = im.itens.length - im.feitos.size; return falta > 0 && im.itens.length
+    (im.feitos.has(i) ? '<span class="chip ok">Salvo</span>' : '<div class="imp-bts"><button class="btn peq" data-acao="imp-item" data-i="' + i + '">Revisar</button><button class="btn peq sec2" data-acao="imp-apagar" data-i="' + i + '">Apagar</button></div>') + '</div>').join('') : '<p class="nota">Não encontrei registros legíveis nesta foto. Tente uma foto mais nítida, de frente e com boa luz.</p>') +
+    (() => { const falta = im.itens.length - im.feitos.size - im.apagados.size; return falta > 0 && im.itens.length
       ? '<p class="nota"><b>' + (falta === 1 ? 'Falta 1 registro' : 'Faltam ' + falta + ' registros') + ' para salvar.</b> Toque em Revisar, confira e salve cada um.</p><button class="btn sec2" data-acao="imp-fim" data-falta="' + falta + '">Fechar sem salvar ' + (falta === 1 ? 'o que falta' : 'os que faltam') + '</button>'
       : '<button class="btn" data-acao="imp-fim">Concluir</button>'; })());
 }
@@ -12024,6 +12028,7 @@ function importarItem(i) {
   else if (x.tipo === 'vermifugo') pre.dados = { produto: x.produto, comprimidos: x.comprimidos, peso: x.peso, reforco: ok(x.reforco) };
   else pre.dados = { produto: x.produto, peso: x.peso };
   abrirFormRegistro({ tipo: x.tipo === 'vermifugo' || x.tipo === 'ecto' ? x.tipo : 'vacina', animalId: an.id }, pre);
+  E.impRevendo = i;
   // carimbo lido no cartão: quem não é médico veterinário já encontra o médico veterinário do carimbo escolhido para assinar
   { const sel = $('#fVetAss'), n = semAc(x.vet || ''), c = String(x.crmv || '').replace(/\D/g, '');
     if (sel && (n || c)) { const v = (E.d.vets || []).find(v => (c && String(v.crmv || '').replace(/\D/g, '') === c) || (n && semAc(v.nome).split(' ')[0] === n.split(' ')[0] && semAc(v.nome).includes(n.split(' ').slice(-1)[0]))); if (v) sel.value = v.id; } }
@@ -12354,7 +12359,7 @@ function abrirFormUsuario(u) {
 
 /* ═════════════ ações ═════════════ */
 const ACOES = {
-  fechar: fecharFolha,
+  fechar: fecharFolhaUsuario,
   'como-resp': () => verComoResponsavel(E.resp),
   'voltar-painel': voltarAoPainel,
   // emergência: reserva e libera a bolsa na hora, sem prova de compatibilidade (decisão do médico veterinário, fica registrada)
@@ -13313,6 +13318,7 @@ const ACOES = {
     toast('Dados preenchidos. Confira antes de salvar.');
   },
   'imp-item': b => importarItem(+b.dataset.i),
+  'imp-apagar': b => { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmar'; return; } E.imp.apagados = E.imp.apagados || new Set(); E.imp.apagados.add(+b.dataset.i); telaImportacao(); toast('Item apagado da lista.'); },
   'imp-fim': b => { if (+b.dataset.falta && !b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Toque de novo para fechar sem salvar'; return; } fecharFolha(); reabrir(); },
   'teste-email': async b => { try { b.disabled = true; const para = await api('testarEmail', E.sessao); toast('E-mail de teste enviado para ' + para + '.', 4000); } catch (e) { toast(e.message, 4000); } finally { b.disabled = false; } },
   'rodar-lembretes': async b => { try { b.disabled = true; const n = await api('verificarLembretes', E.sessao); toast(n ? n + ' e-mail(s) enviados.' : 'Nenhum lembrete pendente hoje.', 4000); } catch (e) { toast(e.message, 4000); } finally { b.disabled = false; } },
