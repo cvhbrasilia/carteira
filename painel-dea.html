@@ -281,7 +281,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261202144953">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261202160642">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1469,7 +1469,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261202144953';
+  var VERSAO = '20261202160642';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -13224,11 +13224,24 @@ const ACOES = {
   'mais-etq': () => { if ($$('.etq-ed').length >= 3) return toast('No máximo 3 etiquetas por registro.'); E.formEtq({}); },
   'ler-etiqueta': async b => {
     const j = await leituraIA('etiqueta', 'image/*', b); if (!j) return;
-    const an = animalDe(E.animal), lista = [].concat(...separarEtiquetas(j.etiquetas));
+    const an = animalDe(E.animal), ok = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '', todas = (j.etiquetas || []).filter(Boolean);
+    // folha com várias vacinações em datas diferentes: cada linha vira um registro com a sua data (mesma tela da importação do cartão)
+    const datas = [...new Set(todas.map(e => ok(e.data)).filter(Boolean))];
+    if (datas.length >= 2) {
+      // cada linha da folha: mesma data de vacinação e mesmo revacinar (no mesmo dia pode haver linhas com revacinar diferente)
+      const linhas = [...new Set(todas.filter(e => ok(e.data)).map(e => ok(e.data) + '|' + ok(e.proxima)))];
+      const regs = linhas.map(k => { const [d, px] = k.split('|'); return { tipo: 'vacina', data: d, proxima: px, etiquetas: todas.filter(e => ok(e.data) === d && ok(e.proxima) === px) }; });
+      const sem = todas.filter(e => !ok(e.data)); if (sem.length) regs.push({ tipo: 'vacina', data: '', proxima: '', etiquetas: sem });
+      fecharFolha(); E.imp = { itens: organizarCartao(regs), feitos: new Set() }; telaImportacao();
+      return toast('A foto tem ' + datas.length + ' datas de vacinação. Cada vacina ficou com a data da linha dela: confira e salve uma por uma.', 6000);
+    }
+    const lista = [].concat(...separarEtiquetas(todas));
     if (!lista.length) return toast('Não consegui ler etiquetas nesta foto.');
     $$('.etq-ed').forEach(div => { if (!div.querySelector('.eProd').value) div.remove(); });
-    lista.slice(0, 3).forEach(e => { const v = acharProduto(e.produto, an); E.formEtq({ produto: v ? v.produto : e.produto, cod: e.cod, sn: e.sn, lote: e.lote, fab: e.fab, venc: e.venc }); });
-    $('#fData').dispatchEvent(new Event('input'));
+    lista.forEach(e => { const v = acharProduto(e.produto, an); E.formEtq({ produto: v ? v.produto : e.produto, cod: e.cod, sn: e.sn, lote: e.lote, fab: e.fab, venc: e.venc, corpo: /cinza/i.test(e.corpo || '') ? 'cinza' : '' }); });
+    // uma data só na folha: ela vai para a data da vacinação (e o revacinar, se estiver escrito)
+    if (datas.length === 1) { $('#fData').value = datas[0]; $('#fData').dispatchEvent(new Event('input')); const px = ok((todas.find(e => ok(e.proxima)) || {}).proxima); if (px) $('#fProx').value = px; }
+    else $('#fData').dispatchEvent(new Event('input'));
     toast('Etiquetas lidas. Confira antes de salvar.');
   },
   'ler-ficha': async b => {
