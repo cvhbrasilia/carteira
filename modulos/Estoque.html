@@ -74,6 +74,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 .calc b.big{font-size:26px;color:var(--vinho)}
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:6px 0 12px}
 .dl dt{color:var(--tinta2)}.dl dd{margin:0;font-weight:600}
+.qc-cs{display:flex;flex-direction:column;gap:10px;margin:6px 0 12px}.qc-c{border:1px solid var(--linha,#e6dcd2);border-left:4px solid #C49A6C;border-radius:12px;padding:10px 12px;background:#fff}.qc-c h4{margin:0 0 8px;font-size:15px;color:#5F130F}.qc-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px 14px}.qc-g div{display:flex;flex-direction:column;min-width:0}.qc-g span{font-size:12px;color:var(--tinta2);text-transform:uppercase;letter-spacing:.04em}.qc-g b{font-size:17px;color:#2b1d19}.qc-g small{font-size:12px;color:var(--tinta2)}
 .ev{font-size:13px;border-left:3px solid var(--areia2);padding:3px 0 3px 10px;margin:6px 0}
 .lt{position:relative;margin:4px 0 0 6px}.lt .ev{position:relative;border-left:2px solid var(--areia2);margin:0;padding:6px 0 10px 16px}.lt .ev::before{content:"";position:absolute;left:-7px;top:9px;width:12px;height:12px;border-radius:50%;background:#C49A6C;border:2px solid #fff;box-shadow:0 0 0 1px #C6B098}.lt .ev:first-child::before{background:#A83D3D}
 .ev small{color:var(--tinta2)}
@@ -210,13 +211,16 @@ function qcColetaHtml(coleta, D) {
   const cor = (comp) => { const u = us.find((x) => x.componente === comp), L = ((u || {}).dados || {}).coloracoes || []; return L.length ? (L[L.length - 1].resultado === "normal" ? "coloração dentro do padrão" : "coloração fora do padrão") : ""; };
   const pfc = us.find((x) => x.componente === "PFC"), cong = ((pfc || {}).dados || {}).congelamento, crio = us.find((x) => x.componente === "CRIO");
   const nomes = [["ST", "ST_BOLSA " + coleta], ["CH com SAG", "CH_BOLSA " + coleta], ["CP", "CP_BOLSA " + coleta], ["PFC", "PF_BOLSA " + coleta]];
-  return '<h2 style="margin-top:14px">Controle de qualidade da coleta</h2><dl class="dl">' +
-    linha("ST", [D.pesoST != null ? "peso bruto " + fmt(D.pesoST, 1) + " g" : "", D.htST != null ? "micro-Ht " + fmt(D.htST, 1) + "%" : ""].filter(Boolean).join(" · ")) +
-    linha("CH sem SAG", [D.pesoCHsem != null ? "peso " + fmt(D.pesoCHsem, 1) + " g" : "", D.htCHsem != null ? "micro-Ht " + fmt(D.htCHsem, 1) + "%" : "", c ? "volume " + fmt(c.vol) + " mL · Ht " + (c.medido ? "medido " : "pela média do CVH ") + fmt(c.ht, 1) + "%" : ""].filter(Boolean).join(" · ")) +
-    linha("CH com SAG", [c ? "SAG calculado " + fmt(c.calc) + " mL" : "", D.sagAdicionado != null ? "acrescentado " + fmt(D.sagAdicionado) + " mL" : "", D.pesoCHfinal != null ? "peso final " + fmt(D.pesoCHfinal, 1) + " g" : "", D.htCHfinal != null ? "micro-Ht " + fmt(D.htCHfinal, 1) + "%" : ""].filter(Boolean).join(" · ")) +
-    linha("CP", D.semCP ? "não houve CP" : [D.pesoCP != null ? "peso " + fmt(D.pesoCP, 1) + " g" : "", cor("CP")].filter(Boolean).join(" · ")) +
-    linha("PFC", [D.pesoPFC != null ? "peso " + fmt(D.pesoPFC, 1) + " g" : "", cor("PFC"), cong && cong.inicio ? "congelamento " + hora(cong.inicio) + (cong.conferido ? " · conferido" : "") : ""].filter(Boolean).join(" · ")) +
-    linha("CRIO", crio ? [crio.id, ((crio.dados || {}).crio || {}).ppcDescartado ? "PPC descartado" : ""].filter(Boolean).join(" · ") : "") + "</dl>" +
+  // um quadro por componente, cada informação com o nome em cima e o valor embaixo (leitura rápida)
+  const g = (v, d) => v != null ? fmt(v, d) : null;
+  const q = (t, itens) => { const L = itens.filter((x) => x && x[1]); return L.length ? '<div class="qc-c"><h4>' + t + '</h4><div class="qc-g">' + L.map(([r, v, obs]) => '<div><span>' + r + '</span><b>' + v + '</b>' + (obs ? '<small>' + obs + '</small>' : '') + '</div>').join("") + '</div></div>' : ""; };
+  return '<h2 style="margin-top:14px">Controle de qualidade da coleta</h2><div class="qc-cs">' +
+    q("ST", [["Peso bruto", g(D.pesoST, 1) && g(D.pesoST, 1) + " g"], ["Micro-Ht", g(D.htST, 1) && g(D.htST, 1) + "%"]]) +
+    q("CH sem SAG", [["Peso", g(D.pesoCHsem, 1) && g(D.pesoCHsem, 1) + " g"], ["Volume", c ? fmt(c.vol) + " mL" : ""], ["Hematócrito", c ? fmt(c.ht, 1) + "%" : g(D.htCHsem, 1) && g(D.htCHsem, 1) + "%", c ? (c.medido ? "micro-Ht medido" : "média do CVH") : ""]]) +
+    q("CH com SAG", [["SAG calculado", c ? fmt(c.calc) + " mL" : ""], ["SAG acrescentado", D.sagAdicionado != null ? fmt(D.sagAdicionado) + " mL" : ""], ["Peso final", g(D.pesoCHfinal, 1) && g(D.pesoCHfinal, 1) + " g"], ["Micro-Ht", g(D.htCHfinal, 1) && g(D.htCHfinal, 1) + "%"]]) +
+    (D.semCP ? q("CP", [["Situação", "não houve CP"]]) : q("CP", [["Peso", g(D.pesoCP, 1) && g(D.pesoCP, 1) + " g"], ["Coloração", cor("CP").replace(/^coloração /, "")]])) +
+    q("PFC", [["Peso", g(D.pesoPFC, 1) && g(D.pesoPFC, 1) + " g"], ["Coloração", cor("PFC").replace(/^coloração /, "")], ["Congelamento", cong && cong.inicio ? hora(cong.inicio) : "", cong && cong.conferido ? "conferido" : ""]]) +
+    (crio ? q("CRIO", [["Bolsa", crio.id], ["PPC", ((crio.dados || {}).crio || {}).ppcDescartado ? "descartado" : ""]]) : "") + "</div>" +
     '<p class="nota">Nomes para a IDEXX (o laudo entra sozinho nesta coleta):</p><div class="bts">' + nomes.map(([e, n]) => '<button class="btn sec peq" data-a="copiar" data-v="' + esc(n) + '">' + esc(n) + "</button>").join("") + "</div>";
 }
 // janela simples (não é alerta crítico): lembrar de colher a amostra da etapa para o micro-hematócrito e a IDEXX
