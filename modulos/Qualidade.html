@@ -141,6 +141,9 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .lote td input{padding:5px 6px;font-size:13px;width:78px}
 .lote td select{padding:5px 6px;font-size:13px}
 @media print{.bts,.periodo,.abas,.veu,.gaveta{display:none!important}.cx{box-shadow:none;border:1px solid #ddd;break-inside:avoid}body{background:#fff}}
+.fl-it{border:1px solid #C6B098;border-left:5px solid #C49A6C;border-radius:12px;padding:10px 12px;margin-top:10px;background:#fff}.fl-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}.fl-cab small{color:#7a6a5e}
+.fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}
+.fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -403,21 +406,52 @@ function grafDisp(l, o) {
   return s + "</svg>";
 }
 /* ── telas ── */
-const ABAS = [["geral", "Visão geral"], ["explorar", "Explorar"], ["ch", "Hemácias"], ["cp", "Plaquetas"], ["plasma", "Plasma"], ["rend", "Rendimento"], ["sag", "SAG e VCM"], ["bolsas", "Bolsas"], ["planilhas", "Planilhas"], ["refs", "Referências"]];
+const ABAS = [["falta", "Falta lançar"], ["geral", "Visão geral"], ["explorar", "Explorar"], ["ch", "Hemácias"], ["cp", "Plaquetas"], ["plasma", "Plasma"], ["rend", "Rendimento"], ["sag", "SAG e VCM"], ["bolsas", "Bolsas"], ["planilhas", "Planilhas"], ["refs", "Referências"]];
 function pintar() {
   const ms = meses();
   $("#app").innerHTML = `<div class="topo"><h1>Controle de qualidade<small>Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
     <div class="bts"><button class="btn" data-a="pdfsRecebidos">PDFs recebidos da IDEXX</button><button class="btn sec" data-a="pdfs">Ler PDFs do ProCyte</button><button class="btn sec" data-a="novo">Lançar à mão</button>${S.admin ? '<button class="btn sec" data-a="params">Parâmetros</button>' : ""}<button class="btn sec" data-a="imprimir">Imprimir</button></div></div>
     <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["mes", "Mês"], ["3m", "Últimos 3 meses"], ["12m", "Últimos 12 meses"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
     ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}</div>
-    <nav class="abas">${ABAS.map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}</button>`).join("")}</nav><div id="conteudo"></div>`;
+    <nav class="abas">${ABAS.map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
   const sm = $("#selMes"); if (sm) { if (!S.mes) S.mes = sm.value; sm.onchange = () => { S.mes = sm.value; pintarAba(); }; }
   pintarAba();
 }
 // o botão do topo do painel pergunta aqui antes de sair: gaveta aberta fecha, aba diferente da visão geral volta para ela
 window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "geral") { S.aba = "geral"; pintar(); window.scrollTo(0, 0); return true; } return false; };
 function avisarAba() { ponte("qcAba", S.aba).catch(() => {}); }
-function pintarAba() { avisarAba(); const f = { geral: telaGeral, ch: () => telaComp(["CH", "CHD"]), cp: () => telaComp(["CP"]), plasma: () => telaComp(["PFC", "PC", "PIC", "CRIO"]), rend: telaRend, sag: telaSag, bolsas: telaBolsas, refs: telaRefs, explorar: telaExplorar, planilhas: telaPlanilhas }[S.aba]; $("#conteudo").innerHTML = f(); }
+// o que só dá para digitar (não vem de PDF nem de outro lugar): pH e swirling do CP, micro-Ht do CH do estudo de SAG
+function faltas() {
+  const L = [], semD = (x) => String((x && x.semDado) || "").split(",");
+  [...new Set(S.regs.filter((r) => r.componente === "CP").map((r) => r.bolsa))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
+    if (d.ph == null || d.ph === "") f.push(["ph", "pH", "num", "CP"]); if (!d.swirling) f.push(["swirling", "Swirling (escore)", ["", "3", "2", "1", "0"], "CP"]);
+    if (f.length) L.push({ b, comp: "CP", data: r ? r.data : "", f, over: !d.overnight }); });
+  S.sag.forEach((x) => { const f = [];
+    if ((x.htCH == null || x.htCH === "") && !semD(x).includes("htCH")) f.push(["htCH", "Micro-Ht do CH sem SAG (%)", "num", "SAG"]);
+    if ((x.htFinalMicro == null || x.htFinalMicro === "") && !semD(x).includes("htFinalMicro")) f.push(["htFinalMicro", "Micro-Ht final do CH com SAG (%)", "num", "SAG"]);
+    if (f.length) L.push({ b: x.bolsa, comp: "CH", data: x.data || dataColeta(x.bolsa) || "", f }); });
+  return L.sort((a, b) => String(b.data).localeCompare(String(a.data)) || a.b.localeCompare(b.b));
+}
+function telaFalta() {
+  const L = faltas(); if (!L.length) return cartao("Falta lançar", "", '<p class="vazio">Nada faltando. Tudo o que é digitado já foi lançado.</p>');
+  return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é digitado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão. Se um dado não existe, digite nr.",
+    L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
+      ? `<label>${rot}<select class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}">${tp.map((o) => `<option value="${o}">${o || "escolha"}</option>`).join("")}</select></label>`
+      : `<label>${rot}<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" placeholder="digite"></label>`).join("")}</div>
+      <button class="btn peq" data-a="flSalvar" data-v="${i}"${x.over ? ' data-over="1"' : ""}>Salvar ${esc(x.b)}</button></div>`).join(""));
+}
+async function salvarFalta(bt) {
+  const box = bt.closest(".fl-it"), ins = [...box.querySelectorAll(".fl-in")].filter((el) => el.value.trim()); if (!ins.length) return toast("Preencha pelo menos um campo.");
+  bt.disabled = true;
+  try {
+    for (const el of ins) { const raw = el.value.trim(), nr = raw === "nr" || NR_TXT.test(raw), val = nr ? "nr" : el.tagName === "SELECT" ? raw : num(raw);
+      if (val == null) { el.classList.add("erro"); throw new Error("Valor inválido em " + el.closest("label").firstChild.textContent + ". Para dado que não existe, digite nr."); }
+      await gravarCelula(el, el.dataset.b, el.dataset.k, el.dataset.alvo, val); }
+    if (bt.dataset.over) await gravarCelula(bt, ins[0].dataset.b, "overnight", "CP", "sim");
+    toast("Salvo na planilha."); pintar();
+  } catch (e) { toast(e.message, 7000); bt.disabled = false; }
+}
+function pintarAba() { avisarAba(); const f = { falta: telaFalta, geral: telaGeral, ch: () => telaComp(["CH", "CHD"]), cp: () => telaComp(["CP"]), plasma: () => telaComp(["PFC", "PC", "PIC", "CRIO"]), rend: telaRend, sag: telaSag, bolsas: telaBolsas, refs: telaRefs, explorar: telaExplorar, planilhas: telaPlanilhas }[S.aba]; $("#conteudo").innerHTML = f(); }
 const cartao = (t, sub, corpo, extra) => `<section class="cx">${extra ? '<div class="cab-it"><h2>' + t + "</h2>" + extra + "</div>" : "<h2>" + t + "</h2>"}${sub ? '<p class="sub">' + sub + "</p>" : ""}${corpo}</section>`;
 const statusA = (a) => !a ? '<span class="st nd">não avaliado</span>' : a.ok === true ? '<span class="st ok">✓ conforme</span>' : '<span class="st no">' + (a.dir === "acima" ? "▲ acima" : "▼ abaixo") + "</span>";
 function confComp(lista, comps) { let n = 0, ok = 0; ITENS.filter((i) => i.comp.some((c) => comps.includes(c))).forEach((i) => { const c = conformidade(lista.filter((r) => comps.includes(r.componente)), i.id); n += c.n; ok += c.ok; }); return { n, ok, pct: n ? 100 * ok / n : null }; }
@@ -945,7 +979,9 @@ function calcSagM(b) {
   return r;
 }
 const htFinalPro = (b) => { const s = sagDe(b); if (s && num(s.htFinalProcyte) != null) return num(s.htFinalProcyte); const r = regDe(b, "CH"); return r ? hm(r, "HCT") : null; };
-const htDoaPro = (b) => { const s = sagDe(b); if (s && num(s.htDoadorProcyte) != null) return num(s.htDoadorProcyte); const r = regDe(b, "DOA"); return r ? hm(r, "HCT") : null; };
+const htDoaPro = (b) => { const s = sagDe(b); if (s && num(s.htDoadorProcyte) != null) return num(s.htDoadorProcyte); const r = regDe(b, "DOA"); if (r && hm(r, "HCT") != null) return hm(r, "HCT"); const d = doacaoDe(b); return d ? num(d.htProcyte) : null; };
+// hematócrito do doador pelo Citopet: o lançado no estudo ou o do laudo do doador
+const htDoaCito = (b) => { const s = sagDe(b); if (s && num(s.htDoadorCitopet) != null) return num(s.htDoadorCitopet); const d = doacaoDe(b); return d ? num(d.htCitopet) : null; };
 const nn = (v) => v === "nr" ? "nr" : num(v);
 const stDado = (k) => (b) => { const r = regDe(b, "ST"); return r ? nn(r.dados[k]) : null; };
 const cpDado = (k) => (b) => { const r = regDe(b, "CP"); return r ? r.dados[k] : null; };
@@ -987,7 +1023,7 @@ const PL_SAG = {
     { g: "Dados da bolsa", c: "Nº", t: "dado", v: (b, i) => i + 1 }, { g: "Dados da bolsa", c: "Bolsa", t: "dado", v: (b) => b },
     { g: "Dados da bolsa", c: "Data da coleta", t: "dado", v: (b) => { const s = sagDe(b); return br((s && s.data) || dataColeta(b)); } },
     { g: "Dados da bolsa", c: "Ht do doador, ProCyte (%)", k: "DOA", t: "dado", v: htDoaPro, e: { a: "SAG", k: "htDoadorProcyte", tp: "num" } },
-    { g: "Dados da bolsa", c: "Ht do doador, CITOPET (%)", t: "dado", v: (b) => { const s = sagDe(b); return s ? num(s.htDoadorCitopet) : null; }, e: { a: "SAG", k: "htDoadorCitopet", tp: "num" } },
+    { g: "Dados da bolsa", c: "Ht do doador, CITOPET (%)", t: "dado", v: htDoaCito, e: { a: "SAG", k: "htDoadorCitopet", tp: "num" } },
     { g: "Dados da bolsa", c: "Peso do CH com bolsa (g)", t: "dado", v: (b) => { const s = sagDe(b); return s ? num(s.pesoCH) : null; }, e: { a: "SAG", k: "pesoCH", tp: "num" } },
     { g: "Dados da bolsa", c: "Ht do CH sem SAG, micro-Ht (%)", t: "dado", v: (b) => { const s = sagDe(b); return s ? num(s.htCH) : null; }, e: { a: "SAG", k: "htCH", tp: "num" } },
     { g: "Dados da bolsa", c: "Peso final do CH com SAG (g)", t: "dado", v: (b) => { const s = sagDe(b); return s ? num(s.pesoFinal) : null; }, e: { a: "SAG", k: "pesoFinal", tp: "num" } },
@@ -1121,6 +1157,7 @@ document.addEventListener("click", (ev) => {
   const pt = ev.target.closest(".pt[data-bolsa]"); if (pt) { abrirBolsa(pt.getAttribute("data-bolsa")); return; }
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
+  if (a === "flSalvar") return salvarFalta(b);
   else if (a === "per") { S.periodo = v; pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
   else if (a === "bolsa") abrirBolsa(v);
