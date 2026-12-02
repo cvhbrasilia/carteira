@@ -144,6 +144,8 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .fl-it{border:1px solid #C6B098;border-left:5px solid #C49A6C;border-radius:12px;padding:10px 12px;margin-top:10px;background:#fff}.fl-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}.fl-cab small{color:#7a6a5e}
 .fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}
 .fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
+.fl-op{display:flex;flex-direction:column;gap:6px;grid-column:1 / -1}.fl-op>span{font-size:13px}.fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips button{font:inherit;font-size:15px;min-width:54px;padding:8px 10px;border-radius:999px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;cursor:pointer}.fl-chips button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}
+.bts-iguais{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -255,11 +257,11 @@ const ITENS = [
   { id: "cp_ph", comp: ["CP"], nome: "pH", un: "", ref: () => "maior ou igual a " + fmt(S.P.cpPhMin, 1),
     av(r) { const v = num(r.dados.ph); if (v == null) return null; return { v, ok: v >= S.P.cpPhMin, dir: v < S.P.cpPhMin ? "abaixo" : "", txt: fmt(v, 1), det: r.dados.phMetodo || "" }; },
     exp: { oq: "Acidez do CP no fim do armazenamento.", pq: "Abaixo de 6,2 as plaquetas mudam de forma de modo irreversível e perdem a viabilidade.", como: "Fita ou pHmetro, na data de validade ou no dia do uso.", fonte: T4 + ". O formulário de validação do CVH usa maior que 6,5." } },
-  { id: "cp_sw", comp: ["CP"], nome: "Swirling", un: "", ref: () => "escore " + fmt(S.P.swMin, 0) + " ou mais (0 a 3)",
+  { id: "cp_sw", comp: ["CP"], nome: "Swirling", un: "", ref: () => "presente",
+    // presente ou ausente (registros antigos com escore: 1 a 3 conta como presente, 0 como ausente)
     av(r) { const s = String(r.dados.swirling || "").toLowerCase(); if (!s || s === "nr") return null;
-      const e = /^[0-3]$/.test(s) ? +s : /presente/.test(s) ? null : /ausente/.test(s) ? 0 : null;
-      if (e == null) return { v: 1, ok: true, dir: "", txt: "presente", det: "registro antigo, sem escore" };
-      const ok = e >= S.P.swMin; return { v: e, ok, dir: ok ? "" : "abaixo", txt: "escore " + e }; },
+      const pres = /presente/.test(s) || /^[1-3]$/.test(s), aus = /ausente/.test(s) || s === "0"; if (!pres && !aus) return null;
+      return { v: pres ? 1 : 0, ok: pres, dir: pres ? "" : "abaixo", txt: pres ? "presente" : "ausente", det: /^[0-3]$/.test(s) ? "registro antigo, escore " + s : "" }; },
     exp: { oq: "Redemoinho perolado que aparece ao olhar a bolsa contra a luz enquanto ela é movimentada devagar.", pq: "Só plaquetas em forma de disco refletem a luz assim. Sem swirling as plaquetas estão ativadas ou mortas, e o pH costuma estar baixo.", como: "Escore visual. 3, aspecto muito heterogêneo em toda a bolsa, com bom contraste e definição. 2, heterogêneo em toda a bolsa, com contraste e definição. 1, pouco heterogêneo, com pouco contraste em alguns locais. 0, ausência de swirling, e a bolsa é descartada.", fonte: T4 + " (swirling > 2). Escore do Manual para controle da qualidade do sangue total e hemocomponentes (RedSang, 2011)." } },
   { id: "cp_leu", comp: ["CP"], nome: "Leucócitos residuais", un: "×10⁸", ref: () => "menor que " + fmt(S.P.cpLeucMax, 1) + " × 10⁸ por unidade",
     av(r) { const w = hm(r, "WBC"), vo = volume(r); if (w == null || !vo) return null; const v = w * vo.v / 100; return { v, ok: v < S.P.cpLeucMax, dir: v >= S.P.cpLeucMax ? "acima" : "", txt: fmt(v, 2) + " × 10⁸", det: fmt(w, 2) + " mil/µL × " + fmt(vo.v, 0) + " mL" }; },
@@ -406,28 +408,33 @@ function grafDisp(l, o) {
   return s + "</svg>";
 }
 /* ── telas ── */
+// no celular: só o que é prático (o que falta lançar e os resumos); planilhas e análises completas no computador
+const CEL = matchMedia("(max-width: 760px)").matches, ABAS_CEL = ["falta", "geral", "ch", "cp", "plasma"];
 const ABAS = [["falta", "Falta lançar"], ["geral", "Visão geral"], ["explorar", "Explorar"], ["ch", "Hemácias"], ["cp", "Plaquetas"], ["plasma", "Plasma"], ["rend", "Rendimento"], ["sag", "SAG e VCM"], ["bolsas", "Bolsas"], ["planilhas", "Planilhas"], ["refs", "Referências"]];
 function pintar() {
   const ms = meses();
   $("#app").innerHTML = `<div class="topo"><h1>Controle de qualidade<small>Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
-    <div class="bts"><button class="btn" data-a="pdfsRecebidos">PDFs recebidos da IDEXX</button><button class="btn sec" data-a="pdfs">Ler PDFs do ProCyte</button><button class="btn sec" data-a="novo">Lançar à mão</button>${S.admin ? '<button class="btn sec" data-a="params">Parâmetros</button>' : ""}<button class="btn sec" data-a="imprimir">Imprimir</button></div></div>
+    <div class="bts">${CEL ? '<button class="btn" data-a="procyte">PDFs do ProCyte</button><button class="btn sec" data-a="novo">Lançar à mão</button>' : '<button class="btn" data-a="procyte">PDFs do ProCyte</button><button class="btn sec" data-a="novo">Lançar à mão</button>' + (S.admin ? '<button class="btn sec" data-a="params">Parâmetros</button>' : "") + '<button class="btn sec" data-a="imprimir">Imprimir</button>'}</div></div>
     <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["mes", "Mês"], ["3m", "Últimos 3 meses"], ["12m", "Últimos 12 meses"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
     ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}</div>
-    <nav class="abas">${ABAS.map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
+    <nav class="abas">${ABAS.filter(([k]) => !CEL || ABAS_CEL.includes(k)).map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
   const sm = $("#selMes"); if (sm) { if (!S.mes) S.mes = sm.value; sm.onchange = () => { S.mes = sm.value; pintarAba(); }; }
+  if (CEL && !ABAS_CEL.includes(S.aba)) S.aba = "falta";
   pintarAba();
+  if (CEL) $("#conteudo").insertAdjacentHTML("beforeend", '<p class="nota" style="margin-top:14px">As planilhas e as análises completas ficam na versão do computador.</p>');
 }
 // o botão do topo do painel pergunta aqui antes de sair: gaveta aberta fecha, aba diferente da visão geral volta para ela
 window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "geral") { S.aba = "geral"; pintar(); window.scrollTo(0, 0); return true; } return false; };
 function avisarAba() { ponte("qcAba", S.aba).catch(() => {}); }
-// o que só dá para digitar (não vem de PDF nem de outro lugar): pH e swirling do CP, micro-Ht do CH do estudo de SAG
+// o que só dá para digitar (não vem de PDF nem de outro lugar): pH e swirling do CP, micro-Ht final do CH do estudo de SAG (o sem SAG usa a média)
+// faixa da fita de pH: só tocar
+const PH_OP = ["6.0", "6.2", "6.4", "6.6", "6.8", "7.0", "7.2", "7.4", "7.6", "7.8", "8.0"];
 function faltas() {
   const L = [], semD = (x) => String((x && x.semDado) || "").split(",");
-  [...new Set(S.regs.filter((r) => r.componente === "CP").map((r) => r.bolsa))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
-    if (d.ph == null || d.ph === "") f.push(["ph", "pH", "num", "CP"]); if (!d.swirling) f.push(["swirling", "Swirling (escore)", ["", "3", "2", "1", "0"], "CP"]);
-    if (f.length) L.push({ b, comp: "CP", data: r ? r.data : "", f, over: !d.overnight }); });
+  [...new Set(S.regs.filter((r) => r.componente === "CP").map((r) => r.bolsa).concat((CTX.cpColetas || []).map((x) => x.coleta)))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
+    if (d.ph == null || d.ph === "") f.push(["ph", "pH", PH_OP, "CP"]); if (!d.swirling) f.push(["swirling", "Swirling", ["presente", "ausente"], "CP"]);
+    if (f.length) L.push({ b, comp: "CP", data: r ? r.data : ((CTX.cpColetas || []).find((x) => x.coleta === b) || {}).data || dataColeta(b) || "", f, over: !d.overnight }); });
   S.sag.forEach((x) => { const f = [];
-    if ((x.htCH == null || x.htCH === "") && !semD(x).includes("htCH")) f.push(["htCH", "Micro-Ht do CH sem SAG (%)", "num", "SAG"]);
     if ((x.htFinalMicro == null || x.htFinalMicro === "") && !semD(x).includes("htFinalMicro")) f.push(["htFinalMicro", "Micro-Ht final do CH com SAG (%)", "num", "SAG"]);
     if (f.length) L.push({ b: x.bolsa, comp: "CH", data: x.data || dataColeta(x.bolsa) || "", f }); });
   return L.sort((a, b) => String(b.data).localeCompare(String(a.data)) || a.b.localeCompare(b.b));
@@ -436,7 +443,7 @@ function telaFalta() {
   const L = faltas(); if (!L.length) return cartao("Falta lançar", "", '<p class="vazio">Nada faltando. Tudo o que é digitado já foi lançado.</p>');
   return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é digitado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão. Se um dado não existe, digite nr.",
     L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
-      ? `<label>${rot}<select class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}">${tp.map((o) => `<option value="${o}">${o || "escolha"}</option>`).join("")}</select></label>`
+      ? `<div class="fl-op"><span>${rot}</span><input type="hidden" class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" value=""><div class="fl-chips">${tp.concat(["nr"]).map((o) => `<button type="button" data-a="flOp" data-v="${o}">${o === "nr" ? "não feito" : o.replace(".", ",")}</button>`).join("")}</div></div>`
       : `<label>${rot}<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" placeholder="digite"></label>`).join("")}</div>
       <button class="btn peq" data-a="flSalvar" data-v="${i}"${x.over ? ' data-over="1"' : ""}>Salvar ${esc(x.b)}</button></div>`).join(""));
 }
@@ -444,8 +451,8 @@ async function salvarFalta(bt) {
   const box = bt.closest(".fl-it"), ins = [...box.querySelectorAll(".fl-in")].filter((el) => el.value.trim()); if (!ins.length) return toast("Preencha pelo menos um campo.");
   bt.disabled = true;
   try {
-    for (const el of ins) { const raw = el.value.trim(), nr = raw === "nr" || NR_TXT.test(raw), val = nr ? "nr" : el.tagName === "SELECT" ? raw : num(raw);
-      if (val == null) { el.classList.add("erro"); throw new Error("Valor inválido em " + el.closest("label").firstChild.textContent + ". Para dado que não existe, digite nr."); }
+    for (const el of ins) { const raw = el.value.trim(), nr = raw === "nr" || NR_TXT.test(raw), val = nr ? "nr" : el.type === "hidden" ? (/^[\d.,]+$/.test(raw) ? num(raw) : raw) : num(raw);
+      if (val == null) { el.classList.add("erro"); throw new Error("Valor inválido. Para dado que não existe, digite nr."); }
       await gravarCelula(el, el.dataset.b, el.dataset.k, el.dataset.alvo, val); }
     if (bt.dataset.over) await gravarCelula(bt, ins[0].dataset.b, "overnight", "CP", "sim");
     toast("Salvo na planilha."); pintar();
@@ -604,7 +611,7 @@ function explicar(id, mes) {
 const CAMPOS = {
   comum: [["peso", "Peso da bolsa (g)", "num"], ["volume", "Volume (mL), se medido direto", "num"]],
   CH: [["solucao", "Solução", ["SAG", "CPDA-1"]], ["pesoAntesSag", "Peso antes do SAG (g)", "num"], ["microHt", "Micro-Ht do CH com SAG (%)", "num"], ["microHtSem", "Micro-Ht do CH sem SAG (%)", "num"], ["hbLivre", "Hb livre no sobrenadante (g/dL)", "num"], ["micro", "Microbiológico", ["", "Negativo", "Positivo"]]],
-  CP: [["ph", "pH", "num"], ["swirling", "Swirling (escore)", ["", "3", "2", "1", "0"]], ["overnight", "Overnight antes de separar", ["", "sim", "não"]], ["agitador", "Horas no agitador", "num"], ["validade", "Validade", "date"], ["micro", "Microbiológico", ["", "Negativo", "Positivo"]]],
+  CP: [["ph", "pH", "num"], ["swirling", "Swirling", ["", "presente", "ausente"]], ["overnight", "Overnight antes de separar", ["", "sim", "não"]], ["agitador", "Horas no agitador", "num"], ["validade", "Validade", "date"], ["micro", "Microbiológico", ["", "Negativo", "Positivo"]]],
   PL: [["aspecto", "Aspecto", ["", "Límpido", "Lipêmico", "Turvo", "Avermelhado"]]],
   ST: [["volumeColetado", "Volume coletado (mL)", "num"], ["htColeta", "Ht Hemochromax (%)", "num"], ["duracao", "Tempo de coleta (min)", "num"]]
 };
@@ -868,7 +875,7 @@ const vH = (c, k) => (b) => { const r = regDe(b, c); return r ? hm(r, k) : null;
 const vD = (c, k) => (b) => { const r = regDe(b, c); return r ? num(r.dados[k]) : null; };
 const vA = (c, id) => (b) => { const r = regDe(b, c) || (c === "CH" ? regDe(b, "CHD") : null); if (!r) return null; const a = itemPor(id).av(r); return a && !a.est ? a.v : null; };
 const vV = (c) => (b) => { const r = regDe(b, c) || (c === "CH" ? regDe(b, "CHD") : null); if (!r) return null; const v = volume(r); return v ? v.v : null; };
-const dataColeta = (b) => { const d = doacaoDe(b); return d && d.data ? d.data : regsDa(b).map((r) => r.data).sort()[0] || ""; };
+const dataColeta = (b) => { const d = doacaoDe(b); return d && d.data ? d.data : regsDa(b).map((r) => r.data).sort()[0] || ((CTX.cpColetas || []).find((x) => x.coleta === b) || {}).data || ""; };
 const VARS = [
   ["Doação", [
     ["mes", "Mês da coleta", "", "cat", (b) => { const d = dataColeta(b); return d ? d.slice(0, 7) : null; }],
@@ -994,7 +1001,7 @@ const PL_CP = {
     { g: "Bolsa", c: "Validade", t: "dado", v: cpDado("validade"), e: { a: "CP", k: "validade", tp: "date" }, x: (v) => v ? br(v) : "" },
     { g: "Bolsa", c: "Peso (g)", t: "dado", v: (b) => nn(cpDado("peso")(b)), e: { a: "CP", k: "peso", tp: "num" } },
     { g: "Bolsa", c: "pH", t: "dado", v: (b) => nn(cpDado("ph")(b)), e: { a: "CP", k: "ph", tp: "num" }, ruim: okA("cp_ph", "CP") },
-    { g: "Bolsa", c: "Swirling (escore 0 a 3)", t: "dado", v: cpDado("swirling"), e: { a: "CP", k: "swirling", tp: ["", "3", "2", "1", "0", "presente", "ausente"] }, ruim: okA("cp_sw", "CP") },
+    { g: "Bolsa", c: "Swirling", t: "dado", v: cpDado("swirling"), e: { a: "CP", k: "swirling", tp: ["", "presente", "ausente"] }, ruim: okA("cp_sw", "CP") },
     { g: "Bolsa", c: "Microbiológico", t: "dado", v: cpDado("micro"), e: { a: "CP", k: "micro", tp: ["", "Negativo", "Positivo"] }, ruim: okA("cp_mic", "CP") },
     { g: "Bolsa", c: "Overnight", t: "dado", v: cpDado("overnight"), e: { a: "CP", k: "overnight", tp: ["", "sim", "não"] } },
     { g: "Bolsa", c: "Horas no agitador", t: "dado", v: (b) => nn(cpDado("agitador")(b)), e: { a: "CP", k: "agitador", tp: "num" } },
@@ -1013,8 +1020,8 @@ const PL_CP = {
     { g: "Cálculo automático", c: "Plaquetas recuperadas (%)", t: "calc", v: (b) => rendimento(b).recPlq, d: 0 }
   ],
   rodape: () => { const L = regsP(), pc = (id) => { const c = conformidade(L, id); return c.n ? fmt(c.pct, 0) + "% (" + c.ok + "/" + c.n + ")" : ""; };
-    const conf = { pH: pc("cp_ph"), "Swirling (escore 0 a 3)": pc("cp_sw"), "Tempo de coleta (min)": pc("st_tempo"), "Volume coletado (mL)": pc("st_vol"), "Microbiológico": pc("cp_mic"), "Volume (mL)": pc("cp_vol"), "Plaquetas por unidade (× 10¹⁰)": pc("cp_plq"), "Leucócitos residuais (× 10⁸)": pc("cp_leu") };
-    const ref = { pH: "≥ " + fmt(S.P.cpPhMin, 1), "Swirling (escore 0 a 3)": "escore ≥ " + fmt(S.P.swMin, 0), "Tempo de coleta (min)": "≤ " + fmt(S.P.stTempoMax, 0), "Volume coletado (mL)": fmt(S.P.stVolMin, 0) + " a " + fmt(S.P.stVolMax, 0), "Microbiológico": "negativo", "Volume (mL)": fmt(S.P.cpVolMin, 0) + " a " + fmt(S.P.cpVolMax, 0), "Plaquetas por unidade (× 10¹⁰)": "> " + fmt(S.P.cpPlqMin, 1) + " × 10¹⁰", "Leucócitos residuais (× 10⁸)": "< " + fmt(S.P.cpLeucMax, 1) + " × 10⁸" };
+    const conf = { pH: pc("cp_ph"), "Swirling": pc("cp_sw"), "Tempo de coleta (min)": pc("st_tempo"), "Volume coletado (mL)": pc("st_vol"), "Microbiológico": pc("cp_mic"), "Volume (mL)": pc("cp_vol"), "Plaquetas por unidade (× 10¹⁰)": pc("cp_plq"), "Leucócitos residuais (× 10⁸)": pc("cp_leu") };
+    const ref = { pH: "≥ " + fmt(S.P.cpPhMin, 1), "Swirling": "presente", "Tempo de coleta (min)": "≤ " + fmt(S.P.stTempoMax, 0), "Volume coletado (mL)": fmt(S.P.stVolMin, 0) + " a " + fmt(S.P.stVolMax, 0), "Microbiológico": "negativo", "Volume (mL)": fmt(S.P.cpVolMin, 0) + " a " + fmt(S.P.cpVolMax, 0), "Plaquetas por unidade (× 10¹⁰)": "> " + fmt(S.P.cpPlqMin, 1) + " × 10¹⁰", "Leucócitos residuais (× 10⁸)": "< " + fmt(S.P.cpLeucMax, 1) + " × 10⁸" };
     return [PL_CP.cols.map((c, j) => j === 0 ? "% conformidade (meta ≥ " + fmt(S.P.conformidade, 0) + "%)" : conf[c.c] || ""), PL_CP.cols.map((c, j) => j === 0 ? "Valor de referência" : ref[c.c] || "")]; }
 };
 const PL_SAG = {
@@ -1146,7 +1153,7 @@ document.addEventListener("change", (ev) => { const el = ev.target; if (el.class
 const ROT_P = { taraCH: "Tara da bolsa de CH com manguito (g)", densCH: "Densidade do CH (g/mL)", densSAG: "Densidade do SAG (g/mL)", taraCP: "Tara da bolsa de CP (g)", densCP: "Densidade do CP (g/mL)", taraPL: "Tara da bolsa de plasma (g)", densPL: "Densidade do plasma (g/mL)", taraST: "Tara da bolsa de sangue total (g), 0 usa o volume coletado", densST: "Densidade do sangue total (g/mL)", anticoagulante: "Anticoagulante na bolsa (mL)",
   chHtMin: "CH com solução aditiva, Ht mínimo (%)", chHtMax: "CH com solução aditiva, Ht máximo (%)", chCpdaMin: "CH em CPDA-1, Ht mínimo (%)", chCpdaMax: "CH em CPDA-1, Ht máximo (%)", chHbMin: "CH, Hb mínima (g/unidade)", chdHbMin: "CH desleucocitado, Hb mínima (g/unidade)", hemoliseMax: "Hemólise máxima (%)",
   cpVolMin: "CP, volume mínimo (mL)", cpVolMax: "CP, volume máximo (mL)", cpPlqMin: "CP, plaquetas mínimas (× 10¹⁰/unidade)", cpPlqReduz: "CP, acima disso validade de 3 dias (× 10¹⁰)", cpPhMin: "CP, pH mínimo", cpLeucMax: "CP, leucócitos máximos (× 10⁸/unidade)",
-  pfcVolMin: "PFC, volume mínimo (mL)", pcVolMin: "Plasma comum, volume mínimo (mL)", picVolMin: "PIC, volume mínimo (mL)", crioVolMin: "Crioprecipitado, volume mínimo (mL)", crioVolMax: "Crioprecipitado, volume máximo (mL)", pfcHemMax: "PFC, hemácias residuais máximas (× 10⁶/mL)", swMin: "Swirling, escore mínimo (0 a 3)", stTempoMax: "Sangue total, tempo máximo de coleta (min)", stVolMin: "Sangue total, volume coletado mínimo (mL)", stVolMax: "Sangue total, volume coletado máximo (mL)", conformidade: "Conformidade mínima exigida (%)", amostragem: "Amostragem mínima da produção (%)", corte: "Registros completos a partir de (coleta)" };
+  pfcVolMin: "PFC, volume mínimo (mL)", pcVolMin: "Plasma comum, volume mínimo (mL)", picVolMin: "PIC, volume mínimo (mL)", crioVolMin: "Crioprecipitado, volume mínimo (mL)", crioVolMax: "Crioprecipitado, volume máximo (mL)", pfcHemMax: "PFC, hemácias residuais máximas (× 10⁶/mL)", stTempoMax: "Sangue total, tempo máximo de coleta (min)", stVolMin: "Sangue total, volume coletado mínimo (mL)", stVolMax: "Sangue total, volume coletado máximo (mL)", conformidade: "Conformidade mínima exigida (%)", amostragem: "Amostragem mínima da produção (%)", corte: "Registros completos a partir de (coleta)" };
 function telaParams() {
   abrirGaveta("Parâmetros", '<p class="nota">Os critérios vêm da Tabela 4 da ABVHMT. As taras e densidades vêm da calculadora de SAG e do formulário de validação do CP. Confira a tara da bolsa de plasma, que não constava nos formulários.</p><div class="grade">' +
     Object.keys(ROT_P).map((k) => k === "corte" ? `<label>${ROT_P[k]}<input id="pp_corte" type="date" value="${esc(S.P.corte || "")}"></label>` : `<label>${ROT_P[k]}<input id="pp_${k}" inputmode="decimal" value="${String(S.P[k]).replace(".", ",")}"${S.P[k] !== S.padrao[k] ? ' style="border-color:#A83D3D"' : ""}></label>`).join("") + '</div><div class="bts" style="margin-top:10px"><button class="btn" data-a="salvarparams">Salvar</button><button class="btn sec" data-a="padrao">Voltar ao padrão</button></div>');
@@ -1158,6 +1165,7 @@ document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
   if (a === "flSalvar") return salvarFalta(b);
+  if (a === "flOp") { const g = b.closest(".fl-op"); g.querySelectorAll("[data-a=flOp]").forEach((x) => x.classList.toggle("on", x === b)); g.querySelector(".fl-in").value = v; return; }
   else if (a === "per") { S.periodo = v; pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
   else if (a === "bolsa") abrirBolsa(v);
@@ -1166,7 +1174,9 @@ document.addEventListener("click", (ev) => {
   else if (a === "novo") novoManual(v);
   else if (a === "salvarnovo") salvarNovo();
   else if (a === "pdfs") $("#arqPdf").click();
-  else if (a === "pdfsRecebidos") pdfsRecebidos(b);
+  else if (a === "pdfsRecebidos") { fecharGaveta(); pdfsRecebidos(b); }
+  else if (a === "procyte") abrirGaveta("PDFs do ProCyte", '<p class="nota">Os PDFs que a IDEXX manda para a pasta do CVH chegam sozinhos. Se tiver o arquivo no aparelho, escolha aqui.</p><div class="bts-iguais"><button class="btn" data-a="pdfsRecebidos">Recebidos da IDEXX</button><button class="btn sec" data-a="pdfsArq">Escolher arquivos</button></div>');
+  else if (a === "pdfsArq") { fecharGaveta(); $("#arqPdf").click(); }
   else if (a === "salvarlote") salvarLote(b);
   else if (a === "lotegrupo") { lerLote(); S.loteAberto[v] = !(S.loteAberto[v] || ((v === "bolsa" || v === "doador") && LOTE.filter((o) => o.grupo === v).length <= 40)); pintarLote(); }
   else if (a === "voltalote") pintarLote();
