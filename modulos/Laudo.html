@@ -2340,7 +2340,7 @@ const seta = (x, y, alto, t) => E.cam(alto ? [[x, y], [x + t, y], [x + t / 2, y 
 function linhaPaciente(P) { return [P.especie, P.raca, P.sexo, P.idade, P.peso ? String(P.peso).replace(".", ",") + " kg" : ""].filter(Boolean).join("  ·  "); }
 function cabecalhoA4() {
   const P = estado.paciente;
-  return [E.img("timbrado", 0, 0, PG.W, PG.H), T(PG.W - PG.X, 50, "LAUDO DE EXAME", 7.5, { b: true, c: COR.VERMELHO, a: "e" }), T(PG.W - PG.X, 65, P.nome || "", 12, { b: true, c: COR.BORDO, a: "e" }),
+  return [E.img("timbrado", 0, 0, PG.W, PG.H), T(PG.W - PG.X, 50, segundaVia() ? "LAUDO DE EXAME · SEGUNDA VIA" : "LAUDO DE EXAME", 7.5, { b: true, c: COR.VERMELHO, a: "e" }), T(PG.W - PG.X, 65, P.nome || "", 12, { b: true, c: COR.BORDO, a: "e" }),
     T(PG.W - PG.X, 77, [P.raca, estado.exame.doacao ? "Doação " + estado.exame.doacao : P.microchip ? "Microchip " + P.microchip : ""].filter(Boolean).join("  ·  "), 8, { c: COR.MARROM2, a: "e" })];
 }
 function tuboTitulo(tx, y, xFim, tam, yMin) {
@@ -2350,6 +2350,21 @@ function tuboTitulo(tx, y, xFim, tam, yMin) {
   return { el: [E.cam(o.t.p.map(p => [tx + p[0] * k, topo + p[1] * k]), { s: "#A73E3E", lw: Math.max(1.1, tam * 0.062) })], h: tam * 0.5 + o.H - y0, dy };
 }
 const rotuloData = () => estado.tipo === "idexx" && !estado.exame.labNome ? "Análise  " : "Coleta  ";
+// segunda via: exame feito no CVH bem antes da liberação (ex.: tipagem de 2021 reimpressa hoje).
+// O cabeçalho troca "Coleta" e "Liberação" por "Realizado" e "Reimpresso", e o alto do laudo diz "Segunda via".
+// Na tipagem canina, a data de realização é a data do teste quando todos os sistemas marcados têm a mesma.
+function dataRealizado() {
+  const X = estado.exame, t = estado.tipo === "tipagem" ? estado.t : null;
+  if (t && !felino()) { const ds = ["dea1", "dal"].filter((k) => t[k] && t[k].on).map((k) => t[k].data || X.data); if (ds.length && ds.every((d) => d === ds[0]) && /^\d{4}-\d{2}-\d{2}$/.test(ds[0])) return ds[0]; }
+  return X.data;
+}
+function segundaVia() {
+  if (estado.tipo === "tecsa" || estado.tipo === "requisicao" || (estado.tipo === "idexx" && estado.exame.labNome) || libLab()) return false;
+  const d = dataRealizado(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;
+  const q = (typeof salvo !== "undefined" && salvo && salvo.assinadoEm) || null, m = q && String(q.data || "").match(/^(\d\d)\/(\d\d)\/(\d{4})/);
+  const lib = m ? m[3] + "-" + m[2] + "-" + m[1] : hojeISO();
+  return (Date.parse(lib + "T12:00:00") - Date.parse(d + "T12:00:00")) / 864e5 > 30;
+}
 // tipo sanguíneo do cadastro do doador (DEA 1, DAL ou grupo felino)
 // tipo sanguíneo só por opção (nada digitado): cão DEA 1 e DAL; gato grupo A, B ou AB
 const partesTipo = (s) => { s = String(s || ""); return { dea: /dea\s*1\s*(\+|pos)/i.test(s) ? "positivo" : /dea\s*1\s*(-|–|−|neg)/i.test(s) ? "negativo" : "", dal: /dal\s*(\+|pos)/i.test(s) ? "positivo" : /dal\s*(-|–|−|neg)/i.test(s) ? "negativo" : "", gato: ((s.match(/\b(AB|A|B)\b/) || [])[1] || "") }; };
@@ -2444,8 +2459,7 @@ function blocoIdent(x, y, w, tam0) {
   const cvhTxt = !estado.receptor && ((CTX.animal || {}).doador || X.doacao) ? "CVH - Doador" : CLINICA_CVH;
   const ts = estado.tipo === "tipagem" || tipAtual() ? "" : tipoSanguineoTxt();
   const itens = [["Paciente", P.nome, true], ["Espécie", P.especie], ["Raça", P.raca], ["Sexo", P.sexo], ["Idade", P.idade], ["Peso", P.peso ? String(P.peso).replace(".", ",") + " kg" : "", false, true],
-    ["Responsável", R.nome], ["CPF", R.cpf || "", false, true], [rotuloData().trim(), br(X.data) + (X.hora ? " às " + X.hora.replace(":", "h") : "")],
-    ["Liberação", liberacaoTxt()],
+    ["Responsável", R.nome], ["CPF", R.cpf || "", false, true], ...(segundaVia() ? [["Realizado", br(dataRealizado())], ["Reimpresso", liberacaoTxt()]] : [[rotuloData().trim(), br(X.data) + (X.hora ? " às " + X.hora.replace(":", "h") : "")], ["Liberação", liberacaoTxt()]]),
     ...(ehTriagem() ? [["Finalidade", "Exame de triagem", true]] : [["M.V. solicitante", solicitanteTxt()], ehCvh() ? ["", cvhTxt] : ["Clínica veterinária", X.clinica]]),
     ["Microchip", P.microchip, false, true], ["Tipo sanguíneo", ts, true, true], [X.doacao ? "Doação" : "Amostra", X.doacao ? (w > 400 || estado.tipo === "tipagem" ? "" : "nº " + X.doacao) : X.amostra ? "nº " + X.amostra : "", false, true], X.labNome ? [estado.misto ? "Laboratórios" : "Laboratório", (estado.misto ? "IDEXX no CVH e " : "") + X.labNome + (X.labNumero ? " · nº " + X.labNumero : ""), false, true] : ["Equipamento", X.equip, false, true]]
     .filter((e) => !e[3] || String(e[1] || "").trim());
@@ -2735,7 +2749,7 @@ function blocosTipagem(x, w, cel) {
   if (felino()) cartoes.push({ titulo: "Grupo " + t.grupo, res: "", linhas: [["Sistema", "AB"], ["Método", t.metodoGato], ["Kit", loteTxt(t.loteG, t.validadeG)]] });
   else {
     // cada sistema pode ter a sua data (tipagens feitas em épocas diferentes no mesmo laudo)
-    const dtTeste = (o) => /^\d{4}-\d{2}-\d{2}$/.test(o.data || "") && o.data !== estado.exame.data ? br(o.data) : "";
+    const dRef = segundaVia() ? dataRealizado() : estado.exame.data, dtTeste = (o) => /^\d{4}-\d{2}-\d{2}$/.test(o.data || "") && o.data !== dRef ? br(o.data) : "";
     if (t.dea1.on) cartoes.push({ titulo: "DEA 1", res: t.dea1.res, pos: t.dea1.res === "Positivo", foto: "fotoDea", linhas: [["Data do teste", dtTeste(t.dea1), true], ["Intensidade", t.dea1.res === "Positivo" ? t.dea1.grau : "", true], ["Método", t.dea1.metodo], ["Kit", loteTxt(t.dea1.lote, t.dea1.validade)]] });
     if (t.dal.on) cartoes.push({ titulo: "DAL", res: t.dal.res, pos: t.dal.res === "Positivo", foto: "fotoDal", linhas: [["Data do teste", dtTeste(t.dal), true], ["Intensidade", t.dal.res === "Positivo" ? t.dal.grau : "", true], ["Método", t.dal.metodo], ["Kit", loteTxt(t.dal.lote, t.dal.validade)]] });
   }
@@ -3097,7 +3111,7 @@ function paginaCelular() {
   const X = PM.X, W = PM.CW, P = estado.paciente, R = estado.resp, Xm = estado.exame;
   const lw = 150, lh = lw * IMGS.logoH / IMGS.logoW, el = [E.img("logo", X, 16, lw, lh)];
   let y = 16 + lh + 12;
-  el.push(T(PM.W - X, 16 + lh / 2 + (Xm.doacao ? -2 : 3), "LAUDO DE EXAME", 7.5, { b: true, c: COR.VERMELHO, a: "e" }));
+  el.push(T(PM.W - X, 16 + lh / 2 + (Xm.doacao ? -2 : 3), segundaVia() ? "LAUDO DE EXAME · SEGUNDA VIA" : "LAUDO DE EXAME", 7.5, { b: true, c: COR.VERMELHO, a: "e" }));
   if (Xm.doacao) el.push(T(PM.W - X, 16 + lh / 2 + 9, "Doação " + Xm.doacao, 7.5, { c: COR.MARROM2, a: "e" }));
   el.push(E.lin(X, y, PM.W - X, y, { s: COR.BEGE, lw: 0.6 })); const yLinha = y; y += 22;
   { const tt = Xm.titulo || "Resultado de exame", tam = tt.length > 22 ? 14 : tt.length > 16 ? 16 : 20, tb = tuboTitulo(X + largura(tt, tam, true) + 8, y, X + W, tam, yLinha + 2); y += tb.dy;
@@ -3938,7 +3952,7 @@ async function salvar() {
     st.textContent = "Enviando para o Drive…";
     const fora = dados.resumo.filter((r) => r.alerta).map((r) => r.nome);
     const origens = (estado.tipo === "idexx" || estado.tipo === "tecsa") ? (estado.origens || []) : [];
-    const res = await ponte("salvarLaudo", { pedidoId: estado.pedidoId || "", tipo: estado.tipo, comTipagem: !!(estado.tipo === "compat" && estado.tip), receptor: !!estado.receptor, labIds: estado.labIds || [], regId: estado.regId || "", rascunhoId: estado.rascunhoId || "", edicao: (() => { try { return serializar(); } catch (_) { return ""; } })(), origens, vetId: (estado.vet && estado.vet.id) || "", animalId: estado.animalId, data: estado.exame.data, dados: { ...dados, codigo: salvo.codigo, assinadoEm: quando, fora }, a4: { nome: nomeBase() + ".pdf", b64: b64De(a4) }, cel: { nome: nomeBase() + " smartphone.pdf", b64: b64De(cel) }, fotos: fotosParaGuardar() });
+    const res = await ponte("salvarLaudo", { pedidoId: estado.pedidoId || "", tipo: estado.tipo, comTipagem: !!(estado.tipo === "compat" && estado.tip), receptor: !!estado.receptor, labIds: estado.labIds || [], regId: estado.regId || "", rascunhoId: estado.rascunhoId || "", edicao: (() => { try { return serializar(); } catch (_) { return ""; } })(), origens, vetId: (estado.vet && estado.vet.id) || "", animalId: estado.animalId, data: segundaVia() ? dataRealizado() : estado.exame.data, dados: { ...dados, codigo: salvo.codigo, assinadoEm: quando, fora }, a4: { nome: nomeBase() + ".pdf", b64: b64De(a4) }, cel: { nome: nomeBase() + " smartphone.pdf", b64: b64De(cel) }, fotos: fotosParaGuardar() });
     salvo.res = res; if (res && res.id) estado.regId = res.id;
     { const rc = RECEPTORES[+estado.rcpSel], num = String(estado.exame.amostra || "").trim(); if (estado.receptor && rc && rc.cadastro && num && !(rc.amostras || []).includes(num)) ponte("receptorAmostra", rc.cadastro, num).then(() => { rc.amostras = (rc.amostras || []).concat([num]); }, () => {}); } estado.assinadoAntes = true; await contarKits(); marcarSujo(false); renderPrevia(); mostrarSalvo(res); st.textContent = "";
   } catch (e) { salvo = null; bt.disabled = false; st.className = "st erro"; st.textContent = "Não consegui salvar. " + (e.message || e); renderPrevia(); avisoSalvar("Não consegui salvar. " + (e.message || e)); }
