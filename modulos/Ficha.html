@@ -164,6 +164,7 @@ body:not(.gato) .so-gato{display:none!important}body.gato .so-cao{display:none!i
 .lc-g input,.lc-g select{width:100%;min-width:0;font:inherit;font-size:15px;padding:8px 9px;border:1px solid var(--fieldline);border-radius:9px;background:#fff;color:#3d0e0b}
 .lc-g .lg2{grid-column:span 2}
 .lc-rm{border:0;background:none;color:#A83D3D;font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:4px 6px}
+.lc-mon{margin-left:auto;background:#EEE5DB;border:1px solid #C6B098;color:#5F130F;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer}
 .lc-add{display:flex;gap:8px}.lc-add .btn{flex:1}
 @media (max-width:640px){.lc-g{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .map .cap{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:12.5px;font-weight:600;color:var(--ink2);pointer-events:none}
@@ -853,7 +854,7 @@ function renderMpa(){const el=$('#mpaLista');if(!el)return;const L=S.mpa||[];
     <label>Via<select data-mpa="${i}:via">${['','IM','IV','SC'].map(v=>`<option value="${v}"${(m.via||'')===v?' selected':''}>${v||'escolha'}</option>`).join('')}</select></label>
     <label>Hora<input data-mpa="${i}:hora" type="time" value="${esc(m.hora||'')}"></label></div></div>`).join('')+`<datalist id="mpaFarm">${MPA_FARM.map(f=>`<option value="${f}">`).join('')}</datalist>`;}
 function renderIdx(){const el=$('#idxLista');if(!el)return;const L=S.indices||[];
-  el.innerHTML=L.map((m,i)=>`<div class="lc"><div class="lc-top"><b>Medida ${i+1}</b><button type="button" class="lc-rm" data-idx-rm="${i}">Remover</button></div><div class="lc-g">${IDX_CAMPOS.map(([k,l,t,im])=>`<label>${l}<input data-idx="${i}:${k}" type="${t}"${im?` inputmode="${im}"`:''} value="${esc(m[k]||'')}"${k==='pam'?` placeholder="${esc(pamCalc(m.ps,m.pd))}"`:''}></label>`).join('')}</div></div>`).join('');}
+  el.innerHTML=L.map((m,i)=>`<div class="lc"><div class="lc-top"><b>Medida ${i+1}</b><label class="lc-mon"><input type="file" accept="image/*" data-idx-foto="${i}" hidden>${m.foto?'Trocar a foto do monitor':'Foto do monitor'}</label><button type="button" class="lc-rm" data-idx-rm="${i}">Remover</button></div><div class="lc-g">${IDX_CAMPOS.map(([k,l,t,im])=>`<label>${l}<input data-idx="${i}:${k}" type="${t}"${im?` inputmode="${im}"`:''} value="${esc(m[k]||'')}"${k==='pam'?` placeholder="${esc(pamCalc(m.ps,m.pd))}"`:''}></label>`).join('')}</div></div>`).join('');}
 
 
 /* ================= sincronização formulário ⇄ estado ================= */
@@ -3784,6 +3785,20 @@ init();
       monPintar();
     });
     monPintar();
+    // monitoramento da doação (felino): a foto do mesmo monitor preenche a medida; o que o monitor não mostra fica à mão
+    document.addEventListener("change", async (ev) => {
+      const t = ev.target; if (!t || t.dataset.idxFoto == null) return;
+      const i = +t.dataset.idxFoto, file = t.files && t.files[0]; t.value = ""; const M = (S.indices || [])[i]; if (!file || !M) return;
+      t.parentNode.lastChild.textContent = "Lendo o monitor...";
+      try {
+        const bl = await reduzir(file), b64 = b64De(new Uint8Array(await bl.arrayBuffer()));
+        const [foto, lido] = await Promise.all([ponte("acFoto", { nome: "Monitor medida " + (i + 1) + " " + [S.numero, S.animal].filter(Boolean).join(" ") + ".jpg", b64 }), ponte("iaRapida", "monitor", "image/jpeg", b64).catch(() => null)]);
+        const L = {}; for (const [k, v] of Object.entries(lido || {})) { const kk = k.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^sp0/, "spo"); L[/^spo2|^saturac|^spo$/.test(kk) ? "spo2" : /^pr|^puls|^fc|^hr/.test(kk) ? "fc" : /^sys|^sist|^ps$/.test(kk) ? "ps" : /^dia|^pd$/.test(kk) ? "pd" : /^resp|^fr$|^rr/.test(kk) ? "fr" : /^temp|^tr$|^t$/.test(kk) ? "tr" : kk] = v; }
+        const feitos = []; for (const [k, rot] of [["fc", "FC"], ["fr", "FR"], ["ps", "PS"], ["pd", "PD"], ["spo2", "SpO₂"], ["tr", "TR"]]) { const x = parseFloat(String(L[k] ?? "").replace(",", ".")); if (isFinite(x)) { M[k] = String(x).replace(".", ","); feitos.push(rot + " " + M[k]); } }
+        M.foto = { id: foto.id }; touched("indices"); dirty = true; $("#bSalvar").classList.add("dirty"); renderIdx(); schedule();
+        toast(feitos.length ? "Medida " + (i + 1) + ", lido do monitor: " + feitos.join(", ") + ". O que faltar, preencha à mão." : "Não consegui ler os números do monitor. Preencha à mão.", 7000);
+      } catch (e) { toast("Não consegui usar a foto do monitor. " + ((e && e.message) || "")); renderIdx(); }
+    });
     // foto do visor do HemoCX: lê HB e HT, confere a data do visor e o nome escrito no tubo
     function hcPintar() {
       const box = $("#hcBox"); if (!box) return; box.hidden = false; const h = S.hemoFoto, L = (h && h.lido) || {};
