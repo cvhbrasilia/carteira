@@ -312,7 +312,7 @@ window.CVH_TERMO_TESTES = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261203215339">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261203215758">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1533,7 +1533,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203215339';
+  var VERSAO = '20261203215758';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -7683,6 +7683,8 @@ function formAgenda(a) {
       campo('agTipo', 'Tipo', '<select id="agTipo">' + Object.entries(AG_TIPO).map(([k, t]) => '<option value="' + k + '"' + (k === (a.tipo || 'doacao') ? ' selected' : '') + '>' + t[0] + '</option>').join('') + '</select>') +
       campo('agDur', 'Duração (min)', inp('agDur', a.duracao || 60, 'inputmode="numeric"')) +
       campo('agAn', 'Animal', inp('agAn', an ? nomeAn(an) : '', 'autocomplete="off" placeholder="Digite o nome do animal ou do responsável"'), 'larga') +
+      // outros animais do mesmo responsável no mesmo horário: cada um vira um agendamento
+      (a.id ? '' : '<div class="larga" id="agMais"></div><div class="larga"><button type="button" class="btn sec2 peq" data-acao="ag-mais-animal">+ Outro animal do mesmo responsável</button></div>') +
       campo('agTit', 'Descrição (opcional)', inp('agTit', a.titulo || ''), 'larga') +
       (a.id ? campo('agSt', 'Situação', '<select id="agSt">' + Object.entries(AG_ST).map(([k, t]) => '<option value="' + k + '"' + (k === a.status ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>', 'larga') : '') +
       campo('agObs', 'Observações', '<textarea id="agObs" rows="2">' + esc(a.obs || '') + '</textarea>', 'larga') +
@@ -13592,6 +13594,15 @@ const ACOES = {
     const a = E.agenda.itens.find(x => x.id === b.dataset.id); if (!a) return; b.disabled = true;
     try { Object.assign(a, await api('agendaSalvar', E.sessao, Object.assign({}, a, { status: b.dataset.v }))); toast(AG_ST[a.status] + '.'); telaAgenda(a.data); } catch (e) { toast(e.message, 5000); b.disabled = false; }
   },
+  'ag-mais-animal': () => {
+    const box = $('#agMais'); if (!box) return; const n = box.querySelectorAll('.agAnX').length + 2, id = 'agAn' + n;
+    const d = document.createElement('div'); d.innerHTML = campo(id, 'Animal ' + n, inp(id, '', 'class="agAnX" autocomplete="off" placeholder="Outro animal do mesmo responsável"'));
+    box.appendChild(d.firstElementChild || d);
+    // a lista mostra primeiro os animais do responsável do primeiro animal
+    const pri = (E.agAnimais || []).find(x => semAc(x[0]) === semAc($('#agAn').value.trim())), rp = pri ? (animalDe(pri[1]) || {}).responsavelId : '';
+    autoLista($('#' + id), () => (E.agAnimais || []).filter(x => !rp || (animalDe(x[1]) || {}).responsavelId === rp).map(x => x[0]));
+    $('#' + id).focus();
+  },
   'ag-salvar': async b => {
     const nome = $('#agAn').value.trim(), achou = (E.agAnimais || []).find(x => semAc(x[0]) === semAc(nome)) || (E.agAnimais || []).find(x => semAc(x[0]).split(' · ')[0] === semAc(nome));
     if (nome && !achou) return toast('Escolha o animal na lista que aparece ao digitar.');
@@ -13603,9 +13614,12 @@ const ACOES = {
       valorFds: part ? $('#agVal').value.replace(/\./g, '').replace(',', '.') : '', outroAviso: part ? $('#agOutro').value : '', outroObs: part && $('#agOutro').value ? $('#agOutroObs').value : '' };
     b.disabled = true;
     try {
+      // outros animais do mesmo responsável: conferidos antes de salvar qualquer um
+      const extras = []; for (const el of document.querySelectorAll('.agAnX')) { const v = el.value.trim(); if (!v) continue; const x = (E.agAnimais || []).find(y => semAc(y[0]) === semAc(v)) || (E.agAnimais || []).find(y => semAc(y[0]).split(' · ')[0] === semAc(v)); if (!x) { b.disabled = false; return toast('Escolha o ' + (el.id.replace('agAn', '')) + 'º animal na lista que aparece ao digitar.'); } if (x[1] !== o.animalId && !extras.includes(x[1])) extras.push(x[1]); }
       const r = await api('agendaSalvar', E.sessao, o), l = E.agenda.itens, i = l.findIndex(x => x.id === r.id);
       if (i >= 0) l[i] = r; else l.push(r);
-      fecharFolha(); toast('Agendamento salvo.'); telaAgenda(r.data);
+      for (const aid of extras) { const r2 = await api('agendaSalvar', E.sessao, Object.assign({}, o, { id: '', animalId: aid })); l.push(r2); }
+      fecharFolha(); toast(extras.length ? (extras.length + 1) + ' agendamentos salvos, um para cada animal.' : 'Agendamento salvo.'); telaAgenda(r.data);
     } catch (e) { toast(e.message, 5000); b.disabled = false; }
   },
   'ag-excluir': async b => {
