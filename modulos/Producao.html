@@ -200,9 +200,10 @@ function aguardando() {
 }
 // gato: não há bolsa própria; o sangue vai para uma bolsa de transferência (tara 24,6 g com o manguito), com o anticoagulante e o SAG pelo peso; só CH com SAG e plasma
 const gatoColeta = (coleta) => { const d = doacao(coleta) || {}, a = ANI[d.animalId] || {}; return /fel|gat/i.test(a.especie || ""); };
-const taraCH = (coleta) => coleta && gatoColeta(coleta) ? (S.P.sag.taraGato ?? 24.6) : S.P.sag.tara;
+const parSag = (coleta) => coleta && gatoColeta(coleta) ? (S.P.sagGato || Object.assign({}, S.P.sag, { tara: 24.6 })) : S.P.sag;
+const taraCH = (coleta) => parSag(coleta).tara;
 function sag(p, coleta) {
-  const P = S.P.sag, peso = num(p.pesoCHsem), htM = num(p.htCHsem), ht = htM != null ? htM : P.htMedioCH, tara = taraCH(coleta);
+  const P = parSag(coleta), peso = num(p.pesoCHsem), htM = num(p.htCHsem), ht = htM != null ? htM : P.htMedioCH, tara = taraCH(coleta);
   if (peso == null || peso <= tara) return null;
   const vol = (peso - tara) / P.densidade, calc = vol * (ht / P.htAlvo - 1);
   return { vol, calc: Math.max(0, calc), ht, medido: htM != null, suficiente: calc <= P.sagBolsa };
@@ -279,8 +280,8 @@ function abrirProducao(coleta) {
     (D.c1 && ((D.c2 && D.tp) || gatoColeta(coleta)) ? '<button class="btn grande" data-a="pAvanca" data-v="ch_sem_sag" style="margin-top:12px">Pesar o CH sem SAG</button>' : ""); }
   else if (et === "ch_sem_sag" || et === "ch_com_sag") {
     const c = sag(D, coleta);
-    corpo = '<h2>SAGcalculadora</h2><div class="grade"><div><label>Peso do CH sem SAG (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoCH" value="' + esc(D.pesoCHsem ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoCH">Foto</button></div></div><div><label>Micro-Ht do CH sem SAG (%) <small>opcional</small></label><input type="number" inputmode="decimal" id="pHtCH" value="' + esc(D.htCHsem ?? "") + '"></div></div>' +
-      (c ? '<div class="calc"><small>Volume de SAG a acrescentar</small><br><b class="big">' + fmt(c.calc) + ' mL</b><br><small>CH sem SAG com ' + fmt(c.vol) + " mL · hematócrito " + (c.medido ? "medido " : "pela média do CVH, ") + fmt(c.ht, 1) + "% · alvo " + fmt(S.P.sag.htAlvo) + "%" + (c.suficiente ? "" : " · <b>passa da bolsa de SAG (" + fmt(S.P.sag.sagBolsa) + " mL)</b>") + "</small><br><small>Peso do CH com SAG esperado</small><br><b class=\"big\">" + fmt(num(D.pesoCHsem) + Math.round(c.calc), 1) + " g</b><br><small>" + fmt(num(D.pesoCHsem), 1) + " g + " + fmt(Math.round(c.calc)) + " mL de SAG</small></div>" : '<p class="nota">Informe o peso para calcular o SAG. Sem micro-Ht, o cálculo usa a média do CVH (' + fmt(S.P.sag.htMedioCH, 1) + "%), e isso fica identificado no histórico.</p>") +
+    corpo = '<h2>SAGcalculadora</h2><div class="grade"><div><label>Peso do CH sem SAG (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoCH" value="' + esc(D.pesoCHsem ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoCH">Foto</button></div></div><div><label>Micro-Ht do CH sem SAG (%) <small>' + (gatoColeta(coleta) ? 'medir: estudo dos gatos' : 'opcional') + '</small></label><input type="number" inputmode="decimal" id="pHtCH" value="' + esc(D.htCHsem ?? "") + '"></div></div>' +
+      (c ? '<div class="calc"><small>Volume de SAG a acrescentar</small><br><b class="big">' + fmt(c.calc) + ' mL</b><br><small>CH sem SAG com ' + fmt(c.vol) + " mL · hematócrito " + (c.medido ? "medido " : "pela média do CVH, ") + fmt(c.ht, 1) + "% · alvo " + fmt(parSag(coleta).htAlvo) + "%" + (c.suficiente ? "" : " · <b>passa da bolsa de SAG (" + fmt(parSag(coleta).sagBolsa) + " mL)</b>") + "</small><br><small>Peso do CH com SAG esperado</small><br><b class=\"big\">" + fmt(num(D.pesoCHsem) + Math.round(c.calc), 1) + " g</b><br><small>" + fmt(num(D.pesoCHsem), 1) + " g + " + fmt(Math.round(c.calc)) + " mL de SAG</small></div>" : '<p class="nota">Informe o peso para calcular o SAG. Sem micro-Ht, o cálculo usa a média do CVH (' + fmt(parSag(coleta).htMedioCH, 1) + "%), e isso fica identificado no histórico.</p>") +
       '<div class="grade"><div><label>SAG acrescentado (mL)</label><input type="number" inputmode="decimal" id="pSagAd" value="' + esc(D.sagAdicionado ?? (c ? Math.round(c.calc) : "")) + '"></div><div><label>Peso final do CH com SAG (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoFinal" value="' + esc(D.pesoCHfinal ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoFinal">Foto</button></div></div></div>' +
       '<label>Micro-Ht do CH com SAG (%) <small>opcional, pode entrar depois</small></label><input type="number" inputmode="decimal" id="pHtFinal" value="' + esc(D.htCHfinal ?? "") + '">' +
       '<p class="nota">Amostra do CH com SAG na IDEXX: <b>CH_BOLSA ' + esc(coleta) + '</b> <button type="button" class="btn sec peq" data-a="copiar" data-v="CH_BOLSA ' + esc(coleta) + '">Copiar</button></p><button class="btn grande" data-a="pSalvar" data-v="ch">Salvar CH e seguir para ' + (gatoColeta(coleta) ? 'o plasma' : 'CP e PFC') + '</button>';
@@ -310,7 +311,7 @@ async function concluirProd(coleta) {
   if (!D.semCP && D.pesoCP == null) return toast("Informe o peso do CP ou marque que não houve CP.");
   if (D.pesoPFC == null) return toast("Informe o peso do PFC.");
   await est("estProducaoSalvar", coleta, { etapa: "cp_pfc", dados: { pesoCP: D.pesoCP, pesoPFC: D.pesoPFC, semCP: D.semCP } });
-  const dc = d.data || hojeISO(), Ps = S.P.sag;
+  const dc = d.data || hojeISO(), Ps = parSag(coleta);
   const U = [{ componente: "CH", peso_g: num(D.pesoCHfinal), volume_ml: volPeso(D.pesoCHfinal, taraCH(coleta), Ps.densidade), validade: somaDias(dc, V.CH), data_coleta: dc, dados: { htFinal: D.htCHfinal ?? null, sagAdicionado: D.sagAdicionado ?? null, htUsadoNoSag: D.htUsadoSag ?? null, htUsadoMedido: !!D.htMedidoSag } }];
   if (!D.semCP) U.push({ componente: "CP", peso_g: D.pesoCP, volume_ml: volPeso(D.pesoCP, Q.taraCP, Q.densCP), validade: somaDias(dc, V.CP), data_coleta: dc });
   U.push({ componente: "PFC", peso_g: D.pesoPFC, volume_ml: volPeso(D.pesoPFC, Q.taraPL, Q.densPL), validade: somaDias(dc, V.PFC), data_coleta: dc });
