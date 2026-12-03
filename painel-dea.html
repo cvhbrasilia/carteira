@@ -283,7 +283,7 @@
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261203003455">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261203004025">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1498,7 +1498,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203003455';
+  var VERSAO = '20261203004025';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -3622,8 +3622,13 @@ function pcAbrir() {
     '<p class="nota pc-nota">Toque numa carteirinha para ela subir e mostrar o nome. Toque de novo para tirar do bolsinho e abrir.</p>' + (dica ? '<p class="nota ctn-inst">' + dica + '</p>' : '') + '<p class="ctn-dir">' + mmDireitos() + '</p></div></main>';
   pcLayout(); window.onresize = () => { if ($('#pc') || $('#pcIn')) pcLayout(); };
   E.ctnC = E.ctnC || {};
-  L.forEach((a, i) => { const pinta = C => { const b = document.querySelector('.pc-cartao[data-i="' + i + '"]'); if (b) { b.innerHTML = '<img alt="" src="' + C.frente.toDataURL('image/png') + '">'; b.classList.add('pronta'); } };
-    if (E.ctnC[a.id]) pinta(E.ctnC[a.id]); else ctnGerar(a).then(C => { E.ctnC[a.id] = C; pinta(C); }).catch(() => {}); });
+  // a frente de cada carteirinha fica guardada no aparelho: abre na hora e, se mudou algo, troca quando a nova fica pronta
+  const ponha = (i, src) => { const b = document.querySelector('.pc-cartao[data-i="' + i + '"]'); if (b) { b.innerHTML = '<img alt="" src="' + src + '">'; b.classList.add('pronta'); } };
+  const guarda = (aid, C) => { try { const c = document.createElement('canvas'), w = 900; c.width = w; c.height = Math.round(w * CTN.H / CTN.W); c.getContext('2d').drawImage(C.frente, 0, 0, c.width, c.height); localStorage.setItem('cvh_pcf_' + aid, c.toDataURL('image/jpeg', 0.86)); } catch (_) {} };
+  L.forEach((a, i) => { const pinta = C => ponha(i, C.frente.toDataURL('image/png'));
+    if (E.ctnC[a.id]) return pinta(E.ctnC[a.id]);
+    let g = ''; try { g = localStorage.getItem('cvh_pcf_' + a.id) || ''; } catch (_) {} if (g) ponha(i, g);
+    ctnGerar(a).then(C => { E.ctnC[a.id] = C; pinta(C); guarda(a.id, C); }).catch(() => {}); });
   E.pcSel = null;
   // primeiro toque: a carteirinha sobe só o bastante para mostrar o nome; segundo toque na mesma: sai do bolsinho e abre
   $('#pcIn').onclick = ev => { const b = ev.target.closest('.pc-cartao'); if (!b || !b.classList.contains('pronta') || E.pcAnim) return; const i = +b.dataset.i;
@@ -9212,9 +9217,9 @@ async function telaFxTaxa(orcId, cliId) {
       !(R.tarifa.base || R.tarifa.km) ? '<p>Distância do CVH até a clínica: <b>' + String(R.km).replace('.', ',') + ' km</b></p><p class="nota">Para o app calcular o valor, falta a tarifa do Uber. Preencha uma vez e ela fica guardada no Financeiro.</p>' +
         '<div class="grade">' + campo('fxTrB', 'Tarifa base do Uber (R$)', '<input id="fxTrB" inputmode="decimal">') + campo('fxTrK', 'Valor por km (R$)', '<input id="fxTrK" inputmode="decimal">') + '</div><div class="fx-bts"><button class="btn sec2" data-acao="fx-taxa-tarifa">Guardar a tarifa e calcular</button></div>' :
       '<p>Distância ' + String(R.km).replace('.', ',') + ' km · estimativa do Uber com 25% a mais: <b>' + finR(R.sugerido) + '</b> por trajeto</p>') +
-    '<div class="grade">' + campo('fxTxV', 'Valor de cada trajeto (R$)', '<input id="fxTxV" inputmode="decimal" value="' + esc(R.sugerido ? R.sugerido.toFixed(2).replace('.', ',') : '') + '">') + '</div>' +
-    '<p class="fx-soma" id="fxTxSoma">' + fxTaxaSoma(R.sugerido) + '</p>' +
-    (R.camara ? '<div class="grade">' + campo('fxTxCam', 'Transporte da câmara, levar e buscar de carro (R$)', '<input id="fxTxCam" inputmode="decimal" value="' + esc(R.camara.sugerido ? String(R.camara.sugerido).replace('.', ',') : '') + '">') + '</div><p class="nota">Sugestão pelo maior valor entre a Fiorino e dois trajetos do Uber. Mude se quiser.</p>' : '') +
+    '<div class="grade">' + campo('fxTxV', 'Valor de cada trajeto (R$)', '<input id="fxTxV" inputmode="decimal" value="' + esc(R.salvo ? R.salvo.toFixed(2).replace('.', ',') : R.sugerido ? R.sugerido.toFixed(2).replace('.', ',') : '') + '">') + '</div>' + (R.salvo && R.sugerido && Math.abs(R.salvo - R.sugerido) > 0.009 ? '<p class="nota">Valor salvo pela equipe: ' + finR(R.salvo) + ' por trajeto (a estimativa é ' + finR(R.sugerido) + ').</p>' : '') +
+    '<p class="fx-soma" id="fxTxSoma">' + fxTaxaSoma(R.salvo || R.sugerido) + '</p>' +
+    (R.camara ? '<div class="grade">' + campo('fxTxCam', 'Transporte da câmara, levar e buscar de carro (R$)', '<input id="fxTxCam" inputmode="decimal" value="' + esc(R.camara.valor > 0 ? String(R.camara.valor).replace('.', ',') : R.camara.sugerido ? String(R.camara.sugerido).replace('.', ',') : '') + '">') + '</div><p class="nota">Sugestão pelo maior valor entre a Fiorino e dois trajetos do Uber. Mude se quiser.</p>' : '') +
     '<p class="fx-soma" id="fxTxTot"></p>' +
     '<label class="rot">Link de pagamento da Stone (opcional)' + (R.linkBanco ? ' · anexado ✓' : '') + '</label><input type="text" id="fxTxLink" placeholder="Cole a mensagem ou o link da Stone" value="' + esc(R.linkBanco || '') + '"><p class="nota">Se já fizer o link no valor do crédito, ele aparece para o responsável assim que escolher 3 vezes no crédito. Se não, anexe depois no atendimento.</p>' +
     '<div class="fx-bts"><button class="btn" data-acao="fx-taxa-enviar">Enviar o valor ao link</button></div></section>' : '';
@@ -10683,6 +10688,10 @@ function telaResp(id) {
     '<div class="link-box"><input id="link" readonly value="' + esc(link) + '" aria-label="Link da carteira"><button class="btn peq" data-acao="copiar-link">Copiar</button></div>' +
     '<div class="acoes">' + (r.telefone ? '<a class="btn sec2 peq" target="_blank" rel="noopener" data-libera="' + r.id + '" href="' + esc(linkWhats(r, ans, link)) + '">Enviar por WhatsApp</a>' : '') + '<button class="btn sec2 peq" data-acao="copiar-zap" data-libera="' + r.id + '" data-href="' + esc(linkWhats(r, ans, link)) + '">Copiar mensagem</button>' + '<button class="btn sec2 peq" data-acao="como-resp">Abrir como responsável</button><button class="btn sec2 peq" data-acao="trocar-link">Trocar o link</button></div>' +
     '<p class="nota">Use Trocar o link se o link foi parar com quem não deve. O link antigo para de abrir na hora, e o responsável precisa receber o link novo.</p>' +
+    // cartão do doador: um link só abre as carteirinhas de todos os doadores deste responsável (porta-cartões)
+    (ans.some(a => a.doador === '1' && a.ativo !== '0' && !a.falecidoEm) ? '<div class="ctn-resp" id="ctnResp" data-id="' + esc((ans.find(a => a.doador === '1' && a.ativo !== '0' && !a.falecidoEm) || {}).id) + '"><h3 style="margin-top:16px">Link do cartão do doador</h3><p class="nota">Abre as carteirinhas de todos os doadores deste responsável, para ver, virar e baixar.</p>' +
+      '<div class="link-box"><input id="ctnLinkR" readonly value="" placeholder="Gerando o link…" aria-label="Link do cartão do doador"><button class="btn peq" data-acao="ctn-r-copiar">Copiar</button></div>' +
+      '<div class="acoes">' + (r.telefone ? '<a class="btn sec2 peq" target="_blank" rel="noopener" id="ctnZapR" href="#">Enviar por WhatsApp</a>' : '') + '<button class="btn sec2 peq" data-acao="ctn-r-msg">Copiar mensagem</button></div></div>' : '') +
     (() => { let a = null; try { a = r.acessoSuspenso ? JSON.parse(r.acessoSuspenso) : null; } catch (_) { a = r.acessoSuspenso ? {} : null; }
       return a ? '<div class="av-i" style="margin-top:10px;border-color:#A83D3D"><b style="color:#A83D3D">Acesso suspenso</b><small>Desde ' + esc(brHora(a.em || '')) + (a.por ? ', por ' + esc(a.por) : '') + (a.motivo ? '. Motivo: ' + esc(a.motivo) : '') + '. O link e o cartão doador abrem só "Link expirado", e os e-mails automáticos param.</small><button class="btn sec2 peq" data-acao="resp-acesso" data-v="0" style="margin-top:6px">Devolver o acesso</button></div>'
         : '<div style="margin-top:10px"><button class="btn sec2 peq" data-acao="resp-acesso" data-v="1">Suspender o acesso (deixou o Clube do Doador)</button></div>'; })() +
@@ -10694,6 +10703,14 @@ function telaResp(id) {
     (pode('admin') ? '<button class="btn perigo peq" data-acao="excluir-resp">Excluir responsável</button>' : '') +
     '</div></main>' + '';
   duasColunas(['#respAnimais'], 'tela-resp');
+  ctnRespPreencher(r);
+}
+async function ctnRespPreencher(r) {
+  const box = $('#ctnResp'); if (!box) return; const an = animalDe(box.dataset.id); if (!an) return;
+  try { const u = await ctnLinkUrl(an), m = await ctnMensagem(an); E.ctnRespMsg = m; E.ctnRespLink = u;
+    const i = $('#ctnLinkR'); if (i) i.value = u;
+    const z = $('#ctnZapR'); if (z) { let tel = String(r.telefone || '').replace(/\D/g, ''); if (tel.length <= 11) tel = '55' + tel; z.href = 'https://wa.me/' + tel + '?text=' + encodeURIComponent(m); }
+  } catch (e) { const i = $('#ctnLinkR'); if (i) i.placeholder = e.message; }
 }
 function linkWhats(r, ans, link) {
   let tel = String(r.telefone || '').replace(/\D/g, '');
@@ -13520,6 +13537,8 @@ const ACOES = {
     catch (e) { b.disabled = false; toast(e.message, 6000); }
   },
   // a mesma mensagem do botão do WhatsApp, só copiada (para colar em outro WhatsApp, por exemplo o do CVH)
+  'ctn-r-copiar': async () => { toast(E.ctnRespLink && await copiar(E.ctnRespLink) ? 'Link do cartão do doador copiado.' : 'Espere o link aparecer.'); },
+  'ctn-r-msg': async () => { toast(E.ctnRespMsg && await copiar(E.ctnRespMsg) ? 'Mensagem copiada, com o link do cartão do doador.' : 'Espere o link aparecer.'); },
   'copiar-zap': async b => { let m = ''; try { m = new URL(b.dataset.href).searchParams.get('text') || ''; } catch (_) {} toast(m && await copiar(m) ? 'Mensagem copiada.' : 'Não consegui copiar a mensagem.'); },
   'emails-resp': async b => {
     const r = (E.d.responsaveis || []).find(x => x.id === E.resp); if (!r) return;
