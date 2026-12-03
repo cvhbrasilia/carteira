@@ -352,7 +352,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203221618">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203223825">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1573,7 +1573,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203221618';
+  var VERSAO = '20261203223825';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11364,11 +11364,22 @@ function sairModulo(b) {
   // espera fechar o que estiver aberto (ex.: as requisições do dia) e pergunta; "Depois" deixa para o botão na ficha da doação
   if (doador && pode('carteiras')) { const x = vermParaConfirmar().find(v => v.an.id === doador && v.origem === 'ficha'); if (x) { let n = 0; const tenta = () => { if (++n > 120 || E.modAberto) return; const f = $('#folha'); if (f && !f.hidden) return setTimeout(tenta, 800); perguntarVerm(x.r.id); }; setTimeout(tenta, 1200); } }
 }
+// vermífugo da doação e dos animais que vivem com o doador (mesmo responsável): todos na mesma data, cada um pelo seu peso, com a receita
+const prodVerm = a => ehGato(a) ? 'Vermexyl' : 'Vermicanis Plus';
 function perguntarVerm(rid) {
-  const x = vermParaConfirmar().find(v => v.r.id === rid && v.origem === 'ficha'); if (!x) return; const cp = compPorPeso(x.produto, x.peso);
-  if (!cp) return ACOES['verm-confirmar']({ dataset: { rid } });
-  abrirFolha('Vermífugo da doação · ' + x.an.nome, '<p>' + esc(x.produto + ', ' + cp + (plural(cp) ? ' comprimidos' : ' comprimido') + ' pelo peso de ' + String(x.peso).replace('.', ',') + ' kg.') + '</p><p class="nota">Vai para a carteira com a receita. Se não der agora, o botão fica na ficha desta doação.</p>' +
-    '<div class="fx-bts"><button class="btn sec2" data-acao="fechar">Depois</button><button class="btn" data-acao="verm-auto" data-rid="' + esc(rid) + '" data-fecha="1">Lançar com a receita</button></div>');
+  const x = vermParaConfirmar().find(v => v.r.id === rid && v.origem === 'ficha'); if (!x) return toast('O vermífugo desta doação já está na carteira.');
+  const desde = somaDiasIso(x.data, -15);
+  const casa = x.an.responsavelId ? E.d.animais.filter(a => a.id !== x.an.id && a.responsavelId === x.an.responsavelId && a.ativo !== '0' && !a.falecidoEm && !regsDe(a.id).some(r => r.tipo === 'vermifugo' && r.excluido !== '1' && r.data >= desde)) : [];
+  const L = [{ an: x.an, peso: x.peso, principal: true }].concat(casa.map(a => ({ an: a, peso: ultimoPeso(a.id) })));
+  const lin = (l, i) => '<div class="vm-l" data-aid="' + l.an.id + '" style="display:grid;grid-template-columns:auto 1fr 96px;gap:10px;align-items:center;padding:8px 0;border-top:' + (i ? '1px solid #EEE5DB' : '0') + '">' +
+    '<input type="checkbox" class="vmOn"' + (l.principal ? ' checked disabled' : ' checked') + ' style="width:22px;height:22px;accent-color:#A83D3D"><div><b>' + esc(l.an.nome) + '</b><br><small class="vmDose" style="color:#6b5a52"></small></div>' +
+    '<input class="vmPeso" inputmode="decimal" placeholder="peso kg" value="' + esc(String(l.peso || '').replace('.', ',')) + '"></div>';
+  abrirFolha('Vermífugo da doação · ' + x.an.nome, (casa.length ? '<p class="nota">Os animais que vivem juntos recebem o vermífugo na mesma data. Confira o peso de cada um; desmarque quem não vai receber agora.</p>' : '') +
+    L.map(lin).join('') + '<p class="nota">Vai para a carteira de cada um com a receita. Se não der agora, o botão fica na ficha desta doação.</p>' +
+    '<div class="fx-bts"><button class="btn sec2" data-acao="fechar">Depois</button><button class="btn" data-acao="verm-lote" data-rid="' + esc(rid) + '">Lançar com a receita</button></div>', c => {
+      const dose = el => { const a = animalDe(el.dataset.aid), pr = prodVerm(a), cp = compPorPeso(pr, el.querySelector('.vmPeso').value); el.querySelector('.vmDose').textContent = pr + (cp ? ', ' + cp + (plural(cp) ? ' comprimidos' : ' comprimido') : ', informe o peso'); };
+      c.querySelectorAll('.vm-l').forEach(el => { dose(el); el.querySelector('.vmPeso').addEventListener('input', () => dose(el)); });
+    });
 }
 // o servidor passa a tipagem do laudo para o cadastro; aqui o painel aberto acompanha sem recarregar
 function tipagemLocal(aid, d) {
@@ -13191,16 +13202,18 @@ const ACOES = {
     catch (e) { b.disabled = false; toast(e.message, 5000); }
   },
   // vermífugo da doação direto da ficha: lança na carteira pelo peso da ficha e a receita sai sozinha
-  'verm-auto': async b => {
+  'verm-auto': b => perguntarVerm(b.dataset.rid),
+  'verm-lote': async b => {
     const x = vermParaConfirmar().find(v => v.r.id === b.dataset.rid && v.origem === 'ficha'); if (!x) return toast('O vermífugo desta doação já está na carteira.');
-    const comp = compPorPeso(x.produto, x.peso); if (!comp) return toast('Sem o peso na ficha para calcular o vermífugo.');
-    b.disabled = true;
+    const L = [...document.querySelectorAll('#folhaC .vm-l')].filter(el => el.querySelector('.vmOn').checked).map(el => { const a = animalDe(el.dataset.aid), peso = el.querySelector('.vmPeso').value.trim(), pr = prodVerm(a); return { a, peso, pr, cp: compPorPeso(pr, peso) }; });
+    const falta = L.find(l => !l.cp); if (falta) return toast('Informe o peso de ' + falta.a.nome + '.', 5000);
+    b.disabled = true; const salvos = [];
     try {
-      const salvo = await api('salvarRegistro', E.sessao, { id: '', animalId: x.an.id, tipo: 'vermifugo', grupo: 'vermifugo', data: x.data, proxima: somaMeses(x.data, 3), dados: { produto: x.produto, comprimidos: comp, peso: String(x.peso), reforco: '' } });
-      guardarRegistro(salvo); if (b.dataset.fecha) fecharFolha(); else b.remove();
-      if (pode('receitas') && vetLogado()) { receitaVermSozinha(salvo); toast('Vermífugo lançado na carteira. A receita está sendo feita e entra na carteira em seguida.', 5000); }
-      else toast('Vermífugo lançado na carteira. A receita sai quando um médico veterinário abrir o painel.', 6000);
-    } catch (e) { b.disabled = false; toast(e.message, 6000); }
+      for (const l of L) { const salvo = await api('salvarRegistro', E.sessao, { id: '', animalId: l.a.id, tipo: 'vermifugo', grupo: 'vermifugo', data: x.data, proxima: somaMeses(x.data, 3), dados: { produto: l.pr, comprimidos: l.cp, peso: l.peso, reforco: '' } }); guardarRegistro(salvo); salvos.push(salvo); }
+      fecharFolha(); const vt = pode('receitas') && vetLogado(); if (vt) salvos.forEach(v => receitaVermSozinha(v));
+      toast((salvos.length > 1 ? salvos.length + ' vermífugos lançados' : 'Vermífugo lançado') + ' na carteira. ' + (vt ? 'As receitas estão sendo feitas e entram na carteira em seguida.' : 'A receita sai quando um médico veterinário abrir o painel.'), 6000);
+      if (document.querySelector('.fv-pdf')) { try { verFicha(x.r.id); } catch (_) {} }
+    } catch (e) { b.disabled = false; toast(e.message + (salvos.length ? ' (' + salvos.length + ' já lançado)' : ''), 7000); }
   },
   'verm-confirmar': b => {
     const x = vermParaConfirmar().find(v => v.r.id === b.dataset.rid); if (!x) return;
