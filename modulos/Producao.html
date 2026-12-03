@@ -169,7 +169,7 @@ const doadorDe = (u) => { if (u && u.animal_id && ANI[u.animal_id]) return ANI[u
 const seloTipo0 = (a) => { if (!a) return ""; const t = String(a.tipoSanguineo || ""); if (/fel|gat/i.test(a.especie || "")) { const g = (t.match(/\b(AB|A|B)\b/i) || [])[1]; return g ? '<span class="tps gat">Tipo ' + g.toUpperCase() + "</span>" : ""; } return /neg/i.test(t) ? '<span class="tps neg">DEA 1 −</span>' : /pos/i.test(t) ? '<span class="tps pos">DEA 1 +</span>' : ""; };
 const seloTipo = (a) => seloTipo0(a) + (a && a.dal && !/fel|gat/i.test(a.especie || "") ? (/neg/i.test(a.dal) ? '<span class="tps neg">DAL −</span>' : '<span class="tps pos">DAL +</span>') : "");
 const tipoResto = (a) => { if (!a || /fel|gat/i.test(a.especie || "")) return ""; const t = String(a.tipoSanguineo || ""); return !/neg|pos/i.test(t) && t ? t : ""; };
-const tipoTxt = (a) => { if (!a) return ""; const t = String(a.tipoSanguineo || ""); return (/fel|gat/i.test(a.especie || "") ? t : t.replace(/Positivo/i, "+").replace(/Negativo/i, "−")) + (a.dal ? " · DAL " + (/neg/i.test(a.dal) ? "−" : "+") : ""); };
+const tipoTxt = (a) => { if (!a) return ""; const t = String(a.tipoSanguineo || ""); return (/fel|gat/i.test(a.especie || "") ? (/^(A|B|AB)$/i.test(t.trim()) ? "Grupo " + t.trim().toUpperCase() : t) : t.replace(/Positivo/i, "+").replace(/Negativo/i, "−")) + (a.dal ? " · DAL " + (/neg/i.test(a.dal) ? "−" : "+") : ""); };
 const ROT_SIT = { quarentena: "Aguardando liberação", disponivel: "Disponível", reservada: "Reservada", transito: "Em trânsito", retirada: "Retirada para transfusão", producao_crio: "Em produção de CRIO", utilizada: "Utilizada", descartada: "Descartada", bloqueada: "Bloqueada" };
 const COR_SIT = { quarentena: "av", disponivel: "ok", reservada: "", transito: "av", retirada: "av", producao_crio: "av", utilizada: "ne", descartada: "ne", bloqueada: "al" };
 const NOME_COMP = { CH: "CH com SAG", CP: "Concentrado de plaquetas", PFC: "Plasma fresco congelado", CRIO: "Crioprecipitado", PPC: "Plasma pobre em crio" };
@@ -198,9 +198,9 @@ function aguardando() {
   const tem2 = new Set(S.uni.map((u) => u.coleta));
   return DOA.filter((d) => !d.naoColetado && d.data && d.data >= INICIO && dias(d.data, hojeISO()) <= 21 && !tem.has(d.numero.replace(/\s/g, "")) && !tem2.has(d.numero.replace(/\s/g, ""))).sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }
-// gato: não há bolsa própria; o sangue vai para uma bolsa de transferência (tara 24 g), com o anticoagulante e o SAG pelo peso; só CH com SAG e plasma
+// gato: não há bolsa própria; o sangue vai para uma bolsa de transferência (tara 24,6 g com o manguito), com o anticoagulante e o SAG pelo peso; só CH com SAG e plasma
 const gatoColeta = (coleta) => { const d = doacao(coleta) || {}, a = ANI[d.animalId] || {}; return /fel|gat/i.test(a.especie || ""); };
-const taraCH = (coleta) => coleta && gatoColeta(coleta) ? (S.P.sag.taraGato ?? 24) : S.P.sag.tara;
+const taraCH = (coleta) => coleta && gatoColeta(coleta) ? (S.P.sag.taraGato ?? 24.6) : S.P.sag.tara;
 function sag(p, coleta) {
   const P = S.P.sag, peso = num(p.pesoCHsem), htM = num(p.htCHsem), ht = htM != null ? htM : P.htMedioCH, tara = taraCH(coleta);
   if (peso == null || peso <= tara) return null;
@@ -213,15 +213,15 @@ function qcColetaHtml(coleta, D) {
   const c = sag(D, coleta), us = S.uni.filter((u) => u.coleta === coleta), linha = (t, v) => v ? "<dt>" + t + "</dt><dd>" + v + "</dd>" : "";
   const cor = (comp) => { const u = us.find((x) => x.componente === comp), L = ((u || {}).dados || {}).coloracoes || []; return L.length ? (L[L.length - 1].resultado === "normal" ? "coloração dentro do padrão" : "coloração fora do padrão") : ""; };
   const pfc = us.find((x) => x.componente === "PFC"), cong = ((pfc || {}).dados || {}).congelamento, crio = us.find((x) => x.componente === "CRIO");
-  const nomes = [["ST", "ST_BOLSA " + coleta], ["CH com SAG", "CH_BOLSA " + coleta], ["CP", "CP_BOLSA " + coleta], ["PFC", "PF_BOLSA " + coleta]];
+  const nomes = [["ST", "ST_BOLSA " + coleta], ["CH com SAG", "CH_BOLSA " + coleta], ["CP", "CP_BOLSA " + coleta], ["PFC", "PF_BOLSA " + coleta]].filter((x) => x[0] !== "CP" || !gatoColeta(coleta));
   // um quadro por componente, cada informação com o nome em cima e o valor embaixo (leitura rápida)
   const g = (v, d) => v != null ? fmt(v, d) : null;
   const q = (t, itens) => { const L = itens.filter((x) => x && x[1]); return L.length ? '<div class="qc-c"><h4>' + t + '</h4><div class="qc-g">' + L.map(([r, v, obs]) => '<div><span>' + r + '</span><b>' + v + '</b>' + (obs ? '<small>' + obs + '</small>' : '') + '</div>').join("") + '</div></div>' : ""; };
   return '<h2 style="margin-top:14px">Controle de qualidade da coleta</h2><div class="qc-cs">' +
     q("ST", [["Peso bruto", g(D.pesoST, 1) && g(D.pesoST, 1) + " g"], ["Micro-Ht", g(D.htST, 1) && g(D.htST, 1) + "%"]]) +
     q("CH sem SAG", [["Peso", g(D.pesoCHsem, 1) && g(D.pesoCHsem, 1) + " g"], ["Volume", c ? fmt(c.vol) + " mL" : ""], ["Hematócrito", c ? fmt(c.ht, 1) + "%" : g(D.htCHsem, 1) && g(D.htCHsem, 1) + "%", c ? (c.medido ? "micro-Ht medido" : "média do CVH") : ""]]) +
-    q("CH com SAG", [["SAG calculado", c ? fmt(c.calc) + " mL" : ""], ["SAG acrescentado", D.sagAdicionado != null ? fmt(D.sagAdicionado) + " mL" : ""], ["Peso final", g(D.pesoCHfinal, 1) && g(D.pesoCHfinal, 1) + " g"], ["Micro-Ht", g(D.htCHfinal, 1) && g(D.htCHfinal, 1) + "%"]]) +
-    (D.semCP ? q("CP", [["Situação", "não houve CP"]]) : q("CP", [["Peso", g(D.pesoCP, 1) && g(D.pesoCP, 1) + " g"], ["Coloração", cor("CP").replace(/^coloração /, "")]])) +
+    q("CH com SAG", [["SAG calculado", c ? fmt(c.calc) + " mL" : ""], ["Peso esperado", c ? fmt(num(D.pesoCHsem) + Math.round(c.calc), 1) + " g" : ""], ["SAG acrescentado", D.sagAdicionado != null ? fmt(D.sagAdicionado) + " mL" : ""], ["Peso final", g(D.pesoCHfinal, 1) && g(D.pesoCHfinal, 1) + " g"], ["Micro-Ht", g(D.htCHfinal, 1) && g(D.htCHfinal, 1) + "%"]]) +
+    (gatoColeta(coleta) ? "" : D.semCP ? q("CP", [["Situação", "não houve CP"]]) : q("CP", [["Peso", g(D.pesoCP, 1) && g(D.pesoCP, 1) + " g"], ["Coloração", cor("CP").replace(/^coloração /, "")]])) +
     q("PFC", [["Peso", g(D.pesoPFC, 1) && g(D.pesoPFC, 1) + " g"], ["Coloração", cor("PFC").replace(/^coloração /, "")], ["Congelamento", cong && cong.inicio ? hora(cong.inicio) : "", cong && cong.conferido ? "conferido" : ""]]) +
     (crio ? q("CRIO", [["Bolsa", crio.id], ["PPC", ((crio.dados || {}).crio || {}).ppcDescartado ? "descartado" : ""]]) : "") + "</div>" +
     '<p class="nota">Nomes para a IDEXX (o laudo entra sozinho nesta coleta):</p><div class="bts">' + nomes.map(([e, n]) => '<button class="btn sec peq" data-a="copiar" data-v="' + esc(n) + '">' + esc(n) + "</button>").join("") + "</div>";
@@ -267,7 +267,7 @@ function abrirProducao(coleta) {
   const p = S.prod.find((x) => x.coleta === coleta) || { coleta, etapa: "peso_st", dados: {} }, d = doacao(coleta) || {}, a = animalDe(d.animalId || p.animal_id);
   S.prodAberta = coleta;
   const D = p.dados || {}, et = p.etapa, ie = ETAPAS.findIndex((e) => e[0] === et);
-  const passos = '<div class="passos">' + ETAPAS.slice(0, 5).map((e, i) => '<span class="' + (i < ie || et === "concluida" ? "feito" : i === ie ? "agora" : "") + '">' + e[1] + "</span>").join("") + "</div>";
+  const passos = '<div class="passos">' + ETAPAS.slice(0, 5).map((e, i) => '<span class="' + (i < ie || et === "concluida" ? "feito" : i === ie ? "agora" : "") + '">' + (e[0] === "cp_pfc" && gatoColeta(coleta) ? "Plasma" : e[1]) + "</span>").join("") + "</div>";
   const cab = '<dl class="dl"><dt>Doador</dt><dd>' + esc(a.nome || d.nome || "") + (tipoTxt(a) ? " · " + esc(tipoTxt(a)) : "") + "</dd><dt>Coleta</dt><dd>" + esc(br(d.data || "")) + (d.volume ? " · " + esc(d.volume) + " mL de ST" : "") + "</dd>" +
     (d.lote || d.validade ? "<dt>Bolsa</dt><dd>" + esc([d.lote ? "lote " + d.lote : "", d.validade ? "validade " + br(d.validade) : ""].filter(Boolean).join(" · ")) + "</dd>" : "") + (d.seguimento ? "<dt>Segmento</dt><dd>" + esc(d.seguimento) + "</dd>" : "") + "</dl>";
   let corpo = "";
@@ -280,10 +280,10 @@ function abrirProducao(coleta) {
   else if (et === "ch_sem_sag" || et === "ch_com_sag") {
     const c = sag(D, coleta);
     corpo = '<h2>SAGcalculadora</h2><div class="grade"><div><label>Peso do CH sem SAG (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoCH" value="' + esc(D.pesoCHsem ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoCH">Foto</button></div></div><div><label>Micro-Ht do CH sem SAG (%) <small>opcional</small></label><input type="number" inputmode="decimal" id="pHtCH" value="' + esc(D.htCHsem ?? "") + '"></div></div>' +
-      (c ? '<div class="calc"><small>Volume de SAG a acrescentar</small><br><b class="big">' + fmt(c.calc) + ' mL</b><br><small>CH sem SAG com ' + fmt(c.vol) + " mL · hematócrito " + (c.medido ? "medido " : "pela média do CVH, ") + fmt(c.ht, 1) + "% · alvo " + fmt(S.P.sag.htAlvo) + "%" + (c.suficiente ? "" : " · <b>passa da bolsa de SAG (" + fmt(S.P.sag.sagBolsa) + " mL)</b>") + "</small></div>" : '<p class="nota">Informe o peso para calcular o SAG. Sem micro-Ht, o cálculo usa a média do CVH (' + fmt(S.P.sag.htMedioCH, 1) + "%), e isso fica identificado no histórico.</p>") +
+      (c ? '<div class="calc"><small>Volume de SAG a acrescentar</small><br><b class="big">' + fmt(c.calc) + ' mL</b><br><small>CH sem SAG com ' + fmt(c.vol) + " mL · hematócrito " + (c.medido ? "medido " : "pela média do CVH, ") + fmt(c.ht, 1) + "% · alvo " + fmt(S.P.sag.htAlvo) + "%" + (c.suficiente ? "" : " · <b>passa da bolsa de SAG (" + fmt(S.P.sag.sagBolsa) + " mL)</b>") + "</small><br><small>Peso do CH com SAG esperado</small><br><b class=\"big\">" + fmt(num(D.pesoCHsem) + Math.round(c.calc), 1) + " g</b><br><small>" + fmt(num(D.pesoCHsem), 1) + " g + " + fmt(Math.round(c.calc)) + " mL de SAG</small></div>" : '<p class="nota">Informe o peso para calcular o SAG. Sem micro-Ht, o cálculo usa a média do CVH (' + fmt(S.P.sag.htMedioCH, 1) + "%), e isso fica identificado no histórico.</p>") +
       '<div class="grade"><div><label>SAG acrescentado (mL)</label><input type="number" inputmode="decimal" id="pSagAd" value="' + esc(D.sagAdicionado ?? (c ? Math.round(c.calc) : "")) + '"></div><div><label>Peso final do CH com SAG (g)</label><div class="peso"><input type="number" inputmode="decimal" id="pPesoFinal" value="' + esc(D.pesoCHfinal ?? "") + '"><button type="button" class="btn sec peq" data-a="foto" data-v="pPesoFinal">Foto</button></div></div></div>' +
       '<label>Micro-Ht do CH com SAG (%) <small>opcional, pode entrar depois</small></label><input type="number" inputmode="decimal" id="pHtFinal" value="' + esc(D.htCHfinal ?? "") + '">' +
-      '<p class="nota">Amostra do CH com SAG na IDEXX: <b>CH_BOLSA ' + esc(coleta) + '</b> <button type="button" class="btn sec peq" data-a="copiar" data-v="CH_BOLSA ' + esc(coleta) + '">Copiar</button></p><button class="btn grande" data-a="pSalvar" data-v="ch">Salvar CH e seguir para CP e PFC</button>';
+      '<p class="nota">Amostra do CH com SAG na IDEXX: <b>CH_BOLSA ' + esc(coleta) + '</b> <button type="button" class="btn sec peq" data-a="copiar" data-v="CH_BOLSA ' + esc(coleta) + '">Copiar</button></p><button class="btn grande" data-a="pSalvar" data-v="ch">Salvar CH e seguir para ' + (gatoColeta(coleta) ? 'o plasma' : 'CP e PFC') + '</button>';
   } else if (et === "cp_pfc") {
     const Q = S.P.qc, vcp = volPeso(D.pesoCP, Q.taraCP, Q.densCP), vpl = volPeso(D.pesoPFC, Q.taraPL, Q.densPL);
     const gt = gatoColeta(coleta);
@@ -785,7 +785,7 @@ async function confirmarCrio() {
 function pendencias() {
   const L = [];
   aguardando().slice(0, 30).forEach((d) => L.push({ g: "p", n: 1, t: "Coleta " + d.numero + " aguardando o peso do conjunto de ST", s: (d.nome || "") + " · " + br(d.data), a: "prod", v: d.numero.replace(/\s/g, "") }));
-  S.prod.filter((p) => p.etapa !== "concluida").forEach((p) => L.push({ g: "p", n: 1, t: "Produção da coleta " + p.coleta + " em andamento", s: (ETAPAS.find((e) => e[0] === p.etapa) || [0, p.etapa])[1], a: "prod", v: p.coleta }));
+  S.prod.filter((p) => p.etapa !== "concluida").forEach((p) => L.push({ g: "p", n: 1, t: "Produção da coleta " + p.coleta + " em andamento", s: (p.etapa === "cp_pfc" && gatoColeta(p.coleta) ? "Plasma" : (ETAPAS.find((e) => e[0] === p.etapa) || [0, p.etapa])[1]), a: "prod", v: p.coleta }));
   S.uni.filter(congPendente).forEach((u) => L.push({ g: "p", n: 0, t: (u.componente === "CRIO" ? "Verificar CRIO " : "Verificar congelamento do plasma ") + u.id, s: "congelamento iniciado " + hora(u.dados.congelamento.inicio) + (u.componente === "CRIO" ? " · 6 horas completas " + hora(Date.parse(u.dados.congelamento.inicio) + 216e5) : ""), a: "uni", v: u.id }));
   S.uni.filter((u) => u.situacao === "producao_crio").forEach((u) => L.push({ g: "p", n: 1, t: "CRIO em produção a partir de " + u.id, s: "iniciado " + hora(u.dados.crio.inicio), a: "uni", v: u.id }));
   S.uni.forEach((u) => { const al = alertaValidade(u); if (al && al.n <= 5) L.push({ g: "e", n: al.n <= 1 ? 0 : 2, t: u.id + " · " + al.t, s: ROT_SIT[u.situacao] + " · " + (u.local || ""), a: "uni", v: u.id }); });
@@ -876,7 +876,7 @@ function telaCHProd() {
 function telaProd() {
   const A = aguardando(), E = S.prod.filter((p) => p.etapa !== "concluida"), C = S.prod.filter((p) => p.etapa === "concluida").slice(0, 15);
   const it = (c, t, s, ch) => '<div class="lin"><div class="t"><b>' + esc(t) + "</b><small>" + esc(s) + '</small></div><button class="btn peq" data-a="prod" data-v="' + esc(c) + '">' + ch + "</button></div>";
-  return '<div class="duas"><div class="cx"><h2>Em produção</h2>' + (E.length ? E.map((p) => { const d = doacao(p.coleta) || {}; return it(p.coleta, "Coleta " + p.coleta + " · " + (d.nome || animalDe(p.animal_id).nome || ""), (ETAPAS.find((e) => e[0] === p.etapa) || [0, p.etapa])[1], "Continuar"); }).join("") : '<p class="vazio">Nenhuma produção em andamento.</p>') + "</div>" +
+  return '<div class="duas"><div class="cx"><h2>Em produção</h2>' + (E.length ? E.map((p) => { const d = doacao(p.coleta) || {}; return it(p.coleta, "Coleta " + p.coleta + " · " + (d.nome || animalDe(p.animal_id).nome || ""), (p.etapa === "cp_pfc" && gatoColeta(p.coleta) ? "Plasma" : (ETAPAS.find((e) => e[0] === p.etapa) || [0, p.etapa])[1]), "Continuar"); }).join("") : '<p class="vazio">Nenhuma produção em andamento.</p>') + "</div>" +
     '<div class="cx"><h2>Coletas aguardando o peso do ST</h2><p class="nota">Fichas de doação com coleta a partir de 20/11. Toque para registrar o peso do conjunto completo.</p>' + (A.length ? A.map((d) => it(d.numero.replace(/\s/g, ""), "Coleta " + d.numero + " · " + (d.nome || ""), br(d.data) + (d.volume ? " · " + d.volume + " mL" : ""), "Registrar peso")).join("") : '<p class="vazio">Nenhuma coleta aguardando.</p>') + "</div></div>" +
     (C.length ? '<div class="cx"><h2>Concluídas</h2>' + C.map((p) => it(p.coleta, "Coleta " + p.coleta, "concluída " + hora(p.atualizado), "Ver")).join("") + "</div>" : "") + (S.admin ? cadastroBolsas() : "");
 }
