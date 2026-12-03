@@ -1160,12 +1160,25 @@ function desenharTubo(a, rot) {
   x.save(); x.filter = "blur(9px)"; x.globalAlpha = 0.16; x.translate(5, 6); forma(x, 0); x.fillStyle = "#3c2a20"; x.fill(); x.restore();
   // plasma com as paredes do vidro, linha a linha da própria foto
   const src = a.c.getContext("2d").getImageData(0, 0, a.W, a.H).data, img = x.createImageData(IW, LH), D = img.data;
+  // plasma claro e transparente (gato, pouco volume): o fundo aparece através dele na foto; o tubo é pintado com a cor do plasma,
+  // medida na metade de baixo (onde o fundo é claro), com o sombreado do vidro
+  const satur = (c) => { const mx = Math.max(...c), mn = Math.min(...c); return mx ? (mx - mn) / mx : 0; };
+  let liso = null;
+  if (satur(a.cor) < 0.35) {
+    let sr = 0, sg = 0, sb = 0, nn = 0; const y0 = Math.round(a.ini + (a.fim - a.ini) * 0.45), y1 = a.fim - Math.max(4, Math.round((a.fim - a.ini) * 0.06));
+    for (let y = y0; y <= y1; y++) { const l = a.xl[y] >= 0 ? a.xl[y] : a.L, rr = a.xr[y] >= 0 ? a.xr[y] : a.R, w = rr - l; for (let xx = Math.round(l + w * 0.3); xx <= l + w * 0.7; xx++) { const i = (y * a.W + xx) * 4; sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; nn++; } }
+    liso = nn ? [sr / nn, sg / nn, sb / nn] : a.cor;
+    // a foto escurece o plasma claro: clareia mantendo o tom (o canal mais forte em 232)
+    const mx = Math.max(...liso); if (mx > 0 && mx < 232) liso = liso.map((v) => v * 232 / mx);
+  }
   const span = (ys) => { const y = Math.max(a.ini, Math.min(a.fim, Math.round(ys))); let l = a.xl[y], rr = a.xr[y]; const full = rr - l >= larg0 * 0.85; if (l < 0 || !full) { const cx = (a.L + a.R) / 2, meia = l < 0 ? larg0 / 2 : (rr - l) / 2; l = cx - meia; rr = cx + meia; } return [l - extra, rr + extra]; };
   for (let v = 0; v < LH; v++) {
     const yo = yL + v, dy = yo - (yB - r), meia = yo > yB - r ? Math.sqrt(Math.max(0, r * r - dy * dy)) : r, ys = a.ini + v / k, [l, rr] = span(ys);
     const ly = Math.max(0, Math.min(a.H - 1, Math.floor(ys))), fy = ys - ly, y1 = Math.min(a.H - 1, ly + 1);
     for (let u = 0; u < IW; u++) {
       const o = (v * IW + u) * 4, du = u + 0.5 - r; if (Math.abs(du) > meia) { D[o + 3] = 0; continue; }
+      if (liso) { const t = (du + meia) / (2 * meia), sh = (0.86 + 0.14 * Math.sin(Math.PI * t) + 0.07 * Math.exp(-Math.pow((t - 0.24) / 0.06, 2))) * (v < 3 ? 0.88 : 1) * (1 - 0.06 * Math.max(0, v / LH - 0.85) / 0.15);
+        for (let ch = 0; ch < 3; ch++) D[o + ch] = Math.max(0, Math.min(255, liso[ch] * sh)); D[o + 3] = 255; continue; }
       const t = (du + meia) / (2 * meia), xs = Math.max(0, Math.min(a.W - 2, l + t * (rr - l))), lx = Math.floor(xs), fx = xs - lx, x1 = lx + 1;
       for (let ch = 0; ch < 3; ch++) { const g = (yy, xx) => src[(yy * a.W + xx) * 4 + ch]; D[o + ch] = (g(ly, lx) * (1 - fx) + g(ly, x1) * fx) * (1 - fy) + (g(y1, lx) * (1 - fx) + g(y1, x1) * fx) * fy; }
       D[o + 3] = 255;
