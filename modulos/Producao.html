@@ -1653,7 +1653,7 @@ function lido(txt) {
     const rc = S.rem.find((x) => x.id === M.rem);
     if (C === M.rem.toUpperCase() || (rc && C === String(qrCaixa(rc)).toUpperCase())) { M.caixa = true; embGuardar({ caixa: true }); bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é a bolsa " + M.uni + " nem a caixa " + M.rem + ". Confira.", 6000); } }
-  const u = S.uni.find((x) => x.id.toUpperCase() === C), r = S.rem.find((x) => x.id === C);
+  const u = acharUni(C), r = S.rem.find((x) => x.id === C);
   // remessa em montagem: a leitura marca a bolsa
   const cx = document.querySelector('[data-sel="' + (u ? u.id.replace(/"/g, "") : "") + '"]');
   if (u && cx) { if (cx.checked) { bip(false); return toast(u.id + " já está na remessa."); } cx.checked = true; bip(); return toast(u.id + " marcada para a remessa.", 1500); }
@@ -1686,11 +1686,21 @@ function htmlConf(r) {
     (r.faltando.length || r.outroLocal.length || r.situacao.length || r.desconhecidas.length ? "" : '<p><span class="chip ok">Tudo confere</span></p>') +
     '<div class="bts" style="margin-top:10px"><button class="btn sec peq" data-a="cfRegistrar">Registrar esta conferência no histórico</button></div></div>';
 }
+// o leitor às vezes não manda o hífen (580-0 vira 5800) e a etiqueta do HemoPlusVet vem com "!" (!5800):
+// acha a bolsa pelo código exato, pelo código sem pontuação ou, só com o número da doação, pela única bolsa dela no estoque
+function acharUni(C) {
+  const nz = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), q = nz(C);
+  let u = S.uni.find((x) => x.id.toUpperCase() === C) || S.uni.find((x) => nz(x.id) === q); if (u || !/^[!*=]?\d{3,}$/.test(String(C).trim())) return u || null;
+  const L = S.uni.filter((x) => nz(x.coleta) === q && !["utilizada", "descartada"].includes(x.situacao));
+  if (L.length === 1) return L[0];
+  if (L.length > 1) toast("A doação " + L[0].coleta + " tem " + L.length + " bolsas no estoque (" + L.map((x) => x.componente).join(", ") + "). Leia o código da etiqueta do CVH ou digite o código da bolsa.", 7000);
+  return null;
+}
 function lidoConf(C) {
   const C2 = S.conf; if (!C2) return;
   const eq = S.eq.find((e) => String(e.id).toUpperCase() === C); if (eq) { C2.local = eq.local; C2.equipamento = eq.id; bip(); toast("Equipamento: " + eq.nome); return pintar(); }
   if (C2.lidos.includes(C)) { bip(false); return toast(C + " já foi lida."); }
-  const u = S.uni.find((x) => x.id.toUpperCase() === C); C2.lidos.push(u ? u.id : C); C2.res = null; bip(!!u); if (!u) toast("Código não encontrado: " + C, 3000);
+  const u = acharUni(C); if (u && C2.lidos.includes(u.id)) { bip(false); return toast(u.id + " já foi lida."); } C2.lidos.push(u ? u.id : C); C2.res = null; bip(!!u); if (!u) toast("Código não encontrado: " + C, 3000);
   pintar();
 }
 document.addEventListener("change", (ev) => { if (!S.conf) return; if (ev.target.id === "cfLocal") { S.conf.local = ev.target.value; S.conf.equipamento = ""; S.conf.res = null; pintar(); } if (ev.target.id === "cfEq") { S.conf.equipamento = ev.target.value; S.conf.res = null; pintar(); } });
