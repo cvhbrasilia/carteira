@@ -311,7 +311,7 @@ window.CVH_TERMO_TESTES = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203210751">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203212054">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1532,7 +1532,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203210751';
+  var VERSAO = '20261203212054';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -3223,6 +3223,11 @@ function examesRecentes(aid) {
   return ultima(((E.d && E.d.registros) || []).filter(r => r.tipo === 'laudo' && r.animalId === aid && r.excluido !== '1' && !((r.dados || {}).envio && r.dados.envio.carteira === false)).sort((a, b) => (b.data + (b.assinadoEm || '')).localeCompare(a.data + (a.assinadoEm || '')))
     .map(r => { const d = r.dados || {}, t = d.tipoLaudo || '', X = d.exame || {}; return { data: r.data, titulo: d.titulo || 'Exame', lab: t === 'tecsa' ? 'TECSA' : t === 'idexx' ? (/citopet/i.test(X.labNome || '') ? 'Citopet' : 'IDEXX') : t ? 'CVH' : '', a4: d.a4 && d.a4.url || '', cel: d.cel && d.cel.url || '' }; }).filter(x => x.a4 || x.cel));
 }
+function abrirExameResp(x) {
+  const an = E.d.animais.find(a => a.id === x.animalId) || {};
+  abrirFolha(x.titulo + ' · ' + (an.nome || ''), '<p class="nota">Laudo do CVH de ' + br(x.data) + (x.lab ? ' · ' + esc(x.lab) : '') + '. Fica também na carteira de saúde, em Exames da última coleta.</p>' +
+    '<div class="fx-bts">' + (x.cel ? '<a class="btn" href="' + esc(x.cel) + '" target="_blank" rel="noopener">Abrir no celular</a>' : '') + (x.a4 ? '<a class="btn sec2" href="' + esc(x.a4) + '" target="_blank" rel="noopener">Versão A4</a>' : '') + '</div>');
+}
 function cExames(L) {
   return '<article class="reg"><div class="linha"><div><span class="rot">Laudos do CVH</span><b class="val">Exames da última coleta</b></div></div>' +
     L.map(x => '<div class="ex-l"><div><b>' + esc(x.titulo) + '</b><span class="rot">' + br(x.data) + (x.lab ? ' · ' + esc(x.lab.toUpperCase()) : '') + '</span></div><div class="pdfs">' +
@@ -4632,6 +4637,9 @@ async function iniciarResponsavel() {
   // link do e-mail de confirmação do cartão em papel: abre o animal na página de dados
   const cq = new URLSearchParams(location.search).get('cartao'), ca = cq && E.d.animais.find(a => a.id === cq);
   if (ca) return abrirCarteira(ca.id, 1);
+  // link do laudo mandado pelo WhatsApp: abre a carteira do animal com o exame na frente
+  const xq = new URLSearchParams(location.search).get('exame'), xe = xq && (E.d.exames || []).find(x => x.id === xq);
+  if (xe && E.d.animais.some(a => a.id === xe.animalId)) { abrirCarteira(xe.animalId); return setTimeout(() => abrirExameResp(xe), 300); }
   const kq = new URLSearchParams(location.search).get('carteirinha'), ka = kq && E.d.animais.find(a => a.id === kq);
   if (ka) { abrirCarteira(ka.id); return setTimeout(() => abrirCarteirinha(ka.id), 250); }
   if (E.d.animais.length === 1) abrirCarteira(E.d.animais[0].id); else telaEscolha();
@@ -10456,7 +10464,7 @@ function whatsLaudo(r) {
   const an = animalDe(r.animalId) || {}, rp = respDe(an) || {}, d = r.dados || {};
   let tel = String(rp.telefone || '').replace(/\D/g, ''); if (!tel || !rp.token || (d.envio || {}).carteira === false) return '';
   if (tel.length <= 11) tel = '55' + tel;
-  const msg = 'Olá, ' + (rp.nome || '').split(' ')[0] + '! O laudo de ' + (d.titulo || 'exame').replace(/^(\S)/, c => c.toLowerCase()).replace(/^(dea|dal|pcr|fiv|felv)/i, m => m.toUpperCase()) + ' ' + (/^f/i.test(an.sexo || '') ? 'da ' : 'do ') + an.nome + ', feito no CVH em ' + br(r.data) + ', já está na carteira de saúde:\n' + linkDe(rp);
+  const msg = 'Olá, ' + (rp.nome || '').split(' ')[0] + '! O laudo de ' + (d.titulo || 'exame').replace(/^(\S)/, c => c.toLowerCase()).replace(/^(dea|dal|pcr|fiv|felv)/i, m => m.toUpperCase()) + ' ' + (/^f/i.test(an.sexo || '') ? 'da ' : 'do ') + an.nome + ', feito no CVH em ' + br(r.data) + ', já está na carteira de saúde:\n' + linkDe(rp) + '&exame=' + r.id;
   return 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg);
 }
 function itemLaudo(r, comAnimal) {
