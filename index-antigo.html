@@ -311,7 +311,7 @@ window.CVH_TERMO_TESTES = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203170348">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261203174815">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1528,7 +1528,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203170348';
+  var VERSAO = '20261203174815';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -9398,17 +9398,32 @@ function fxTermoHtml(a) {
     '<div class="rq-sec">Responsável pelo paciente</div>' + ass(rR, 'Responsável pelo paciente', (rR.cpf || Rs.cpf) ? 'CPF ' + cpfFmt(rR.cpf || Rs.cpf) : '') +
     '<div class="rq-pe"><span>Brasília, ' + dataLonga(String(vR.em || rR.em || new Date().toISOString()).slice(0, 10)) + '</span><span>Painel CVH' + (atNum(a) ? ' · amostra ' + esc(atNum(a)) : '') + '</span></div></div></div>';
 }
+// documento no padrão .req-pdf (A4 com o timbrado) em quantas páginas forem precisas: texto longo passa para a página seguinte, com o timbrado em cada uma
+function docPaginar(box) {
+  const doc = box.querySelector('.req-pdf'), c = doc && doc.querySelector('.rq-c'); if (!c) return [box.firstElementChild];
+  const estilos = [...box.querySelectorAll('style')].map(s => s.cloneNode(true)), itens = [];
+  [...c.children].forEach(ch => { if (ch.tagName === 'STYLE') return; if (ch.classList.contains('rq-tt')) [...ch.children].forEach(x => { const w = document.createElement('div'); w.className = 'rq-tt'; w.appendChild(x); itens.push(w); }); else itens.push(ch); });
+  const pe = itens.find(x => x.classList.contains('rq-pe')), corpo = itens.filter(x => x !== pe), blocos = [];
+  for (let i = 0; i < corpo.length; i++) { if (corpo[i].classList.contains('rq-sec') && corpo[i + 1]) { const g = document.createElement('div'); g.append(corpo[i], corpo[i + 1]); blocos.push(g); i++; } else blocos.push(corpo[i]); }
+  box.innerHTML = ''; const P = [];
+  const nova = cont => { const p = document.createElement('div'); p.className = 'req-pdf'; estilos.forEach(s => p.appendChild(s.cloneNode(true))); const k = document.createElement('div'); k.className = 'rq-c'; if (cont) k.style.top = '165px'; p.appendChild(k); box.appendChild(p); P.push(p); return k; };
+  let k = nova(false);
+  for (const it of blocos) { k.appendChild(it); if (k.scrollHeight > k.clientHeight + 1 && k.children.length > 1) { k.removeChild(it); k = nova(true); k.appendChild(it); } }
+  if (pe) { k.appendChild(pe); if (k.scrollHeight > k.clientHeight + 1 && k.children.length > 1) { k.removeChild(pe); k = nova(true); k.appendChild(pe); } }
+  return P;
+}
+async function docPdfBytes(box, titulo) {
+  const op = { width: 794, height: 1123, pixelRatio: 2.2, quality: 0.9, backgroundColor: '#ffffff' }, P = docPaginar(box), pdf = await PDFLib.PDFDocument.create();
+  for (const el of P) { try { await htmlToImage.toJpeg(el, op); } catch (_) {} const img = await pdf.embedJpg(bytesDeUrl(await htmlToImage.toJpeg(el, op))); pdf.addPage([595.28, 841.89]).drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+  pdf.setTitle(titulo); return pdf.save();
+}
 async function fxDocPdfGuardar(a, html, titulo, tipo) {
   if (!window.htmlToImage) await carregarScript(LIB_IMG); if (!window.PDFLib) await carregarScript(LIB_PDF);
   const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-30000px;top:0'; box.innerHTML = html; document.body.appendChild(box);
   try {
     if (document.fonts) await document.fonts.ready;
     await Promise.all([...box.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
-    const el = box.firstElementChild, op = { width: 794, height: 1123, pixelRatio: 2.2, quality: 0.9, backgroundColor: '#ffffff' };
-    try { await htmlToImage.toJpeg(el, op); } catch (_) {}
-    const url = await htmlToImage.toJpeg(el, op), pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(bytesDeUrl(url));
-    pdf.addPage([595.28, 841.89]).drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); pdf.setTitle(titulo);
-    const u8 = await pdf.save(); let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    const u8 = await docPdfBytes(box, titulo); let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
     await api('fxAtArquivo', E.sessao, a.id, { b64: btoa(t), nome: titulo + '.pdf', mime: 'application/pdf', tipo, gerada: true });
   } finally { box.remove(); }
 }
@@ -9491,11 +9506,7 @@ async function fxReqPdfGuardar(a) {
   try {
     if (document.fonts) await document.fonts.ready;
     await Promise.all([...box.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
-    const el = box.firstElementChild, op = { width: 794, height: 1123, pixelRatio: 2.2, quality: 0.9, backgroundColor: '#ffffff' };
-    try { await htmlToImage.toJpeg(el, op); } catch (_) {}
-    const url = await htmlToImage.toJpeg(el, op), pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(bytesDeUrl(url));
-    pdf.addPage([595.28, 841.89]).drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); pdf.setTitle('Requisição de bolsa ' + (a.paciente || ''));
-    const u8 = await pdf.save(); let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    const u8 = await docPdfBytes(box, 'Requisição de bolsa ' + (a.paciente || '')); let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
     await api('fxAtArquivo', E.sessao, a.id, { b64: btoa(t), nome: 'Requisição ' + (((a.dados || {}).pedido || {}).paciente || {}).nome + ' ' + br(String(((a.dados || {}).requisicao || {}).assinadoEm || '').slice(0, 10)).replace(/\//g, '-') + '.pdf', mime: 'application/pdf', tipo: 'requisicao', gerada: true });
   } finally { box.remove(); }
 }
