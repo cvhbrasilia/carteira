@@ -158,7 +158,7 @@ function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classLi
 (() => { let y0 = null; const g = $("#gaveta"); g.addEventListener("touchstart", (e) => { y0 = $("#gvC").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true }); g.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) fecharGaveta(); y0 = null; }, { passive: true }); })();
 
 /* ── estado ── */
-const S = { aba: ESTACAO ? "eint" : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"].includes(CTX.aba) ? CTX.aba : "hoje", at: [], rem: [], eq: [], ap: [], sel: {}, prod: [], uni: [], ev: [], P: null, admin: !!CTX.admin, f: { comp: "", tipo: "", sit: "ativas" }, prodAberta: null, uniAberta: null };
+const S = { aba: ESTACAO ? "eint" : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"].includes(CTX.aba) ? CTX.aba : "hoje", at: [], rem: [], eq: [], ap: [], sel: {}, prod: [], uni: [], ev: [], P: null, admin: !!CTX.admin, f: { comp: "", dea: "", dal: "", sit: "ativas" }, prodAberta: null, uniAberta: null };
 const DOA = (CTX.doacoes || []).filter((d) => d.numero);
 const ANI = Object.fromEntries((CTX.animais || []).map((a) => [a.id, a]));
 const doacao = (c) => DOA.find((d) => d.numero.replace(/\s/g, "") === c) || null;
@@ -886,11 +886,13 @@ function telaEstoque() {
   const f = S.f, tipoDe = (u) => tipoTxt(doadorDe(u));
   let L = S.uni.filter((u) => f.sit === "todas" ? true : f.sit === "ativas" ? !["utilizada", "descartada"].includes(u.situacao) : u.situacao === f.sit);
   if (f.comp) L = L.filter((u) => u.componente === f.comp);
-  if (f.tipo) L = L.filter((u) => { const t = tipoDe(u); return f.tipo === "DEA1-" ? /DEA 1 −/.test(t) : f.tipo === "DEA1+" ? /DEA 1 \+/.test(t) : f.tipo === "DAL-" ? /DAL −/.test(t) : f.tipo === "DAL+" ? /DAL \+/.test(t) : t.indexOf(f.tipo) >= 0; });
+  // DEA 1 e Dal se combinam (ex.: DEA 1 − com DAL +); tocar de novo no mesmo desmarca
+  if (f.dea) L = L.filter((u) => (f.dea === "DEA1-" ? /DEA 1 −/ : /DEA 1 \+/).test(tipoDe(u)));
+  if (f.dal) L = L.filter((u) => (f.dal === "DAL-" ? /DAL −/ : /DAL \+/).test(tipoDe(u)));
   L.sort((a, b) => String(a.validade || "9").localeCompare(String(b.validade || "9")));
   const fb = (campo, v, t) => '<button class="' + (f[campo] === v ? "on" : "") + '" data-a="f" data-c="' + campo + '" data-v="' + v + '">' + t + "</button>";
   return '<div class="filtros">' + fb("comp", "", "Todos") + fb("comp", "CH", "CH") + fb("comp", "CP", "CP") + fb("comp", "PFC", "PFC") + fb("comp", "CRIO", "CRIO") + "</div>" +
-    '<div class="filtros">' + fb("tipo", "", "Qualquer tipagem") + fb("tipo", "DEA1-", "DEA 1 −") + fb("tipo", "DEA1+", "DEA 1 +") + fb("tipo", "DAL-", "DAL −") + fb("tipo", "DAL+", "DAL +") + "</div>" +
+    '<div class="filtros">' + '<button class="' + (!f.dea && !f.dal ? "on" : "") + '" data-a="f-tip">Qualquer tipagem</button>' + fb("dea", "DEA1-", "DEA 1 −") + fb("dea", "DEA1+", "DEA 1 +") + fb("dal", "DAL-", "DAL −") + fb("dal", "DAL+", "DAL +") + "</div>" +
     '<div class="filtros">' + fb("sit", "ativas", "No estoque") + fb("sit", "disponivel", "Disponíveis") + fb("sit", "reservada", "Reservadas") + fb("sit", "quarentena", "Aguardando liberação") + fb("sit", "bloqueada", "Bloqueadas") + fb("sit", "todas", "Todas, inclusive as que saíram") + "</div>" +
     '<div class="cx"><h2>' + L.length + (L.length === 1 ? " bolsa" : " bolsas") + (L.length ? ' <button class="btn sec peq" style="float:right" data-a="etqLista" data-v="' + esc(L.map((u) => u.id).join("|")) + '">Etiquetas</button>' : "") + '</h2><div id="etqBox"></div>' + (L.length ? listaAninhada(L) : '<p class="vazio">Nenhuma bolsa com esses filtros.</p>') + "</div>";
 }
@@ -1825,7 +1827,8 @@ document.addEventListener("click", async (ev) => {
   if (a === "vcForcar") { const P = S.vcPend, j = ($("#vcJus") || {}).value || ""; if (!P) return; if (j.trim().length < 5) return toast("Escreva a justificativa."); b.disabled = true; try { const r = await est("estUnidadeAcao", P.u.id, P.a, Object.assign({}, P.o, { forcarVencida: true, justificativa: j })); Object.assign(P.u, r); S.vcPend = null; toast("Feito, com a justificativa registrada."); pintar(); abrirUnidade(P.u.id); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
   if (a === "monLink") { b.disabled = true; const w = window.open("", "_blank"); try { const t = await est("estMonLink", { unidade: v }), url = (ORIGEM || (await ponte("origem")) || "") + "monitoramento.html?m=" + t; if (w) w.location = url; } catch (e) { if (w) w.close(); toast(e.message); } finally { b.disabled = false; } return; }
   if (a === "filtro") { S.aba = "estoque"; if (["CH", "CP", "PFC", "CRIO"].includes(v)) { S.f.comp = v; S.f.sit = "disponivel"; } else { S.f.comp = ""; S.f.sit = v; } pintar(); return; }
-  if (a === "f") { S.f[b.dataset.c] = v; pintar(); return; }
+  if (a === "f") { const c = b.dataset.c; S.f[c] = (c === "dea" || c === "dal") && S.f[c] === v ? "" : v; pintar(); return; }
+  if (a === "f-tip") { S.f.dea = ""; S.f.dal = ""; pintar(); return; }
   if (a === "prod") { carregarPH(); return abrirProducao(v); }
   if (a === "uni") return abrirUnidade(v);
   if (a === "uAcao") return acaoUnidade(v);
