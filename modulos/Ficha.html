@@ -727,7 +727,7 @@ function buildForm(){
       ${fld('linfObs','Observações dos linfonodos',{cls:'s6 linf-obs',ph:'Opcional, por exemplo aumento discreto, consistência firme',ni:false})}
       ${chips('ausc','Ausculta cardíaca',[['Ritmo sinusal','Ritmo sinusal'],['Arritmia sinusal','Arritmia sinusal']],{cls:'s6'})}
       ${fld('auscObs','Observações da ausculta',{cls:'s6',ph:'Opcional, por exemplo sopro sistólico grau II/VI',ni:false})}
-      <div class="f s6" id="monBox" hidden><div class="fl"><span class="lb">Foto do monitor</span></div>
+      <div class="f s6" id="monBox" hidden><div class="fl"><span class="lb">Foto do monitor</span><button type="button" class="ni" id="monNi" aria-pressed="false" title="Não mostrar a onda" hidden>NI</button></div>
         <p style="margin:2px 0 8px;font-size:13px;color:#7A6A63">Lê SpO₂, pulso, PS, PD, FR e temperatura (o que estiver na tela) e desenha a onda do SpO₂ igual à da foto.</p>
         <div id="monVer" style="margin:4px 0 8px"></div>
         <label class="btn" style="display:inline-block;cursor:pointer;margin:0 6px 6px 0"><input type="file" id="monFoto" accept="image/*" hidden><span id="monTx">Foto do monitor</span></label>
@@ -1257,7 +1257,7 @@ function nvExame(mob){
   const val=k=>{const v=sv(k);return v&&v!=='NI'?dec(v):'';};
   const fr=S.fr==='ofegante'?'Ofegante':val('fr'),tpc=sv('tpc')?sv('tpc').replace('>','&gt;'):'';
   const l1=[it('FC',val('fc'),'bpm'),it('FR',fr,fr==='Ofegante'?'':'mpm')].filter(Boolean),pa=val('ps')||val('pd')?`<div class="it pa"><small>Pressão arterial</small><b>${val('ps')?`<span>PS</span>${H(val('ps'))}<i>mmHg</i>`:''}${val('ps')&&val('pd')?'&nbsp;&nbsp;&nbsp;':''}${val('pd')?`<span>PD</span>${H(val('pd'))}<i>mmHg</i>`:''}${fPam()?`&nbsp;&nbsp;&nbsp;<span>PAM</span>${H(fPam())}<i>mmHg</i>`:''}</b></div>`:'';
-  const m=S.monitor,onda=m&&m.onda?`<div class="onda" style="flex:0 1 ${Math.round((mob?70:46)*(m.prop||4))}px"><small>Traçado do monitor</small><div class="cx">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF')}</div></div>`:'';
+  const m=S.monitor,onda=ondaOk(m)?`<div class="onda" style="flex:0 1 ${Math.round((mob?70:46)*(m.prop||4))}px"><small>Traçado do monitor</small><div class="cx">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF')}</div></div>`:'';
   const l2=[it('Temperatura',val('temp'),'°C'),tpc?`<div class="it"><small>TPC</small><b>${esc(sv('tpc'))}<i>s</i></b></div>`:'',it('SpO₂',val('spo2'),'%')].filter(Boolean);
   const pc=(l1.length||pa||l2.length||onda)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:''}${l2.length||onda?`<div class="ln">${l2.join('')}${onda}</div>`:''}</div>`:'';
   // pressão arterial já aparece nos parâmetros clínicos
@@ -1265,7 +1265,7 @@ function nvExame(mob){
   if(!a&&!pc)return '';
   if(mob){
     const g3=l2.length?`<div class="g3">${l2.join('')}</div>`:'',l1h=l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:'';
-    const om=m&&m.onda?`<div class="om"><small>Traçado do monitor</small><div class="cx" style="max-width:${Math.round(62*(m.prop||4))}px">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF')}</div></div>`:'';
+    const om=ondaOk(m)?`<div class="om"><small>Traçado do monitor</small><div class="cx" style="max-width:${Math.round(62*(m.prop||4))}px">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF')}</div></div>`:'';
     const pcm=(l1h||g3||om)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1h}${g3}</div>${om}`:'';
     return `<div class="blk">${barHTML('Exame clínico','')}${a?`<div>${a}</div>`:''}${pcm?`<div style="margin-top:${a?10:0}px">${pcm}</div>`:''}</div>`;
   }
@@ -1388,6 +1388,8 @@ function extrairOnda(img) {
   const fin = partes.filter((q) => q.length > 2).map((q) => dp(q.map(N), 0.5));
   return { tracado: fin.map((q) => q.map((xy) => xy.join(",")).join(" ")).join("|"), proporcao: Math.round((x1 - x0) / Math.max(1, yb - yt) * 100) / 100 };
 }
+// onda marcada como NI na ficha: não aparece na ficha nem nos PDFs
+const ondaOk = (m) => !!(m && m.onda && !m.semOnda);
 function ondaSvg(o, cor, fundo) {
   if (!o || !o.tracado) return "";
   const h = Math.round(1000 / (o.proporcao || 4)), r1 = (v) => Math.round(v * 10) / 10;
@@ -1416,17 +1418,17 @@ function exameA4(){
 function faixaFotosA4(){
   const m=S.monitor,H='var(--fxh,74px)',L=(m&&m.lido)||{},fig=(u,c)=>`<figure style="margin:0;text-align:center;flex:none"><img src="${u}" alt="${c}" style="height:${H};width:auto;border-radius:5px;display:block;background:#fff;box-shadow:0 1px 3px rgba(60,40,30,.18)"><figcaption style="font-size:7.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#A83D3D;margin-top:4px">${c}</figcaption></figure>`;
   const fotos=S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]);
-  const onda=m&&m.onda?`<figure style="margin:0;flex:1;min-width:0"><div style="height:${H};border-radius:5px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(60,40,30,.18)">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF').replace('height:auto','height:100%')}</div><figcaption style="font-size:7.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#A83D3D;margin-top:4px;text-align:center">Onda do SpO₂ · traçado do monitor${L.spo2!=null?' · SpO₂ '+L.spo2+'%':''}${L.pr!=null?' · pulso '+L.pr+' bpm':''}</figcaption></figure>`:'';
+  const onda=ondaOk(m)?`<figure style="margin:0;flex:1;min-width:0"><div style="height:${H};border-radius:5px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(60,40,30,.18)">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF').replace('height:auto','height:100%')}</div><figcaption style="font-size:7.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#A83D3D;margin-top:4px;text-align:center">Onda do SpO₂ · traçado do monitor${L.spo2!=null?' · SpO₂ '+L.spo2+'%':''}${L.pr!=null?' · pulso '+L.pr+' bpm':''}</figcaption></figure>`:'';
   if(!onda&&!fotos.length)return '';
   return `<div class="blk" style="margin-top:8px"><div class="fxs" style="display:flex;align-items:flex-start;gap:14px;background:#F7F2EC;border:1px solid #EADFD3;border-radius:8px;padding:10px 12px 8px">${onda}${fotos.map(([u,c])=>fig(u,c)).join('')}</div></div>`;
 }
-function ondaHTML(){const m=S.monitor;if(!m||!m.onda)return '';
+function ondaHTML(){const m=S.monitor;if(!ondaOk(m))return '';
   const L=m.lido||{},it=[L.spo2!=null?'SpO₂ '+L.spo2+'%':'',L.pr!=null?'pulso '+L.pr+' bpm':''].filter(Boolean).join(' · ');
   return `<div class="blk">${barHTML('Onda do SpO₂',it?'Traçado do monitor na avaliação · '+it:'Traçado do monitor na avaliação')}<div style="margin-top:8px;border:1px solid #EADFD3;border-radius:8px;overflow:hidden">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FBF8F4')}</div></div>`;}
 function exameTabs(a4){
   const T=exameTabsBase(),m=S.monitor;
   // A4: onda pequena embaixo do SpO₂ (sem distorcer: altura acompanha a largura); as fotos vão para a coluna própria
-  if(a4&&m&&m.onda){const sv=T.find(x=>x.t==='Sinais vitais');if(sv)sv.onda=ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF');}
+  if(a4&&ondaOk(m)){const sv=T.find(x=>x.t==='Sinais vitais');if(sv)sv.onda=ondaSvg({tracado:m.onda,proporcao:m.prop},'#A83D3D','#FFFFFF');}
   if(a4){const tr=T.find(x=>x.t==='Triagem laboratorial');if(tr)tr.imgs=[];}
   return T;
 }
@@ -3755,10 +3757,12 @@ init();
     // foto do monitor multiparamétrico: a leitura automática preenche os sinais vitais e o traçado da onda sai da própria foto
     function monPintar() {
       const box = $("#monBox"); if (!box) return; box.hidden = false; const m = S.monitor;
-      $("#monVer").innerHTML = m && m.onda ? `<div style="border:1px solid #EADFD3;border-radius:8px;overflow:hidden">${ondaSvg({ tracado: m.onda, proporcao: m.prop }, "#A83D3D", "#FBF8F4")}</div>` + (m.foto && m.foto.id ? `<button type="button" class="btn" id="monAbrir" style="margin-top:6px">Abrir a foto</button>` : "") : "";
+      const ni = $("#monNi"); ni.hidden = !(m && m.onda); ni.setAttribute("aria-pressed", m && m.semOnda ? "true" : "false");
+      $("#monVer").innerHTML = m && m.onda ? (m.semOnda ? `<div class="nitext" style="display:flex">Onda não informada (não aparece na ficha)</div>` : `<div style="border:1px solid #EADFD3;border-radius:8px;overflow:hidden">${ondaSvg({ tracado: m.onda, proporcao: m.prop }, "#A83D3D", "#FBF8F4")}</div>`) + (m.foto && m.foto.id ? `<button type="button" class="btn" id="monAbrir" style="margin-top:6px">Abrir a foto</button>` : "") : "";
       $("#monTx").textContent = m ? "Trocar a foto do monitor" : "Foto do monitor";
       const ab = $("#monAbrir"); if (ab) ab.onclick = async () => { try { const u = await ponte("urlArquivo", m.foto.id); if (u) window.open(u, "_blank"); } catch (e) { toast("Não consegui abrir a foto."); } };
     }
+    $("#monNi").onclick = () => { const m = S.monitor; if (!m || !m.onda) return; m.semOnda = !m.semOnda; dirty = true; $("#bSalvar").classList.add("dirty"); syncAll(); schedule(); };
     const syncMon = syncAll; syncAll = function () { syncMon(); monPintar(); };
     document.addEventListener("change", async (ev) => {
       if (!ev.target || ev.target.id !== "monFoto") return;

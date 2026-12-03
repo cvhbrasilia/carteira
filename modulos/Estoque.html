@@ -239,11 +239,12 @@ S.ph = { lib: {}, ped: {}, citopet: {}, souRT: false, rtNome: "" };
 function carregarPH() { return est("estHojeDados").then((r) => { S.ph = r || S.ph; if (S.prodAberta) abrirProducao(S.prodAberta); }).catch(() => {}); }
 function repouso(coleta) {
   const d = doacao(coleta) || {}; let ref = null;
-  if (d.fim && /^\d{1,2}:\d{2}$/.test(d.fim) && d.data) ref = new Date(d.data + "T" + d.fim.padStart(5, "0") + ":00");
+  const porFim = !!(d.fim && /^\d{1,2}:\d{2}$/.test(d.fim) && d.data);
+  if (porFim) ref = new Date(d.data + "T" + d.fim.padStart(5, "0") + ":00");
   else if (d.assinadoEm) ref = new Date(d.assinadoEm);
   if (!ref || isNaN(ref)) return null;
   const ate = new Date(ref.getTime() + 2 * 36e5);
-  return { ref, ate, falta: ate.getTime() - Date.now(), lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
+  return { ref, porFim, ate, falta: ate.getTime() - Date.now(), lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
 }
 const hm = (t) => p2(t.getHours()) + ":" + p2(t.getMinutes());
 function travaHtml(coleta) {
@@ -253,7 +254,7 @@ function travaHtml(coleta) {
   // quando completar as 2 h, a tela libera sozinha
   clearTimeout(S.tTrava); S.tTrava = setTimeout(() => { if (S.prodAberta === coleta) abrirProducao(coleta); }, Math.min(R.falta + 1500, 2147483000));
   const min = Math.ceil(R.falta / 6e4), falta = min >= 60 ? Math.floor(min / 60) + " h " + p2(min % 60) + " min" : min + " min";
-  return '<div class="trava"><b>Repouso mínimo de 2 h</b><small>Coleta registrada às ' + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>" +
+  return '<div class="trava"><b>Repouso mínimo de 2 h</b><small>' + (R.porFim ? 'Fim da triagem às ' : 'Ficha assinada às ') + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>" +
     (R.ped ? '<small class="ped">Pedido de liberação enviado por ' + esc(R.ped.por) + " às " + esc(String(R.ped.em).slice(11, 16)) + ". Motivo: " + esc(R.ped.motivo) + (S.ph.souRT ? "" : ". Aguardando " + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + ".") + "</small>" : "") +
     (S.ph.souRT ? '<label>Motivo (opcional)</label><input type="text" id="libMot" maxlength="300" value="' + esc(R.ped ? R.ped.motivo : "") + '"><button class="btn" data-a="pLiberar">Liberar agora</button>'
       : R.ped ? "" : '<label>Motivo para liberar antes</label><input type="text" id="libMot" maxlength="300" placeholder="ex.: só CH e PFC, sem plaquetas"><button class="btn sec" data-a="pPedirLib">Pedir liberação a ' + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + "</button>") + "</div>";
