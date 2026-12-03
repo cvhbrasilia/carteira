@@ -558,7 +558,7 @@ const R=(...parts)=>parts.flatMap(p=>typeof p==='string'?parseRuns(p):[p]);
 const FILL=(v,ph)=>v?{t:String(v),f:1}:{t:ph,ph:1};
 function speciesSet(animais){const s=new Set((animais||[]).filter(a=>a.nome).map(a=>a.esp));return s.size?s:new Set(['cao','gato']);}
 function animalLines(a){const esp=a.esp==='gato'?'Gato':'Cão';const sexo=a.sexo==='M'?'macho':a.sexo==='F'?'fêmea':'';
-  const l1=[esp,a.raca,sexo].filter(Boolean).join(', ');const l2=a.idade?`${a.idade} ${String(a.idade)==='1'?'ano':'anos'}`:'';return[l1,l2].filter(Boolean);}
+  const l1=[esp,a.raca,sexo].filter(Boolean).join(', ');const l2=a.idade?`${a.idade} ${String(a.idade)==='1'?'ano':'anos'}`:'';const l0=String(a.pedigree||'').trim()?'Pedigree '+String(a.pedigree).trim():'';return[l0,l1,l2].filter(Boolean);}
 function enderecoTxt(r){if(r.end&&!r.cep)return r.end;const p=[[r.logradouro,r.numero].filter(Boolean).join(', '),r.complemento,r.bairro,[r.cidade,r.uf].filter(Boolean).join(', '),r.cep?'CEP '+r.cep:''].filter(Boolean);return p.join(', ');}
 
 function model(t){
@@ -896,7 +896,7 @@ function pathToStrokes(sig){const out=[];const re=/([MQL])([^MQL]*)/g;let m,cur=
 function sigPadHTML(id){return`<div class="sigbox" id="${id}"><canvas aria-label="Área para rubricar com o dedo ou o mouse"></canvas><div class="base"></div><div class="ph">Rubrique aqui com o dedo ou o mouse</div></div><div class="sigtools"><span>No celular, deitar a tela ajuda</span><button type="button" class="linkbtn" data-clear="${id}">Limpar</button></div>`;}
 
 
-const blankAnimal=()=>({nome:'',esp:'cao',raca:'',idade:'',sexo:''});
+const blankAnimal=()=>({nome:'',esp:'cao',raca:'',idade:'',sexo:'',pedigree:''});
 const blankDraft=()=>({resp:{nome:'',cpf:'',tel:'',email:'',cep:'',logradouro:'',numero:'',complemento:'',bairro:'',cidade:'',uf:''},animais:[blankAnimal()],ajustes:{vacinaCartao:false,extra:''}});
 const S={view:'loading',pin:load('pin',''),cfg:null,list:[],rec:null,token:null,draft:blankDraft(),signer:load('signer',{nome:'Plínio Rossi',uf:'DF',num:'2703'}),link:'',mob:window.innerWidth<820,sim:false,term:null,full:null,unsaved:false};
 let cvhPad=null,respPad=null,pollT=null;
@@ -913,6 +913,8 @@ function render(){const app=$('#app');const v=S.view;
   else if(v==='signed')app.innerHTML=topbar(1)+signedHTML();
   else if(v==='resp')app.innerHTML=respHTML();
   else if(v==='respdone')app.innerHTML=respDoneHTML();
+  else if(v==='fill')app.innerHTML=fillHTML();
+  else if(v==='filldone')app.innerHTML=fillDoneHTML();
   else app.innerHTML=`<div class="receive"><div class="panel"><h2>Não foi possível abrir este termo</h2><p class="hint">${esc(S.err||'Peça ao CVH um novo link.')}</p></div></div>`;
   bind();}
 
@@ -945,7 +947,7 @@ function pinHTML(){const nv=S.view==='setpin';return`<main class="receive"><sect
   <p class="err" id="pinErr"></p><button class="btn btn-primary btn-block" id="pinGo">${nv?'Criar PIN':'Entrar'}</button></section></main>`;}
 
 
-const STATUS={rascunho:['Rascunho','st-draft'],preparado:['Aguardando o CVH assinar','st-wait'],enviado:['Aguardando o responsável','st-wait'],assinado:['Assinado','st-ok']};
+const STATUS={preencher:['Aguardando o preenchimento do responsável','st-wait'],preenchido:['Preenchido pelo responsável · falta o CVH','st-wait'],rascunho:['Rascunho','st-draft'],preparado:['Aguardando o CVH assinar','st-wait'],enviado:['Aguardando o responsável','st-wait'],assinado:['Assinado','st-ok']};
 function listHTML(){const L=S.list;
   return`<main class="receive wide"><div class="list-head"><h1>Termos</h1><div class="btn-row"><button class="btn btn-ghost" id="refresh">Atualizar</button><button class="btn btn-primary" data-go="new">Novo termo</button></div></div>
   ${L.length?`<div class="tlist">${L.map(r=>`<button class="trow" data-open="${r.token}"><div class="tmain"><b>${esc(r.nome||'Sem nome')}</b><span>${esc(r.animais||'Sem animais')}</span>${r.id?`<span class="tid">${esc(r.id)}</span>`:''}</div><div class="tside"><span class="chip ${STATUS[r.status][1]}">${STATUS[r.status][0]}${r.status==='assinado'?' em '+dataCurta(r.signedAt):''}</span><span class="tdate">${r.status==='assinado'?'':'atualizado em '+dataCurta(r.updated)}</span></div></button>`).join('')}</div>`
@@ -959,11 +961,16 @@ function editorHTML(){const d=S.draft,r=d.resp,rec=S.rec,st=rec?rec.status:'rasc
   const f=(id,key,label,o={})=>`<div class="field ${o.cls||''}"><label for="${id}">${label}</label><input id="${id}" data-r="${key}" value="${esc(r[key])}" ${o.im?`inputmode="${o.im}"`:''} autocomplete="off" ${o.ph?`placeholder="${o.ph}"`:''}>${o.err||''}</div>`;
   const animals=d.animais.map((a,i)=>`<div class="animal-ed"><div class="ttl"><span>Animal ${i+1}</span>${d.animais.length>1?`<button class="linkbtn" data-rm="${i}">Remover</button>`:''}</div>
     <div class="field"><label for="an${i}">Nome do doador</label><input id="an${i}" data-a="${i}.nome" value="${esc(a.nome)}" autocomplete="off"></div>
+    <div class="field"><label for="ap${i}">Nome no pedigree (se tiver)</label><input id="ap${i}" data-a="${i}.pedigree" value="${esc(a.pedigree||'')}" autocomplete="off"></div>
     <div class="field"><label>Espécie</label><div class="seg"><button type="button" data-esp="${i}.cao" aria-pressed="${a.esp==='cao'}">Cão</button><button type="button" data-esp="${i}.gato" aria-pressed="${a.esp==='gato'}">Gato</button></div></div>
     <div class="field"><label for="ar${i}">Raça</label><input id="ar${i}" data-a="${i}.raca" value="${esc(a.raca)}" data-lista="${a.esp}" autocomplete="off" placeholder="Comece a digitar"></div>
     <div class="row"><div class="field"><label for="ai${i}">Idade (anos)</label><input id="ai${i}" data-a="${i}.idade" value="${esc(a.idade)}" inputmode="decimal"></div>
       <div class="field"><label for="as${i}">Sexo</label><select id="as${i}" data-a="${i}.sexo"><option value="">Selecione</option><option value="M" ${a.sexo==='M'?'selected':''}>Macho</option><option value="F" ${a.sexo==='F'?'selected':''}>Fêmea</option></select></div></div></div>`).join('');
-  const linkPanel=st==='preparado'?`<div class="panel out" id="outPanel"><h2>Aguardando a assinatura do CVH</h2><p class="num">${rec&&rec.preparadoPor?'Preparado por '+esc(rec.preparadoPor)+'. ':''}${PAINEL&&CTX&&CTX.vet?'Confira os dados, rubrique e assine no fim da página para gerar o link do responsável.':'Assim que o CVH assinar, o link para o responsável aparece aqui.'}</p></div>`:st==='enviado'?`<div class="panel out" id="outPanel"><h2>${S.unsaved?'Há alterações não enviadas':'Aguardando a assinatura do responsável'}</h2>
+  const msgFill=()=>`Olá${rec.draft&&rec.draft.resp&&rec.draft.resp.nome?', '+firstName(rec.draft.resp.nome):''}! Aqui é do CVH, Centro Veterinário de Hemoterapia. Este é o Termo de Consentimento do Clube de Doadores de Sangue. Pelo link você preenche os seus dados e os do seu animal, lê o termo e assina pelo celular. Depois o CVH assina e você recebe por e-mail o PDF com as duas assinaturas:\n${S.link}`;
+  const linkPanel=st==='preencher'?`<div class="panel out" id="outPanel"><h2>Aguardando o preenchimento do responsável</h2><p class="num">O link abre o termo para o responsável preencher os dados dele e dos animais e assinar. Depois disso, o termo volta para cá para o CVH assinar, e o PDF com as duas assinaturas vai sozinho para o e-mail dele.</p>
+    ${S.link?`<textarea readonly id="linkBox" rows="2">${esc(S.link)}</textarea><div class="btn-row" style="margin-top:10px"><a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(rec.draft&&rec.draft.resp&&digits(rec.draft.resp.tel).length>=10?waLink(rec.draft.resp.tel,msgFill()):'https://wa.me/?text='+encodeURIComponent(msgFill()))}">Enviar pelo WhatsApp</a><button class="btn btn-ghost" id="copyLink">Copiar link</button></div>`:''}</div>`
+    :st==='preenchido'?`<div class="panel out" id="outPanel"><h2>Preenchido e assinado pelo responsável</h2><p class="num">${rec.rspPend&&rec.rspPend.at?'Assinado em '+dataHora(rec.rspPend.at)+'. ':''}Confira os dados e ${PAINEL&&CTX&&CTX.vet?'assine no fim da página':'peça a assinatura do CVH'}. O PDF com as duas assinaturas vai sozinho para o e-mail ${esc((rec.draft&&rec.draft.resp&&rec.draft.resp.email)||'do responsável')}.</p></div>`
+    :st==='preparado'?`<div class="panel out" id="outPanel"><h2>Aguardando a assinatura do CVH</h2><p class="num">${rec&&rec.preparadoPor?'Preparado por '+esc(rec.preparadoPor)+'. ':''}${PAINEL&&CTX&&CTX.vet?'Confira os dados, rubrique e assine no fim da página para gerar o link do responsável.':'Assim que o CVH assinar, o link para o responsável aparece aqui.'}</p></div>`:st==='enviado'?`<div class="panel out" id="outPanel"><h2>${S.unsaved?'Há alterações não enviadas':'Aguardando a assinatura do responsável'}</h2>
     <p class="num">Termo nº ${esc(rec.term.id)}. ${S.unsaved?'Assine de novo para que o link mostre a versão atualizada. O link continua o mesmo.':'O link abaixo abre o termo para '+esc(firstName(rec.term.resp.nome))+' ler e assinar.'}</p>
     ${S.link?`<textarea readonly id="linkBox" rows="2">${esc(S.link)}</textarea>
     <div class="btn-row" style="margin-top:10px"><a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(waLink(rec.term.resp.tel,`Olá, ${firstName(rec.term.resp.nome)}! Aqui é do CVH, Centro Veterinário de Hemoterapia. Segue o Termo de Consentimento do Clube de Doadores de Sangue para ${nomesAnimais(rec.term.animais)}, já assinado por nós. É só abrir, ler com calma e assinar pelo celular:\n${S.link}`))}">Enviar pelo WhatsApp</a><button class="btn btn-ghost" id="copyLink">Copiar link</button><button class="btn btn-ghost" id="simResp">Simular a tela do responsável</button></div>`
@@ -988,15 +995,20 @@ function editorHTML(){const d=S.draft,r=d.resp,rec=S.rec,st=rec?rec.status:'rasc
   <div class="preview-wrap"><div class="preview-head"><h2>Prévia do termo</h2><div class="seg" style="width:220px"><button type="button" data-pv="mob" aria-pressed="${S.mob}">Celular</button><button type="button" data-pv="desk" aria-pressed="${!S.mob}">Computador</button></div></div>
     <div class="preview-scroll"><div class="paper" id="preview" style="${S.mob?'max-width:430px;margin:0 auto':''}">${renderDoc(previewTerm(),{mob:S.mob})}</div></div></div></main>`;}
 
+// link para o responsável preencher tudo e assinar primeiro (o CVH assina depois)
+function btnPreencher(st){if(st==='preenchido'||st==='enviado'||st==='assinado')return'';return`<button class="btn btn-ghost btn-block" id="preencher" style="margin-top:8px">${st==='preencher'?'Gerar o link de preencher de novo':'Enviar para o responsável preencher'}</button><p class="hint" style="margin:6px 0 0">O responsável preenche os dados dele e dos animais, lê e assina. Depois o CVH assina aqui e o PDF vai sozinho para o e-mail dele.</p>`;}
+async function preencherNow(btn){const d=cleanDraft();const res=await busy(btn,()=>API.preencher(S.pin,S.token,d));S.rec=res.rec;S.token=res.rec.token;S.link=res.link;S.unsaved=false;S.draft=JSON.parse(JSON.stringify(res.rec.draft||blankDraft()));if(!S.draft.animais.length)S.draft.animais=[blankAnimal()];S.draft.ajustes=S.draft.ajustes||{vacinaCartao:false,extra:''};
+  render();setTimeout(()=>$('#outPanel')?.scrollIntoView({behavior:'smooth',block:'start'}),60);toast('Link para o responsável preencher');}
 function secAssinar(st,rec){
   const apagar=rec?'<button class="linkbtn" id="delRec" style="margin-top:12px">Apagar este termo</button>':'';
+  if(PAINEL&&!(CTX&&CTX.vet)&&st==='preenchido')return`<section class="panel"><h2>Aguardando o CVH assinar</h2><p class="hint">O responsável já preencheu e assinou. Um médico veterinário do CVH abre este termo, confere e assina; o PDF vai sozinho para o e-mail do responsável.</p>${apagar}</section>`;
   if(PAINEL&&!(CTX&&CTX.vet))return`<section class="panel"><h2>Salvar e enviar para o CVH</h2>
     <p class="hint">${st==='preparado'?'Este termo já está aguardando a assinatura do CVH. Se corrigir algo, envie de novo.':st==='enviado'?'O CVH já assinou. Se mudar alguma coisa, o termo volta para o CVH assinar de novo.':'Salve para continuar depois. Quando estiver tudo certo, envie para o CVH assinar. Depois da assinatura, o link para o responsável aparece aqui.'}</p>
-    <button class="btn btn-ghost btn-block" id="saveDraft">Salvar</button><div class="sep"></div>
+    <button class="btn btn-ghost btn-block" id="saveDraft">Salvar</button>${btnPreencher(st)}<div class="sep"></div>
     <p class="err" id="edErr"></p>
     <button class="btn btn-primary btn-block" id="prepare">${st==='preparado'||st==='enviado'?'Enviar as alterações para o CVH':'Enviar para o CVH assinar'}</button>${apagar}</section>`;
   return`    <section class="panel"><h2>Salvar e assinar</h2><p class="hint">Salve para continuar depois. Quando estiver tudo certo, rubrique e assine para gerar o link.</p>
-      <button class="btn btn-ghost btn-block" id="saveDraft">Salvar</button>
+      ${st==='preenchido'?'':'<button class="btn btn-ghost btn-block" id="saveDraft">Salvar</button>'+btnPreencher(st)}
       <div class="sep"></div>
       <div class="field"><label for="cn">Médico veterinário</label><input id="cn" data-s="nome" value="${esc(S.signer.nome)}"></div>
       <div class="row" style="grid-template-columns:110px 1fr"><div class="field"><label for="cu">UF do CRMV</label><select id="cu" data-s="uf">${UFS.map(u=>`<option${u===S.signer.uf?' selected':''}>${u}</option>`).join('')}</select></div>
@@ -1005,10 +1017,10 @@ function secAssinar(st,rec){
       <div style="display:flex;flex-direction:column;gap:10px;margin:12px 0 16px">${load('sig',null)?'<button class="linkbtn" id="useSaved" style="align-self:flex-start">Usar a rubrica salva neste aparelho</button>':''}
         <label class="check"><input type="checkbox" id="rememberSig" ${load('remember',false)?'checked':''}> Lembrar minha rubrica neste aparelho</label></div>
       <p class="err" id="edErr"></p>
-      <button class="btn btn-primary btn-block" id="issue">${st==='enviado'?'Assinar de novo e atualizar o link':'Assinar e gerar link'}</button>
+      <button class="btn btn-primary btn-block" id="issue">${st==='preenchido'?'Assinar e enviar o PDF ao responsável':st==='enviado'?'Assinar de novo e atualizar o link':'Assinar e gerar link'}</button>
       ${rec?'<button class="linkbtn" id="delRec" style="margin-top:12px">Apagar este termo</button>':''}</section>`;
 }
-function previewTerm(){const d=S.draft;if(S.rec&&S.rec.status==='enviado'&&!S.unsaved)return S.rec.term;return{v:TERM_VERSION,resp:d.resp,animais:d.animais,ajustes:d.ajustes,cvh:{nome:S.signer.nome,uf:S.signer.uf,num:S.signer.num}};}
+function previewTerm(){const d=S.draft;if(S.view==='fill')return{v:TERM_VERSION,resp:d.resp,animais:d.animais,ajustes:d.ajustes,cvh:{nome:S.signer.nome,uf:S.signer.uf,num:S.signer.num}};if(S.rec&&S.rec.status==='enviado'&&!S.unsaved)return S.rec.term;return{v:TERM_VERSION,resp:d.resp,animais:d.animais,ajustes:d.ajustes,cvh:{nome:S.signer.nome,uf:S.signer.uf,num:S.signer.num}};}
 let pvT=null;function refreshPreview(){clearTimeout(pvT);pvT=setTimeout(()=>{const p=$('#preview');if(p)p.innerHTML=renderDoc(previewTerm(),{mob:S.mob});},120);}
 function cleanDraft(){const d=JSON.parse(JSON.stringify(S.draft));d.animais=d.animais.filter(a=>a.nome.trim()).map(a=>({...a,nome:a.nome.trim()}));const r=d.resp;for(const k in r)r[k]=String(r[k]||'').trim();r.cpf=maskCPF(r.cpf);r.tel=maskTel(r.tel);r.cep=maskCEP(r.cep);return d;}
 function missing(d){const r=d.resp,m=[];if(!r.nome)m.push('nome do responsável');if(!validCPF(r.cpf))m.push('CPF válido');if(digits(r.tel).length<10)m.push('telefone');if(!validMail(r.email))m.push('e-mail válido');if(digits(r.cep).length!==8)m.push('CEP');if(!r.logradouro||!r.cidade||!r.uf)m.push('endereço completo');if(!d.animais.length)m.push('ao menos um animal');return m;}
@@ -1018,7 +1030,11 @@ async function saveDraftNow(btn){const d=cleanDraft();const res=await busy(btn,(
 async function issueNow(btn){const err=$('#edErr');const d=cleanDraft();const m=missing(d);if(!S.signer.nome.trim()||!digits(S.signer.num))m.push('nome e CRMV de quem assina');if(cvhPad.empty())m.push('sua rubrica');
   if(m.length){err.textContent='Falta preencher '+m.join(', ')+'.';return;}err.textContent='';
   const sig=cvhPad.toSig();if($('#rememberSig').checked){store('sig',sig);store('remember',true);}else store('remember',false);store('signer',S.signer);
-  const res=await busy(btn,()=>API.issue(S.pin,S.token,d,{...S.signer,sig}));S.rec=res.rec;S.token=res.rec.token;S.link=res.link;S.unsaved=false;S.cvhStrokes=null;S.draft=JSON.parse(JSON.stringify(res.rec.draft));
+  const res=await busy(btn,()=>API.issue(S.pin,S.token,d,{...S.signer,sig}));
+  if(res.full){S.rec=res.rec;S.token=res.rec.token;S.cvhStrokes=null;toast('Termo assinado pelos dois. Gerando o PDF para o e-mail do responsável');
+    try{await API.attachPdf(S.token,toB64(renderPDF(res.full,'digital')),nomeArquivo(res.full,'digital'),'digital');await API.attachPdf(S.token,toB64(renderPDF(res.full,'smart')),nomeArquivo(res.full,'smart'),'smart');toast('PDF enviado para o e-mail do responsável');}catch(e){toast('Termo assinado. O PDF não foi anexado: '+(e.message||e));}
+    try{S.rec=await API.getAdmin(S.pin,S.token);}catch(e){}S.mob=false;S.view='signed';render();window.scrollTo(0,0);return;}
+  S.rec=res.rec;S.token=res.rec.token;S.link=res.link;S.unsaved=false;S.cvhStrokes=null;S.draft=JSON.parse(JSON.stringify(res.rec.draft));
   render();setTimeout(()=>$('#outPanel')?.scrollIntoView({behavior:'smooth',block:'start'}),60);toast('Termo assinado pelo CVH');}
 
 
@@ -1061,6 +1077,49 @@ async function signResp(btn){const t=S.term,err=$('#rErr');const img=document.qu
   else{try{S.full=await busy(btn,()=>API.sign(S.token,rsp));}catch(e){err.textContent=e.message;return;}
     setTimeout(()=>{try{const b=renderPDF(S.full,'digital');API.attachPdf(S.token,toB64(b),nomeArquivo(S.full,'digital'),'digital').catch(()=>{}).then(()=>{try{const c=renderPDF(S.full,'smart');return API.attachPdf(S.token,toB64(c),nomeArquivo(S.full,'smart'),'smart');}catch(e){}}).catch(()=>{});}catch(e){}},400);}
   S.view='respdone';render();window.scrollTo(0,0);}
+function fillHTML(){const d=S.draft,r=d.resp;
+  const f=(id,key,label,o={})=>`<div class="field ${o.cls||''}"><label for="${id}">${label}</label><input id="${id}" data-r="${key}" value="${esc(r[key])}" ${o.im?`inputmode="${o.im}"`:''} autocomplete="${o.ac||'off'}" ${o.ph?`placeholder="${o.ph}"`:''}></div>`;
+  const animals=d.animais.map((a,i)=>`<div class="animal-ed"><div class="ttl"><span>Animal ${i+1}</span>${d.animais.length>1?`<button class="linkbtn" data-rm="${i}">Remover</button>`:''}</div>
+    <div class="field"><label for="an${i}">Nome do animal</label><input id="an${i}" data-a="${i}.nome" value="${esc(a.nome)}" autocomplete="off"></div>
+    <div class="field"><label for="ap${i}">Nome no pedigree (se tiver)</label><input id="ap${i}" data-a="${i}.pedigree" value="${esc(a.pedigree||'')}" autocomplete="off"></div>
+    <div class="field"><label>Espécie</label><div class="seg"><button type="button" data-esp="${i}.cao" aria-pressed="${a.esp==='cao'}">Cão</button><button type="button" data-esp="${i}.gato" aria-pressed="${a.esp==='gato'}">Gato</button></div></div>
+    <div class="field"><label for="ar${i}">Raça</label><input id="ar${i}" data-a="${i}.raca" value="${esc(a.raca)}" data-lista="${a.esp}" autocomplete="off" placeholder="Comece a digitar"></div>
+    <div class="row"><div class="field"><label for="ai${i}">Idade (anos)</label><input id="ai${i}" data-a="${i}.idade" value="${esc(a.idade)}" inputmode="decimal"></div>
+      <div class="field"><label for="as${i}">Sexo</label><select id="as${i}" data-a="${i}.sexo"><option value="">Selecione</option><option value="M" ${a.sexo==='M'?'selected':''}>Macho</option><option value="F" ${a.sexo==='F'?'selected':''}>Fêmea</option></select></div></div></div>`).join('');
+  return`<main class="reader ${S.mob?'':'desk'}"><div class="greet"><h1>Olá${r.nome?', '+esc(firstName(r.nome)):''}</h1><p>Este é o termo de participação no Clube de Doadores de Sangue do CVH. Preencha os seus dados e os do seu animal, leia o termo e assine no final. Depois o CVH assina e você recebe por e-mail o PDF com as duas assinaturas.</p></div>
+  <section class="panel"><h2>Seus dados</h2>
+    ${f('rn','nome','Nome completo',{ac:'name'})}
+    <div class="row">${f('rc','cpf','CPF',{im:'numeric'})}${f('rt','tel','Telefone com WhatsApp',{im:'tel',ac:'tel'})}</div>
+    ${f('rm','email','E-mail',{im:'email',ac:'email'})}
+    <div class="row" style="grid-template-columns:140px 1fr">${f('rcep','cep','CEP',{im:'numeric',ph:'00000-000'})}<div class="field"><label>&nbsp;</label><span class="hint" id="cepMsg" style="margin:10px 0 0">Digite o CEP para preencher o endereço.</span></div></div>
+    ${f('rlog','logradouro','Endereço')}
+    <div class="row">${f('rnum','numero','Número')}${f('rcomp','complemento','Complemento')}</div>
+    ${f('rbai','bairro','Bairro')}
+    <div class="row" style="grid-template-columns:1fr 110px">${f('rcid','cidade','Cidade')}<div class="field"><label for="ruf">UF</label><select id="ruf" data-r="uf"><option value=""></option>${UFS.map(u=>`<option${u===r.uf?' selected':''}>${u}</option>`).join('')}</select></div></div></section>
+  <section class="panel"><h2>${d.animais.length>1?'Seus animais':'Seu animal'}</h2>${animals}<button class="btn btn-ghost btn-block" id="addAn">Adicionar outro animal</button></section>
+  <div class="viewtoggle"><span class="lbl">Tamanho da leitura</span><div class="seg" style="width:230px"><button type="button" data-rv="mob" aria-pressed="${S.mob}">Celular</button><button type="button" data-rv="desk" aria-pressed="${!S.mob}">Computador</button></div></div>
+  <div class="paper" id="preview">${renderDoc(previewTerm(),{mob:S.mob})}</div>
+  <section class="signcard"><h2>Sua assinatura</h2><p class="lead">Três passos rápidos para concluir.</p>
+    <div class="stepl">1. Uso de imagem</div>
+    <label class="opt"><input type="radio" name="img" value="total"><span>Autorizo o uso da minha imagem e da imagem do doador para divulgação da doação de sangue e captação de doadores.</span></label>
+    <label class="opt"><input type="radio" name="img" value="animal"><span>Autorizo apenas o uso da imagem do meu animal, com a mesma finalidade.</span></label>
+    <label class="opt"><input type="radio" name="img" value="nao"><span>Não autorizo o uso da minha imagem nem da imagem do doador.</span></label>
+    <div class="stepl">2. Confirmação</div>
+    <label class="check"><input type="checkbox" id="agree"> Li todo o termo, os meus dados e os do meu animal estão certos, concordo com as condições e reconheço a validade da minha assinatura eletrônica.</label>
+    <div class="stepl">3. Rubrica</div>${sigPadHTML('respSig')}
+    <p id="rErr" class="err" style="font-size:15px;min-height:1.2em;margin:12px 0 8px"></p>
+    <button class="btn btn-primary btn-block" id="fillSend" style="font-size:18px;padding:15px">Assinar e enviar ao CVH</button></section></main>`;}
+function missingFill(d){const m=missing(d),r=d.resp;if(r.logradouro&&!r.numero)m.push('número do endereço');if(String(r.nome||'').trim().split(/\s+/).length<2&&!m.includes('nome do responsável'))m.push('nome completo');
+  d.animais.forEach((a,i)=>{if(!a.raca||!a.sexo)m.push('raça e sexo de '+(a.nome||'animal '+(i+1)));});return m;}
+async function fillSend(btn){const err=$('#rErr');const d=cleanDraft();const img=document.querySelector('input[name="img"]:checked')?.value;const m=missingFill(d);
+  if(!img)m.push('a opção de uso de imagem');if(!$('#agree').checked)m.push('a confirmação de leitura');if(respPad.empty())m.push('a sua rubrica');
+  if(m.length){err.textContent='Falta '+m.join(', ')+'.';return;}err.textContent='';
+  const rsp={img,sig:respPad.toSig(),opened:S.opened,dev:deviceInfo()};
+  try{await busy(btn,()=>API.fill(S.token,d,rsp));}catch(e){err.textContent=e.message;return;}
+  S.fillNome=d.resp.nome;S.fillEmail=d.resp.email;S.view='filldone';render();window.scrollTo(0,0);}
+function fillDoneHTML(){return`<main class="reader ${S.mob?'':'desk'}"><div class="done-hero"><div class="seal"><img src="${AS.A.selo}" alt="Selo CVH"></div>
+  <h1>Termo enviado</h1><p>Obrigado${S.fillNome?', '+esc(firstName(S.fillNome)):''}! O CVH recebeu os seus dados e a sua assinatura. Assim que o CVH assinar, o PDF com as duas assinaturas chega no seu e-mail${S.fillEmail?' ('+esc(S.fillEmail)+')':''}.</p></div>
+  <div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="${esc(waLink(CVH_WHATS,'Olá, CVH! Preenchi e assinei o Termo do Clube de Doadores.'))}">Falar com o CVH pelo WhatsApp</a></div></main>`;}
 function respDoneHTML(){const f=S.full;
   return`${S.sim?`<div class="sim"><span>Simulação concluída. Nada foi gravado.</span><button class="btn btn-ghost" id="backEd" style="padding:7px 12px">Voltar ao termo</button></div>`:''}
   <main class="reader ${S.mob?'':'desk'}"><div class="done-hero"><div class="seal"><img src="${AS.A.selo}" alt="Selo CVH"></div>
@@ -1078,12 +1137,12 @@ function anosDe(n){if(!/^\d{4}-\d{2}-\d{2}$/.test(n||''))return '';const h=new D
 function draftDoCadastro(){const d=blankDraft();if(!PAINEL||!CTX.resp)return d;const r=CTX.resp;
   Object.assign(d.resp,{nome:r.nome||'',email:r.email||'',tel:maskTel(r.tel||''),cpf:r.cpf||'',cep:r.cep||'',logradouro:r.logradouro||'',numero:r.numero||'',complemento:r.complemento||'',bairro:r.bairro||'',cidade:r.cidade||'',uf:r.uf||''});d.respId=r.id;
   const ans=(CTX.animais||[]).filter(a=>a.ativo!=='0');const doad=ans.filter(a=>a.doador==='1');const lista=(doad.length?doad:ans);
-  if(lista.length)d.animais=lista.map(a=>({id:a.id,nome:a.nome||'',esp:/fel/i.test(a.especie||'')?'gato':'cao',raca:a.raca||'',idade:anosDe(a.nascimento),sexo:/^m/i.test(a.sexo||'')?'M':/^f/i.test(a.sexo||'')?'F':''}));
+  if(lista.length)d.animais=lista.map(a=>({id:a.id,nome:a.nome||'',esp:/fel/i.test(a.especie||'')?'gato':'cao',raca:a.raca||'',idade:anosDe(a.nascimento),sexo:/^m/i.test(a.sexo||'')?'M':/^f/i.test(a.sexo||'')?'F':'',pedigree:a.pedigree||''}));
   return d;}
 function openNew(){S.rec=null;S.token=null;S.link='';S.unsaved=false;S.cvhStrokes=null;S.draft=draftDoCadastro();S.view='edit';render();window.scrollTo(0,0);}
 async function openRec(token){S.view='loading';render();try{const r=await API.getAdmin(S.pin,token);S.rec=r;S.token=r.token;S.cvhStrokes=null;
   if(r.status==='assinado'){S.mob=false;S.view='signed';}
-  else{S.draft=JSON.parse(JSON.stringify(r.draft||blankDraft()));if(PAINEL&&CTX.resp&&!S.draft.respId)S.draft.respId=CTX.resp.id;S.draft.ajustes=S.draft.ajustes||{vacinaCartao:false,extra:''};S.link=r.status==='enviado'&&S.cfg&&S.cfg.url?S.cfg.url+'?t='+r.token:'';S.unsaved=false;S.view='edit';}}catch(e){toast(e.message);S.view='list';}render();window.scrollTo(0,0);}
+  else{S.draft=JSON.parse(JSON.stringify(r.draft||blankDraft()));if(PAINEL&&CTX.resp&&!S.draft.respId)S.draft.respId=CTX.resp.id;S.draft.ajustes=S.draft.ajustes||{vacinaCartao:false,extra:''};S.link=(r.status==='enviado'||r.status==='preencher')&&S.cfg&&S.cfg.url?S.cfg.url+'?t='+r.token:'';if(!S.draft.animais||!S.draft.animais.length)S.draft.animais=[blankAnimal()];S.unsaved=false;S.view='edit';}}catch(e){toast(e.message);S.view='list';}render();window.scrollTo(0,0);}
 
 
 function bind(){
@@ -1113,9 +1172,11 @@ function bind(){
     $('#ajExtra').oninput=e=>{S.draft.ajustes.extra=e.target.value;changed();};
     $('#addAn').onclick=()=>{S.draft.animais.push(blankAnimal());render();setTimeout(()=>$('#an'+(S.draft.animais.length-1))?.focus(),30);};
     $('#useSaved')&&($('#useSaved').onclick=()=>{const s=load('sig',null);if(s){cvhPad.strokes=pathToStrokes(s);S.cvhStrokes=cvhPad.strokes;cvhPad.draw();}});
-    $('#saveDraft').onclick=e=>saveDraftNow(e.target).then(()=>render()).catch(()=>{});
+    if($('#saveDraft'))$('#saveDraft').onclick=e=>saveDraftNow(e.target).then(()=>render()).catch(()=>{});
     if($('#issue'))$('#issue').onclick=e=>issueNow(e.target).catch(()=>{});
     if($('#prepare'))$('#prepare').onclick=e=>prepareNow(e.target).catch(()=>{});
+    if($('#preencher'))$('#preencher').onclick=e=>preencherNow(e.target).catch(()=>{});
+    if(S.rec&&S.rec.status==='preenchido')document.querySelectorAll('[data-r],[data-a],[data-esp],[data-rm],#addAn,#ajVac,#ajExtra').forEach(x=>{if(x.tagName==='INPUT'||x.tagName==='TEXTAREA')x.readOnly=true;x.disabled=x.tagName!=='INPUT'||x.type==='checkbox';});
     $('#delRec')&&($('#delRec').onclick=apagarTermo);
     if($('#copyLink'))$('#copyLink').onclick=()=>copyText(S.link,$('#linkBox'));
     if($('#simResp'))$('#simResp').onclick=()=>{S.term=S.rec.term;S.sim=true;S.mob=true;S.opened=new Date().toISOString();S.view='resp';render();window.scrollTo(0,0);};
@@ -1128,6 +1189,20 @@ function bind(){
     $('#cpfc').oninput=e=>{e.target.value=maskCPF(e.target.value);saveRF();};
     $('#signResp').onclick=e=>signResp(e.target);
     document.querySelectorAll('[data-rv]').forEach(b=>b.onclick=()=>{S.mob=b.dataset.rv==='mob';const y=window.scrollY;render();window.scrollTo(0,y);});
+  }
+  if(v==='fill'){
+    respPad=new SigPad($('#respSig'),()=>{S.respStrokes=respPad.strokes;});if(S.respStrokes&&S.respStrokes.length){respPad.strokes=S.respStrokes;respPad.draw();}
+    const rf=S.respForm||{};if(rf.img){const x=document.querySelector(`input[name="img"][value="${rf.img}"]`);if(x)x.checked=true;}if(rf.agree)$('#agree').checked=true;
+    const saveRF=()=>{S.respForm={img:document.querySelector('input[name="img"]:checked')?.value,agree:$('#agree').checked};};
+    document.querySelectorAll('input[name="img"]').forEach(x=>x.onchange=saveRF);$('#agree').onchange=saveRF;
+    document.querySelectorAll('[data-r]').forEach(i=>{const h=()=>{const k=i.dataset.r;let val=i.value;if(k==='cpf')val=maskCPF(val);if(k==='tel')val=maskTel(val);if(k==='cep')val=maskCEP(val);if(i.tagName==='INPUT'&&val!==i.value)i.value=val;S.draft.resp[k]=val;refreshPreview();if(k==='cep'&&digits(val).length===8)lookupCep(val);};i.oninput=h;i.onchange=h;});
+    document.querySelectorAll('[data-a]').forEach(i=>{const h=()=>{const[ix,k]=i.dataset.a.split('.');S.draft.animais[+ix][k]=i.value;refreshPreview();};i.oninput=h;i.onchange=h;});
+    document.querySelectorAll('input[data-lista]').forEach(i=>autoLista(i,()=>(RACAS[i.dataset.lista]||[])));
+    document.querySelectorAll('[data-esp]').forEach(b=>b.onclick=()=>{const[ix,val]=b.dataset.esp.split('.');S.draft.animais[+ix].esp=val;b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#ar'+ix).dataset.lista=val;refreshPreview();});
+    document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{S.draft.animais.splice(+b.dataset.rm,1);const y=window.scrollY;render();window.scrollTo(0,y);});
+    $('#addAn').onclick=()=>{S.draft.animais.push(blankAnimal());const y=window.scrollY;render();window.scrollTo(0,y);setTimeout(()=>$('#an'+(S.draft.animais.length-1))?.focus(),30);};
+    document.querySelectorAll('[data-rv]').forEach(b=>b.onclick=()=>{S.mob=b.dataset.rv==='mob';const y=window.scrollY;render();window.scrollTo(0,y);});
+    $('#fillSend').onclick=e=>fillSend(e.target);
   }
   if($('#backEd'))$('#backEd').onclick=()=>{S.sim=false;S.respStrokes=null;S.respForm=null;S.mob=window.innerWidth<820;S.view='edit';render();};
   if(v==='signed')$('#delSigned').onclick=apagarTermo;
@@ -1146,7 +1221,9 @@ async function lookupCep(cep){const msg=$('#cepMsg');if(msg)msg.textContent='Bus
 
 (async function init(){render();
   const t=await tokenFromURL();
-  if(t){S.token=t.toUpperCase();try{const res=await API.getPublic(S.token);S.opened=new Date().toISOString();if(res.status==='assinado'){S.full=res.term;S.view='respdone';}else{S.term=res.term;S.view='resp';}}catch(e){S.err=e.message;S.view='error';}render();return;}
+  if(t){S.token=t.toUpperCase();try{const res=await API.getPublic(S.token);S.opened=new Date().toISOString();if(res.status==='preencher'){const b=blankDraft(),d=res.draft||{};S.draft={resp:Object.assign(b.resp,d.resp||{}),animais:(d.animais||[]).length?d.animais.map(a=>Object.assign(blankAnimal(),a)):[blankAnimal()],ajustes:Object.assign(b.ajustes,d.ajustes||{})};S.view='fill';}
+    else if(res.status==='preenchido'){S.fillNome=res.nome||'';S.view='filldone';}
+    else if(res.status==='assinado'){S.full=res.term;S.view='respdone';}else{S.term=res.term;S.view='resp';}}catch(e){S.err=e.message;S.view='error';}render();return;}
   if(PAINEL){
     S.pin='painel';
     if(CTX.vet){const m=/CRMV\s*-?\s*([A-Z]{2})\s*([\d.\-\/]+)/i.exec(CTX.vet.crmv||'');S.signer={nome:CTX.vet.nome,uf:m?m[1].toUpperCase():'DF',num:m?digits(m[2]):digits(CTX.vet.crmv)};}
@@ -1378,7 +1455,7 @@ window.__dbg={S:S,integrity:integrity};
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
-// usado na página de assinatura (termo.html), no PDF da OS e no modelo da seção Termos do painel
+// usado na página de assinatura (termo-testes.html), no PDF da OS e no modelo da seção Termos do painel
 window.CVH_TERMO_TESTES = {
   titulo: 'Termo de responsabilidade para envio de bolsa de hemocomponente sem testes pré-transfusionais',
   itens: [
@@ -1420,7 +1497,7 @@ window.CVH_TERMO_PCR = {
       agentesTexto: 'Anaplasma spp., Babesia spp., Dirofilaria immitis, Ehrlichia spp., Leishmania infantum ou Mycoplasma haemocanis',
       triagem: ['Avaliação clínica e exame físico geral dentro dos padrões de normalidade;', 'Triagem hematológica em níveis compatíveis com a higidez do doador;', 'Conformidade com os critérios de seleção e elegibilidade do banco de sangue veterinário.'] },
     gato: { nome: 'felina', adj: 'felino', ADJ: 'FELINO',
-      componentes: ['Sangue total', 'Concentrado de hemácias', 'Plasma fresco congelado'],
+      componentes: ['Concentrado de hemácias', 'Plasma fresco congelado'],
       pcr: 'PCR (DNA pró-viral) do doador para os seguintes patógenos da espécie felina',
       agentes: ['Vírus da Imunodeficiência Felina (FIV)', 'Vírus da Leucemia Felina (FeLV)', 'Mycoplasma haemofelis', 'Bartonella spp.'],
       agentesTexto: 'FIV, FeLV, Mycoplasma haemofelis ou Bartonella spp.',
