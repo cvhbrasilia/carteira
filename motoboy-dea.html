@@ -49,7 +49,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261204005913';
+  var VERSAO = '20261204015046';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -442,7 +442,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261204005913">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261204015046">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy DEA+</title>
 <style>
@@ -462,6 +462,7 @@ button{cursor:pointer}
 .btn.perigo{background:#fff;color:var(--verm);border:1px solid #e3b9b4}
 .btn:disabled{opacity:.45}
 .bts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.mot-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.mot-g .btn{width:100%;margin:0;font-size:14px;padding:12px 6px}
 .cx{background:#fff;border:1px solid var(--areia2);border-radius:16px;padding:14px;margin-bottom:12px}
 .cx h2{margin:0 0 8px;font-size:16px;color:var(--vinho)}
 .cx.al{border-color:#e3b9b4;background:#fdf3f1}
@@ -1901,10 +1902,58 @@ function gps() {
 function pedirGps() {
   return new Promise((res) => {
     if (lsGet("cvh_moto_gps_perg", false)) return res();
-    modal('<h2>Localização</h2><p>O aplicativo pode registrar a localização do celular apenas no início do expediente, na chegada aos destinos e no fim do expediente, para comprovar os atendimentos. Não há rastreamento contínuo.</p><p><small>Finalidade exclusivamente operacional (LGPD). Dá para mudar depois em Meu dia.</small></p><div class="bts"><button class="btn" id="gSim">Autorizar</button><button class="btn sec" id="gNao">Não autorizar</button></div>');
+    modal('<h2>Localização</h2><p>O aplicativo pode registrar a localização do celular no início do expediente, na chegada aos destinos e no fim do expediente, para comprovar os atendimentos. O trajeto dos deslocamentos é gravado à parte, só do início do deslocamento até a chegada.</p><p><small>Finalidade exclusivamente operacional (LGPD). Dá para mudar depois em Meu dia.</small></p><div class="bts"><button class="btn" id="gSim">Autorizar</button><button class="btn sec" id="gNao">Não autorizar</button></div>');
     $("#gSim").onclick = () => { lsSet("cvh_moto_gps_perg", true); lsSet("cvh_moto_gps", true); fechar(); res(); };
     $("#gNao").onclick = () => { lsSet("cvh_moto_gps_perg", true); lsSet("cvh_moto_gps", false); fechar(); res(); };
   });
+}
+
+/* ── trajeto pelo GPS: só do "Iniciar deslocamento" até a chegada (e a volta, se a base configurar); comparado com a rota prevista ── */
+let TRAJ = { chave: "", watch: null, buf: [], id: "", tipo: "", t: null };
+function trajAlvo() {
+  const T = D && D.cfg && D.cfg.trajeto; if (!T || !T.gravar) return null;
+  const a = ativa(); if (a && a.status === "em_deslocamento") return { id: a.id, tipo: "ida", nome: a.nome };
+  if (a || !T.voltaAuto) return null;
+  const e = (D.expedientes || [])[0]; if (!e || e.status !== "aberto" || estadoExp(e) === "pessoal") return null;
+  const L = minhas().filter((p) => p.status === "concluido" && p.tipo !== "retorno" && !p.conc_volta && p.concluido_em && p.data === hoje()).sort((x, y) => String(y.concluido_em).localeCompare(String(x.concluido_em)));
+  const ult = L[0]; if (!ult) return null;
+  // depois dela não pode ter outra saída (a volta termina na próxima saída)
+  if (minhas().some((p) => p.saida_em && p.saida_em > ult.concluido_em)) return null;
+  return { id: ult.id, tipo: "volta", nome: ult.nome };
+}
+async function trajEnviar() {
+  if (window.CVHApp && CVHApp.trajetoEnviar) { try { CVHApp.trajetoEnviar(); } catch (e) {} return; }
+  if (!TRAJ.buf.length || !TRAJ.id) return; const L = TRAJ.buf.splice(0, TRAJ.buf.length);
+  try { await srv("motoTrajeto", TRAJ.id, TRAJ.tipo, L); } catch (e) { TRAJ.buf = L.concat(TRAJ.buf).slice(-3000); }
+}
+function trajSync() {
+  const al = trajAlvo(), chave = al ? al.id + ":" + al.tipo : "";
+  if (al && !lsGet("cvh_moto_traj_ciente", false) && !$("#modal").classList.contains("on")) {
+    modal('<h2>Trajeto pelo GPS</h2><p>Durante os deslocamentos, o aplicativo grava o caminho feito, do início do deslocamento até a chegada' + (D.cfg.trajeto.voltaAuto ? " e na volta" : "") + ', para comparar com a rota prevista. Fora dos deslocamentos nada é gravado.</p><p><small>Finalidade exclusivamente operacional (LGPD).</small></p><div class="bts"><button class="btn" id="tOk" style="flex:1">Entendi</button></div>');
+    $("#tOk").onclick = () => { lsSet("cvh_moto_traj_ciente", true); fechar(); };
+  }
+  if (chave === TRAJ.chave) return; TRAJ.chave = chave;
+  // app Android: grava com a tela apagada e com o app fechado (serviço com aviso fixo na barra)
+  if (window.CVHApp && CVHApp.trajeto) { try { CVHApp.trajeto(K, al ? al.id : "", al ? al.tipo : "", al ? al.nome : ""); } catch (e) {} return; }
+  // navegador (iPhone): grava enquanto a tela do app estiver aberta
+  if (TRAJ.watch != null) { try { navigator.geolocation.clearWatch(TRAJ.watch); } catch (e) {} TRAJ.watch = null; trajEnviar(); }
+  if (!al || !navigator.geolocation) { TRAJ.id = ""; return; }
+  TRAJ.id = al.id; TRAJ.tipo = al.tipo;
+  try { TRAJ.watch = navigator.geolocation.watchPosition((p) => { TRAJ.buf.push([+p.coords.latitude.toFixed(6), +p.coords.longitude.toFixed(6), Date.now(), Math.round(p.coords.accuracy)]); }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 }); } catch (e) {}
+  if (!TRAJ.t) TRAJ.t = setInterval(trajEnviar, 30000);
+}
+// trajeto acima do previsto sem motivo: o app pergunta (uma por vez)
+function trajPerguntar() {
+  const T = D && D.cfg && D.cfg.trajeto; if (!T || !T.perguntar || $("#modal").classList.contains("on")) return;
+  for (const p of minhas()) for (const [tipo, c] of [["ida", p.conc], ["volta", p.conc_volta]]) {
+    if (!c || !c.acima || c.motivo || p.data !== hoje()) continue;
+    const n = (x) => String(x).replace(".", ",");
+    modal('<h2>Trajeto maior que o previsto</h2><p>' + (tipo === "volta" ? "Volta de " : "Ida até ") + "<b>" + esc(p.nome) + "</b>: " + n(c.gps_km) + " km pelo GPS e " + n(c.rota_km) + " km pela rota prevista (" + n(c.dif_km) + ' km a mais). O que aconteceu?</p><div class="mot-g">' +
+      (D.cfg.motivosTrajeto || []).map((m) => '<button class="btn sec" data-m="' + esc(m) + '">' + esc(m) + "</button>").join("") + '</div><textarea id="tTxt" rows="2" placeholder="Conte o que aconteceu (obrigatório em Outro)" style="width:100%;margin-top:8px"></textarea><button class="btn grande" id="tEnv" style="width:100%;margin-top:8px">Enviar</button>');
+    let esc1 = ""; document.querySelectorAll(".mot-g button").forEach((b) => b.onclick = () => { esc1 = b.dataset.m; document.querySelectorAll(".mot-g button").forEach((x) => x.classList.toggle("sec", x !== b)); });
+    $("#tEnv").onclick = async () => { try { if (!esc1) throw new Error("Escolha o motivo."); await srv("motoTrajetoMotivo", p.id, tipo, esc1, $("#tTxt").value); fechar(); toast("Motivo registrado."); carregar(true); } catch (e) { toast(e.message, 5000); } };
+    return;
+  }
 }
 
 /* ── fotos: reduzidas, com data no canto ── */
@@ -2131,7 +2180,7 @@ const A = {
       const sm = document.getElementById("kMot2"); if (sm) sm.onchange = () => { document.getElementById("kMotOutro").style.display = sm.value === "__outro" ? "" : "none"; }; return; }
     folhaKm({ titulo: "Iniciar expediente", sub: "Digite a quilometragem do painel da moto" + (fk("iniciar") === "obrig" ? " e fotografe o hodômetro." : "."), foto: fk("iniciar"), botao: "Iniciar expediente", ok: async (x) => srv("motoExpediente", "iniciar", Object.assign(x, { gps: await gps() })) }); },
   saida(v) { const p = minhas().find((x) => x.id === v), ul = ultima(); folhaKm({ titulo: "Iniciar deslocamento", sub: "Destino " + esc(p.nome), sugestao: ul ? +ul.km : null, foto: fk("saida"), botao: "Iniciar deslocamento", ok: (x) => srv("motoParada", v, "saida", x) }); },
-  chegada(v) { const p = minhas().find((x) => x.id === v); folhaKm({ titulo: "Cheguei ao destino", sub: esc(p.nome) + " · saída às " + hhmm(p.saida_em) + " com " + fKm(p.km_ini) + " km", foto: fk("chegada"), botao: "Registrar chegada", ok: async (x) => srv("motoParada", v, "chegada", Object.assign(x, { gps: await gps() })) }); },
+  chegada(v) { const p = minhas().find((x) => x.id === v); folhaKm({ titulo: "Cheguei ao destino", sub: esc(p.nome) + " · saída às " + hhmm(p.saida_em) + " com " + fKm(p.km_ini) + " km", foto: fk("chegada"), botao: "Registrar chegada", ok: async (x) => { await trajEnviar(); return srv("motoParada", v, "chegada", Object.assign(x, { gps: await gps() })); } }); },
   base() { const ul = ultima(); folhaKm({ titulo: "Voltar para a base", sub: esc(D.base.nome), sugestao: ul ? +ul.km : null, foto: fk("base"), botao: "Iniciar retorno", ok: (x) => srv("motoParada", null, "base", x) }); },
   pausa() { const a = ativa(), ul = ultima(); folhaKm({ titulo: "Pausa para uso pessoal", sub: "O que for rodado durante a pausa não conta como despesa do " + (D.empresa || "CVH") + ".", sugestao: a && a.status === "em_deslocamento" ? null : (ul ? +ul.km : null), foto: fk("pausa"), botao: "Iniciar pausa", extra: '<label>Motivo</label><div class="bts" id="kMot"><button class="btn peq" data-m="Uso pessoal">Uso pessoal</button><button class="btn sec peq" data-m="Intervalo">Intervalo</button><button class="btn sec peq" data-m="Outro">Outro</button></div>' + (a && a.status === "em_deslocamento" ? '<div class="warnbox">O deslocamento para ' + esc(a.nome) + " será interrompido e a parada volta para a fila.</div>" : ""), ok: (x) => srv("motoExpediente", "pausa", Object.assign(x, { motivo: (document.querySelector("#kMot .btn:not(.sec)") || {}).dataset ? document.querySelector("#kMot .btn:not(.sec)").dataset.m : "Uso pessoal" })) });
     document.querySelectorAll("#kMot button").forEach((b) => { b.onclick = () => document.querySelectorAll("#kMot button").forEach((x) => x.classList.toggle("sec", x !== b)); }); },
@@ -2190,6 +2239,7 @@ async function carregar(silencio) {
     if (novos.length) { ULT = novos[novos.length - 1].id; lsSet("cvh_moto_ult", ULT); if (antes) { const c = novos.filter((x) => x.nivel === "critico"); if (c.length) alarme(c[c.length - 1].titulo, c[c.length - 1].corpo); else { somAviso(); toast(novos[novos.length - 1].titulo + " · " + novos[novos.length - 1].corpo, 8000); } } }
     if (antes) for (const r of D.remessas || []) { const r0 = (antes.remessas || []).find((x) => x.id === r.id) || {}; if (r.recebida_em && !r0.recebida_em) { somOk(); toast("Código de barras lido pela Intensivet · caixa " + r.id, 8000); } }
     if (!$("#modal").classList.contains("on")) pintar();
+    trajSync(); trajPerguntar();
   } catch (e) {
     if (/APARELHO/.test(e.message)) { try { localStorage.removeItem("cvh_moto_k"); } catch (_) {} K = ""; return carregar(); }
     if (!silencio) toast(e.message || String(e), 6000);
