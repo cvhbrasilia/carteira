@@ -57,7 +57,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261204131447';
+  var VERSAO = '20261204132439';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -796,12 +796,12 @@ function pintar() {
   const caminho = rem.filter((r) => r.situacao === "transito");
   if (caminho.length) h += '<div class="cx av"><h2>Caixa a caminho</h2>' + caminho.map((r) => "<p>Caixa " + esc(r.id) + " com " + r.unidades.length + (r.unidades.length === 1 ? " bolsa" : " bolsas") + ", saiu do CVH " + esc(hora(r.saida_em)) + (r.modalidade ? " (" + esc(r.modalidade) + ")" : "") + ".</p>" + (r.link_uber && /^https?:\/\//.test(r.link_uber) ? '<div class="bts"><a class="btn sec peq" href="' + esc(r.link_uber) + '" target="_blank" rel="noopener">Acompanhar a corrida do Uber</a></div>' : "") + (OP && OP.adm ? '<div class="bts"><button class="btn sec peq" data-a="informar" data-v="' + esc(r.id) + '">Informar que chegou e foi guardada</button></div>' : "")).join("") + "</div>";
   if (!notifOk()) h += '<div class="cx av"><p>Ative as notificações para saber quando uma caixa do CVH estiver a caminho, mesmo com o aplicativo fechado.</p><button class="btn" data-a="notif">Ativar notificações</button></div>';
-  const vencidas = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada", "retirada"].includes(u.situacao) && vencidaU(u));
+  const vencidas = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada", "quarentena", "retirada"].includes(u.situacao) && vencidaU(u));
   if (vencidas.length) h += '<div class="cx al"><h2>BOLSA VENCIDA · NÃO USE</h2><p>Não use. Bolsa vencida não volta ao CVH: descarte no lixo infectante e toque em Descartar para registrar. O CVH já foi avisado.</p>' + vencidas.map((u) => '<div class="bolsa">' + linhaBolsa(u) + "<small>" + esc(u.equipamento || "") + '</small><div class="bts"><button class="btn peq" data-a="descartar" data-v="' + esc(u.id) + '">Descartar</button></div></div>').join("") + "</div>";
   const cps = (D.unidades || []).filter((u) => u.local === A.local && u.componente === "CP" && ["disponivel", "reservada"].includes(u.situacao) && !vencidaU(u));
   if (cps.length) h += '<div class="cx av cp-pisca"><h2>Plaqueta aqui · NÃO REFRIGERAR, NÃO CONGELAR</h2><p><b>Manter em temperatura controlada, no ar-condicionado a 21 °C (entre 20 e 24 °C). Nunca no refrigerador nem no freezer.</b> Transfundir em até 24 h depois que saiu do CVH. Agite suavemente antes de usar.</p>' + cps.map((u) => '<div class="bolsa">' + linhaBolsa(u) + "</div>").join("") + "</div>";
   // atalho para o estoque: quem vai transfundir entra direto para retirar a bolsa para uso
-  { const nEst = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada"].includes(u.situacao)).length;
+  { const nEst = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada", "quarentena"].includes(u.situacao)).length;
     if (interna && OP) h += '<button class="btn grande" data-a="irEstoque">Estoque · ' + nEst + (nEst === 1 ? " bolsa" : " bolsas") + '<small style="display:block;font-size:13px;font-weight:400;opacity:.85">retirar a bolsa para transfundir</small></button>'; }
   h += '<button class="btn grande" data-a="receber">Chegou caixa do CVH</button>';
   // pedidos ao CVH: bolsa, tipagem, prova de compatibilidade e Coombs (internação)
@@ -837,11 +837,11 @@ function pintar() {
   if (OP) h += '<button class="btn grande sec" data-a="lerEtiqueta">Ler etiqueta da bolsa</button>';
   if (interna && OP) h += '<button class="btn grande sec" data-a="monitEsc" style="margin-top:10px">Ficha de monitoramento da transfusão</button>';
   // miniestoque
-  const est = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada"].includes(u.situacao));
+  const est = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada", "quarentena"].includes(u.situacao));
   const ordem = ["CH", "PFC", "CRIO", "CP", "PPC"];
   h += '<div class="cx" id="estoqueLocal"><h2>Estoque na ' + esc(A.local) + " · " + est.length + (est.length === 1 ? " bolsa" : " bolsas") + "</h2>" + (est.length ? est.sort((a, b) => ordem.indexOf(a.componente) - ordem.indexOf(b.componente) || String(a.validade).localeCompare(String(b.validade))).map((u) =>
-    '<div class="bolsa">' + linhaBolsa(u) + "<small>" + esc(u.equipamento || "") + (u.situacao === "reservada" ? ' <span class="tag">reservada' + (u.reserva ? " · " + esc(u.reserva) : "") + "</span>" : "") + (u.situacao === "bloqueada" ? ' <span class="tag al">bloqueada, não usar</span>' : "") + '</small><div class="bts">' +
-    (!OP ? "" : interna && u.situacao !== "bloqueada" && !vencidaU(u) ? '<button class="btn peq" data-a="retirar" data-v="' + esc(u.id) + '">Retirar para uso</button>' : "") + (!OP ? "" : u.situacao === "reservada" ? '<button class="btn sec peq" data-a="cancReserva" data-v="' + esc(u.id) + '">Cancelar reserva</button>' : "") + (OP && u.componente === "CP" ? '<button class="btn sec peq" data-a="descartar" data-v="' + esc(u.id) + '">Descartar</button>' : "") + '<button class="btn sec peq" data-a="ocorrencia" data-v="' + esc(u.id) + '">Ocorrência</button></div></div>').join("") : '<p class="vazio">Nenhuma bolsa no estoque.</p>') + "</div>";
+    '<div class="bolsa">' + linhaBolsa(u) + "<small>" + esc(u.equipamento || "") + (u.situacao === "reservada" ? ' <span class="tag">reservada' + (u.reserva ? " · " + esc(u.reserva) : "") + "</span>" : "") + (u.situacao === "bloqueada" ? ' <span class="tag al">bloqueada, não usar</span>' : "") + (u.situacao === "quarentena" ? ' <span class="tag al">aguardando a liberação dos exames pelo CVH, não usar</span>' : "") + '</small><div class="bts">' +
+    (!OP ? "" : interna && !["bloqueada", "quarentena"].includes(u.situacao) && !vencidaU(u) ? '<button class="btn peq" data-a="retirar" data-v="' + esc(u.id) + '">Retirar para uso</button>' : "") + (!OP ? "" : u.situacao === "reservada" ? '<button class="btn sec peq" data-a="cancReserva" data-v="' + esc(u.id) + '">Cancelar reserva</button>' : "") + (OP && u.componente === "CP" ? '<button class="btn sec peq" data-a="descartar" data-v="' + esc(u.id) + '">Descartar</button>' : "") + '<button class="btn sec peq" data-a="ocorrencia" data-v="' + esc(u.id) + '">Ocorrência</button></div></div>').join("") : '<p class="vazio">Nenhuma bolsa no estoque.</p>') + "</div>";
   const feitas = (D.unidades || []).filter((u) => u.situacao === "utilizada");
   if (feitas.length && OP) h += '<div class="cx"><h2>Acompanhamento das transfusões</h2><p class="vazio" style="text-align:left;margin:0 0 4px"><small>Depois da transfusão, marque se houve reação e o hematócrito de controle. Leva menos de um minuto e pode ser completado depois.</small></p>' +
     feitas.sort((a, b) => String(b.dados.uso.transfundidaEm).localeCompare(String(a.dados.uso.transfundidaEm))).map((u) => { const U = u.dados.uso || {}, ac = U.acomp || {}, hts = ac.hts || [];

@@ -390,7 +390,7 @@ function kpisProd() {
 }
 function kpis() {
   if (PROD) return kpisProd();
-  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && !["utilizada", "descartada"].includes(u.situacao)), disp = cvh.filter((u) => u.situacao === "disponivel"), noInt = S.uni.filter((u) => u.local === "Intensivet" && ["disponivel", "reservada"].includes(u.situacao)).length;
+  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && !["utilizada", "descartada"].includes(u.situacao)), disp = cvh.filter((u) => u.situacao === "disponivel"), noInt = S.uni.filter((u) => u.local === "Intensivet" && ["disponivel", "reservada", "quarentena"].includes(u.situacao)).length;
   const k = (n, t, a, v, c) => '<button class="kpi" data-a="' + a + '" data-v="' + (v || "") + '">' + (c ? '<span class="co kco ' + c + '">' + c + "</span>" : "") + "<b>" + n + "</b><span>" + t + "</span></button>";
   return '<div class="kpis">' + k(disp.filter((u) => u.componente === "CH").length, "CH disponíveis no CVH", "filtro", "CH", "CH") + k(disp.filter((u) => u.componente === "PFC").length, "PFC disponíveis no CVH", "filtro", "PFC", "PFC") + k(disp.filter((u) => u.componente === "CRIO").length, "CRIO disponíveis no CVH", "filtro", "CRIO", "CRIO") + k(disp.filter((u) => u.componente === "CP").length, "CP disponíveis no CVH", "filtro", "CP", "CP") +
     k(cvh.filter((u) => u.situacao === "reservada").length, "Reservadas", "filtro", "reservada") + k(cvh.filter((u) => u.situacao === "quarentena").length, "Aguardando liberação", "filtro", "quarentena") + k(noInt, "Na Intensivet", "aba", "int") + "</div>" + liberadasRecentes();
@@ -593,7 +593,7 @@ async function acaoUnidade(acao, o) {
   if (acao === "etqRes") { if (!S.rec) { try { S.rec = await est("estReceptores"); } catch (e) { S.rec = []; } } $("#uForm").innerHTML = formEtqRes(u, dadosReserva(u)); previaRes(); return; }
   if (acao === "devApta" || acao === "devBloq") { a = "receberDevolucao"; o.apta = acao === "devApta"; }
   if (acao === "conferirSim" || acao === "conferirNao") { a = "conferirCongelamento"; o.congelado = acao === "conferirSim"; }
-  try { const r = await est("estUnidadeAcao", u.id, a, o); Object.assign(u, r); S.ev.unshift({ quando: new Date().toISOString(), coleta: u.coleta, unidade_id: u.id, tipo: "unidade:" + a, usuario: CTX.usuario || "", dados: o }); toast("Feito."); pintar(); abrirUnidade(u.id); }
+  try { const r = await est("estUnidadeAcao", u.id, a, o); Object.assign(u, r); S.ev.unshift({ quando: new Date().toISOString(), coleta: u.coleta, unidade_id: u.id, tipo: "unidade:" + a, usuario: CTX.usuario || "", dados: o }); toast(a === "cancelarReserva" && u.situacao === "quarentena" ? "Reserva cancelada. A bolsa voltou para Aguardando liberação, porque foi reservada antes da liberação dos exames." : "Feito.", a === "cancelarReserva" && u.situacao === "quarentena" ? 9000 : undefined); pintar(); abrirUnidade(u.id); }
   catch (e) {
     // bolsa vencida: bloqueio; só o administrador analisa e libera com justificativa registrada
     if (/vencida/i.test(e.message) && S.admin && !o.forcarVencida) { $("#uForm").innerHTML = '<div class="cx" style="background:#FBE9E7;border:1px solid #e3b9b4;margin-top:8px"><h2 style="color:#8A1D14">Bolsa vencida</h2><p>' + esc(e.message) + '</p><label>Justificativa para continuar mesmo assim</label><input type="text" id="vcJus" placeholder="Ex.: validade estendida após análise"><div class="bts" style="margin-top:8px"><button class="btn peq perigo" data-a="vcForcar" data-v="' + esc(a) + '">Continuar mesmo vencida</button></div></div>'; S.vcPend = { u, a, o }; return; }
@@ -815,7 +815,7 @@ function telaHojeProd() {
 }
 function telaHoje() {
   const P = pendencias(), vivas = ["disponivel", "reservada"];
-  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && vivas.includes(u.situacao)), intv = S.uni.filter((u) => u.local === "Intensivet" && vivas.concat(["bloqueada", "retirada"]).includes(u.situacao)), caminho = S.uni.filter((u) => u.situacao === "transito");
+  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && vivas.includes(u.situacao)), intv = S.uni.filter((u) => u.local === "Intensivet" && vivas.concat(["bloqueada", "retirada", "quarentena"]).includes(u.situacao)), caminho = S.uni.filter((u) => u.situacao === "transito");
   // abas como as da carteira: todas, ou só CH, CP, PFC ou CRIO, valendo para as listas da tela
   const ab = S.hjTab || "", soAb = (L, f) => ab ? L.filter((x) => (f ? f(x) : x.componente) === ab) : L;
   const todasU = P.length + cvh.length + intv.length + caminho.length, nAb = (c) => P.filter((x) => x.c === c).length + [...cvh, ...intv, ...caminho].filter((u) => u.componente === c).length;
