@@ -1051,11 +1051,25 @@ async function dadosEntrega(r) {
     ...(!r.soBolsa ? { barra: barrasEtq(qrCaixa(r), 26, 2), barraRot: "CAIXA " + qrCaixa(r), barraNota: /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? "ler no app da Intensivet ao receber" : "ler ao receber" } : {}) };
 }
 function blocoEntrega(r) {
-  return '<div class="cx" style="margin-top:12px"><h2>Etiqueta de entrega da caixa ' + esc(r.id) + ' (Brother 62 mm × 120 mm)</h2><div id="entPrev"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>Quantidade</span>' + qtdHtml("entQtd", 1) + '</div><button class="btn peq" data-a="entImp" data-v="' + esc(r.id) + '">Imprimir na Brother</button></div></div></div><p><small>Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. O QR abre o endereço no mapa do motoboy; o código de barras é o da caixa, lido ao receber.</small></p></div>';
+  return '<div class="cx" style="margin-top:12px"><h2>Etiqueta de entrega da caixa ' + esc(r.id) + ' (Brother 62 mm × 120 mm)</h2><div id="entPrev"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>Quantidade</span>' + qtdHtml("entQtd", 1) + '</div><button class="btn peq" data-a="entPdf" data-v="' + esc(r.id) + '">Gerar PDF para imprimir</button><button class="btn sec peq" data-a="entImp" data-v="' + esc(r.id) + '">Imprimir na Brother (computador)</button></div></div></div><p><small>Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. O QR abre o endereço no mapa do motoboy; o código de barras é o da caixa, lido ao receber.</small></p></div>';
 }
 async function previaEntrega(r) { const el = $("#entPrev"); if (!el) return; el.innerHTML = "<style>" + CSS_ENT.replace(/@page\{[^}]*\}/, "").replace("page-break-after:always;", "") + "#entPrev .ent{box-shadow:0 1px 8px rgba(0,0,0,.18);margin:6px auto}</style>" + entregaHtml(await dadosEntrega(r));
   await esperarImagensEtq(el.innerHTML); encaixarEtq(el);
   const et = el.querySelector(".ent"), larg = el.clientWidth - 4; if (et && larg > 0 && larg < 454) et.style.zoom = (larg / 454).toFixed(3); }
+// etiqueta de entrega em PDF (120 × 62 mm), para o celular: abre o PDF e imprime pelo Compartilhar
+let LIBIMG = null;
+function carregarImgLib() { if (window.htmlToImage) return Promise.resolve(); if (LIBIMG) return LIBIMG; LIBIMG = new Promise((ok, erro) => { const tenta = (src, depois) => { const sc = document.createElement("script"); sc.src = src; sc.onload = () => window.htmlToImage ? ok() : depois(); sc.onerror = depois; document.head.appendChild(sc); }; let local = "bibliotecas/html-to-image.js"; try { local = new URL(local, window.parent.location.href).href; } catch (e) {} tenta(local, () => tenta("https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/dist/html-to-image.js", () => { LIBIMG = null; erro(new Error("Não consegui carregar o gerador de PDF. Confira a internet.")); })); }); return LIBIMG; }
+async function pdfEntrega(r, n) {
+  toast("Gerando o PDF da etiqueta…", 15000);
+  const um = entregaHtml(await dadosEntrega(r)); await esperarImagensEtq(um); await carregarImgLib(); await carregarPdfLib();
+  const box = document.createElement("div"); box.style.cssText = "position:absolute;left:-10000px;top:0;background:#fff"; box.innerHTML = "<style>" + CSS_ENT.replace(/@page\{[^}]*\}/g, "") + "</style>" + um; document.body.appendChild(box);
+  try { encaixarEtq(box); const el = box.querySelector(".ent"), op = { width: 454, height: 234, pixelRatio: 4, backgroundColor: "#ffffff" };
+    try { await htmlToImage.toPng(el, op); } catch (e) {}
+    const png = await htmlToImage.toPng(el, op), pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedPng(png), W = 120 / 25.4 * 72, H = 62 / 25.4 * 72;
+    for (let i = 0; i < Math.max(1, n || 1); i++) pdf.addPage([W, H]).drawImage(img, { x: 0, y: 0, width: W, height: H });
+    const b64 = await pdf.saveAsBase64(); await ponte("baixar", "Entrega " + r.id + " 120x62mm.pdf", b64); toast("PDF pronto. Imprima em tamanho real (100%), papel 62 mm.", 7000);
+  } finally { box.remove(); }
+}
 async function imprimirEntrega(r, n) { const um = entregaHtml(await dadosEntrega(r)); let h = ""; for (let i = 0; i < n; i++) h += um; await esperarImagensEtq(h); h = encaixarHtml(h, CSS_ENT); imprimirDoc("Entrega " + r.id, "<style>#impArea *{box-sizing:border-box}#impArea .ent:last-child{page-break-after:auto}" + CSS_ENT + "</style>" + h); }
 function escolherQr(tipo, id) {
   const f = fmtEtq();
@@ -1424,7 +1438,7 @@ async function imprimirEtiquetas(ids, f) {
 }
 function encaixarEtq(raiz) {
   raiz.querySelectorAll(".et.n,.et.pq,.ent").forEach((et) => { const bl = et.querySelectorAll(".enc,.encE"); let k = 1; bl.forEach((b) => { b.style.zoom = ""; });
-    while (et.scrollHeight > et.clientHeight + 1 && k > 0.8) { k -= 0.03; bl.forEach((b) => { b.style.zoom = k.toFixed(2); }); } });
+    while (et.scrollHeight > et.clientHeight + 1 && k > (et.classList.contains("ent") ? 0.55 : 0.8)) { k -= 0.03; bl.forEach((b) => { b.style.zoom = k.toFixed(2); }); } });
 }
 // a área de impressão fica escondida na tela: mede e encaixa fora da tela, depois imprime o resultado
 function encaixarHtml(h, css) {
@@ -1966,6 +1980,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "etqImp") return imprimirEtiquetas(v.split("|"));
   if (a === "etqDireto") return imprimirDireto(v.split("|"));
   if (a === "etqResImp") return imprimirReserva(v);
+  if (a === "entPdf") { const r = S.rem.find((x) => x.id === v) || (S.entBolsa && S.entBolsa.id === v ? S.entBolsa : null); if (r) { b.disabled = true; try { await pdfEntrega(r, qtdDe("entQtd")); } catch (e) { toast(e.message || String(e), 7000); } finally { b.disabled = false; } } return; }
   if (a === "entImp") { const r = S.rem.find((x) => x.id === v) || (S.entBolsa && S.entBolsa.id === v ? S.entBolsa : null); if (r) imprimirEntrega(r, qtdDe("entQtd")); return; }
   if (a === "qtdMais" || a === "qtdMenos") { const el = document.getElementById(v); if (el) el.textContent = Math.max(1, Math.min(50, qtdDe(v) + (a === "qtdMais" ? 1 : -1))); return; }
   if (a === "etqVer") { const el = $("#etqPrev"); if (el) el.dataset.id = v; document.querySelectorAll(".etq-ver [data-a=etqVer]").forEach((x) => x.classList.toggle("on", x.dataset.v === v)); previaEtiqueta(v); return; }
