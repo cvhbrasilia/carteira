@@ -11,7 +11,7 @@ html,body{margin:0;background:var(--papel);color:var(--tinta);font:15px/1.4 -app
 .lista h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--verm);margin:22px 0 8px}
 .dia{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--areia2);border-radius:14px;padding:11px 12px;margin-bottom:8px;font:inherit;color:inherit;cursor:pointer}
 .dia:hover{border-color:var(--bege)}
-.obs-tc{display:block;margin-top:8px;font-size:13px;font-weight:700;color:var(--vinho)}.obs-tc input{width:100%;margin-top:4px}
+.obs-tc{display:block;margin-top:8px;font-size:13px;font-weight:700;color:var(--vinho)}.obs-tc input{width:100%;margin-top:4px}.opc.tx{margin:6px 0 2px}.opc.tx button{flex:1 1 0;font-size:13.5px;font-weight:400}.tx-todos{display:grid;grid-template-columns:1fr 1fr}
 .dia.tc{margin:-4px 0 12px 28px;width:calc(100% - 28px);padding:8px 12px;background:#FBF8F4}.dia.tc .dt small{font-weight:800;color:var(--vinho);font-size:11px}
 .dt{flex:0 0 58px;text-align:center;border-right:1px solid var(--areia);padding-right:10px}.dt b{display:block;font-size:18px;color:var(--vinho)}.dt small{color:var(--tinta2);font-size:12px}
 .dd{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.dd small{color:var(--tinta2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -353,6 +353,12 @@ const LABS = {
   },
 };
 const ehProt = (r) => !!(LABS[r.lab] || {}).protocolo;
+// exames que o CVH acrescenta com frequência no protocolo do TECSA (códigos do portfólio TECSA 2026), só para cães
+const TX = [{ c: "83", t: "Leishmaniose (ELISA + RIFI)" }, { c: "666", t: "Ehrlichia IgM (ELISA)" }];
+const txRe = (c) => new RegExp("^(c[óo]d(igo|\\.)?\\s*)?" + c + "(?!\\d)", "i");
+const txPartes = (a) => String(a.codExame || "").split(/;\s*/).map((x) => x.trim()).filter(Boolean);
+const txTem = (a, c) => txPartes(a).some((x) => txRe(c).test(x));
+const txPoe = (a, x, on) => { const ps = txPartes(a).filter((p) => !txRe(x.c).test(p)); if (on) ps.push(x.c + " " + x.t); a.codExame = ps.join("; "); };
 // verso do formulário do Citopet: dados da lesão, um por animal (a localização é obrigatória)
 const CITO = [
   ["coleta", "Coleta", ["CAAF", "Imprint", "Swab", "Lavado", "Outra"]],
@@ -719,7 +725,7 @@ function cartaoAnimal(a, i, r) {
       <label class="larga">Microchip<input data-i="${i}" data-f="microchip" value="${esc(a.microchip)}" inputmode="numeric"></label>
       ${gato ? `<div class="larga cmp"><span>Tipo sanguíneo</span>${opc(i, "grupo", a.grupo, [["A", "A"], ["B", "B"], ["AB", "AB"]])}</div>`
         : `<div class="cmp"><span>DEA 1</span>${opc(i, "dea", a.dea, [["+", "Positivo"], ["-", "Negativo"]])}</div><div class="cmp"><span>DAL</span>${opc(i, "dal", a.dal, [["+", "Positivo"], ["-", "Negativo"]])}</div>`}
-    </div></details>${ehProt(r) ? `<label class="obs-tc">Outro exame do TECSA (código)<input data-i="${i}" data-f="codExame" value="${esc(a.codExame || "")}" maxlength="80" placeholder="opcional, ex.: código da sorologia"></label><label class="obs-tc">Observação desta amostra<input data-i="${i}" data-f="obs" value="${esc(a.obs || "")}" maxlength="160" placeholder="opcional"></label>` : ""}${temCito(r) ? citoForm(a, i) : ""}</div>`;
+    </div></details>${ehProt(r) ? `<div class="obs-tc">Outro exame do TECSA${gato ? "" : `<span class="opc tx">${TX.map((x) => `<button type="button" data-a="tx" data-i="${i}" data-v="${x.c}" aria-pressed="${txTem(a, x.c)}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>`}<input data-i="${i}" data-f="codExame" value="${esc(a.codExame || "")}" maxlength="160" placeholder="${gato ? "opcional, código do exame" : "ou digite outro código"}"></div><label class="obs-tc">Observação desta amostra<input data-i="${i}" data-f="obs" value="${esc(a.obs || "")}" maxlength="160" placeholder="opcional"></label>` : ""}${temCito(r) ? citoForm(a, i) : ""}</div>`;
 }
 function citoForm(a, i) {
   const c = a.cito || {};
@@ -745,7 +751,7 @@ function telaEditor() {
       <div class="add"><input id="addAn" list="anL" placeholder="Acrescentar animal do cadastro" autocomplete="off"><datalist id="anL">${lista.map((a) => `<option value="${esc(a.nome)}">${esc([a.resp, a.doador ? "doador" : ""].filter(Boolean).join(" · "))}</option>`).join("")}</datalist><button type="button" class="btn mini" data-a="add">Acrescentar</button></div>
       <button type="button" class="btn sec mini" data-a="add-novo" style="margin-top:8px">+ Animal sem cadastro (digitar)</button>
     </div>
-    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3><p class="nota">Cabeçalho fixo (responsável CVH, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, em preto e branco.</p></div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
+    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3><p class="nota">Cabeçalho fixo (responsável CVH, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, em preto e branco.</p>${(() => { const caes = r.animais.filter((x) => !ehGato(x.especie)); return caes.length ? `<p class="nota" style="margin:10px 0 6px"><b>Acrescentar em todas as coletas de cães (${caes.length})</b></p><span class="opc tx tx-todos">${TX.map((x) => `<button type="button" data-a="txTodos" data-v="${x.c}" aria-pressed="${caes.every((an) => txTem(an, x.c))}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>` : ""; })()}</div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
       <div class="rap"><button type="button" class="btn sec mini" data-a="rotina">Rotina do doador</button><button type="button" class="btn sec mini" data-a="limpar">Desmarcar todos</button></div>
       ${L.grupos.map((G) => `<details class="gr"${G.itens.some((it) => r.exames.some((x) => exParte(x).id === it[0])) || G.g === "Análise hematológica" || G.g === "Análise bioquímica" ? " open" : ""}><summary>${esc(G.g)} <small>${G.itens.filter((it) => r.exames.some((x) => exParte(x).id === it[0])).length || ""}</small></summary><div class="exs">${G.itens.map((it) => { const x = r.exames.find((e) => exParte(e).id === it[0]);
         return `<label class="ex"><input type="checkbox" data-ex="${it[0]}"${x ? " checked" : ""}><span>${esc(it[1])}</span></label>${it[2] && x ? `<input class="loc" data-loc="${it[0]}" placeholder="Local da coleta" value="${esc(exParte(x).local)}">` : ""}`; }).join("")}</div></details>`).join("")}
@@ -814,6 +820,8 @@ function ligar() {
     if (!r) return;
     if (a === "sobe" || a === "desce") { const i = +b.dataset.v, j = a === "sobe" ? i - 1 : i + 1; [r.animais[i], r.animais[j]] = [r.animais[j], r.animais[i]]; marcarSujo(true); return telaEditor(); }
     if (a === "set") { const an = r.animais[+b.dataset.i]; if (!an) return; const f = b.dataset.f, v = b.dataset.v; an[f] = an[f] === v && f !== "especie" ? "" : v; if (f === "especie") { an.dea = ""; an.dal = ""; an.grupo = ""; an.raca = ""; } an.aberto = true; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "tx") { const an = r.animais[+b.dataset.i], x = TX.find((t) => t.c === b.dataset.v); if (!an || !x) return; txPoe(an, x, !txTem(an, x.c)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "txTodos") { const x = TX.find((t) => t.c === b.dataset.v); if (!x) return; const caes = r.animais.filter((an) => !ehGato(an.especie)), on = !caes.every((an) => txTem(an, x.c)); caes.forEach((an) => txPoe(an, x, on)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "add-novo") { r.animais.push(cabVazio()); marcarSujo(true); telaEditor(); const d = document.querySelectorAll(".an")[r.animais.length - 1]; if (d) { d.scrollIntoView({ block: "center" }); const n = d.querySelector('[data-f="nome"]'); if (n) n.focus(); } return; }
     if (a === "tira") { r.animais.splice(+b.dataset.v, 1); marcarSujo(true); return telaEditor(); }
