@@ -49,7 +49,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261203233901';
+  var VERSAO = '20261204005913';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -614,6 +614,7 @@ setInterval(conferirCP, 20000);
 
 /* ── notificações com o app fechado (caixa a caminho, alertas) ── */
 async function ativarNotif() {
+  if (window.CVHApp && CVHApp.aparelho) { CVHApp.aparelho(K); return; }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? "No iPhone, adicione esta página à tela de início (Compartilhar, Adicionar à Tela de Início) e abra por lá para ativar as notificações." : "Este navegador não recebe notificações.");
   somLiberar(); const p = await Notification.requestPermission(); if (p !== "granted") throw new Error("Permissão de notificação não concedida.");
   const reg = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
@@ -622,7 +623,7 @@ async function ativarNotif() {
   let sub = await reg.pushManager.getSubscription(); if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b });
   await srv("apPushAssinar", sub.toJSON());
 }
-const notifOk = () => { try { return "Notification" in window && Notification.permission === "granted"; } catch (e) { return false; } };
+const notifOk = () => { if (window.CVHApp && CVHApp.aparelho) return true; try { return "Notification" in window && Notification.permission === "granted"; } catch (e) { return false; } };
 try { if (navigator.serviceWorker) { navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", () => carregar(true)); } } catch (e) {}
 
 /* ── leitor de QR: BarcodeDetector quando o celular tem; senão jsQR; sempre dá para digitar ── */
@@ -867,6 +868,7 @@ async function carregar(silencio) {
     // o app da tela de início do iPhone tem memória separada do navegador: o link colado aqui ativa o próprio app
     $("#atvBt").onclick = () => { const v = $("#atvLink").value.trim(), m = /[?&]k=([A-Za-z0-9]+)/.exec(v), k = m ? m[1] : /^[A-Za-z0-9]{16,}$/.test(v) ? v : ""; if (!k) { alert("Esse não parece o link de ativação do CVH."); return; } try { localStorage.setItem("cvh_int_k", k); const s2 = /[?&]s=(recepcao|internacao)/.exec(v); if (s2) localStorage.setItem("cvh_int_setor", s2[1]); } catch (e) {} K = k; carregar(); };
     return; }
+  try { if (window.CVHApp && CVHApp.aparelho && !window.__cvhApReg) { window.__cvhApReg = 1; CVHApp.aparelho(K); } } catch (_) {}
   try {
     const antes = D; D = await srv("intDados"); DIF = Date.parse(D.agora) - Date.now();
     if (antes) { const novas = (D.remessas || []).filter((r) => r.situacao === "transito" && !(antes.remessas || []).some((x) => x.id === r.id)); if (novas.length) { somAviso(); toast("Caixa do CVH a caminho.", 7000); } }
