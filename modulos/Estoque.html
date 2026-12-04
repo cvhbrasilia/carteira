@@ -1817,6 +1817,19 @@ function leitorBarras(Z) {
 let CAM = null;
 const camDoPainel = async () => { try { if (window.parent !== window && typeof window.parent.CVH_CAM === "function") return await window.parent.CVH_CAM(); } catch (e) {} return null; };
 const soltarCamPainel = () => { try { window.parent.CVH_CAM_SOLTAR(); } catch (e) {} };
+// foto pela câmera na própria tela (Android): o app Android abria a galeria no campo de foto; a foto tirada entra no mesmo campo
+async function tirarFoto(input, texto) {
+  if (!/Android/i.test(navigator.userAgent) || !navigator.mediaDevices) { input.value = ""; return input.click(); }   // iPhone e computador: o campo de foto já abre a câmera
+  const cx = $("#camE"), v = cx.querySelector("video"), mira = cx.querySelector(".mira");
+  $("#camEt").textContent = texto || "Enquadre e toque em Tirar a foto"; $("#camEl").innerHTML = '<button class="btn" id="camFoto" style="width:100%">Tirar a foto</button>'; if (mira) mira.style.display = "none"; cx.classList.add("on");
+  const st = CAM = { vivo: true, fluxo: null, foto: true };
+  const fim = () => { st.vivo = false; CAM = null; cx.classList.remove("on"); if (mira) mira.style.display = ""; $("#camEl").innerHTML = ""; if (st.pai) soltarCamPainel(); else if (st.fluxo) st.fluxo.getTracks().forEach((t) => t.stop()); v.srcObject = null; };
+  $("#camEsair").onclick = () => fim();
+  try { const fp = await camDoPainel(); if (fp) { st.pai = true; st.fluxo = fp; } else st.fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 } }, audio: false }); v.srcObject = st.fluxo; await v.play(); }
+  catch (e) { fim(); input.value = ""; return input.click(); }
+  $("#camFoto").onclick = () => { const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+    c.toBlob((b) => { fim(); if (!b) return toast("Não consegui tirar a foto. Tente de novo."); const dt = new DataTransfer(); dt.items.add(new File([b], "foto.jpg", { type: "image/jpeg" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); }, "image/jpeg", 0.9); };
+}
 async function abrirCamera() {
   bip.liberar && bip.liberar();
   const cx = $("#camE"), v = cx.querySelector("video"), continua = () => !!document.querySelector("[data-sel]") || (S.aba === "conf" && !!S.conf);
@@ -1911,7 +1924,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "ctCopiar") { const u = S.uni.find((x) => x.id === v); if (!u) return; const t = textoRequisicao(Object.assign({}, u, { dados: Object.assign({}, u.dados, { contatoCVH: { notas: ($("#ctNotas") || {}).value || "" } }) })); try { await navigator.clipboard.writeText(t); toast("Dados copiados. Cole no formulário da requisição.", 5000); } catch (e) { $("#ctNotas").value += "\n\n" + t; toast("Não consegui copiar sozinho. Os dados foram para o campo; selecione e copie.", 7000); } return; }
   if (a === "rem") return abrirRem(v);
   if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; embGuardar({ via: v, link: S.emb.link }); } return embalagem({ unidade: S.emb.uni, atendimento: S.emb.at }); }
-  if (a === "embFoto") { const i = $("#embFotoIn"); i.value = ""; return i.click(); }
+  if (a === "embFoto") return tirarFoto($("#embFotoIn"), "Enquadre a embalagem e toque em Tirar a foto");
   if (a === "embSaida") { const M = S.emb; if (!M) return;
     // caixa de isopor: precisa estar fria há 15 min
     { const at0 = (S.at || []).find((x) => x.remessa_id === M.rem || x.id === M.at) || {}, g = ((at0.dados || {}).envio || {}).geloEm, min = g ? Math.floor((Date.now() - Date.parse(g)) / 6e4) : null;
@@ -1979,7 +1992,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "hjTab") { S.hjTab = v; pintar(); return; }
   if (a === "hjTipo") { S.hjTipo = v ? Object.assign({}, S.hjTipo || {}, { [v]: !(S.hjTipo || {})[v] }) : {}; pintar(); return; }
   if (a === "copiar") { try { await navigator.clipboard.writeText(v); toast(/^https?:\/\//.test(v) ? "Link copiado." : "Copiado: " + v); } catch (e) { toast("Selecione o link e copie."); } return; }
-  if (a === "foto") { ALVO_FOTO = v; $("#cam").click(); return; }
+  if (a === "foto") { ALVO_FOTO = v; return tirarFoto($("#cam"), "Enquadre o visor da balança e toque em Tirar a foto"); }
   if (a === "cfAdd") { const i = $("#cfCod"); if (i && i.value.trim()) lidoConf(i.value.trim().toUpperCase().replace(/\s+/g, " ")); return; }
   if (a === "cfLimpar") { S.conf.lidos = []; S.conf.res = null; return pintar(); }
   if (a === "cfComparar" || a === "cfRegistrar") { try { S.conf.res = await est("estConferencia", { local: S.conf.local, equipamento: S.conf.equipamento, lidos: S.conf.lidos, registrar: a === "cfRegistrar" }); if (a === "cfRegistrar") { await recarregar(); toast("Conferência registrada no histórico."); } pintar(); } catch (e) { toast(e.message, 6000); } return; }
