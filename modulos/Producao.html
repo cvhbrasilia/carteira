@@ -1496,9 +1496,11 @@ async function embalagem(E0) {
   if (document.body.classList.contains("so-emb")) {
     if (!S.rec) { try { S.rec = await est("estReceptores"); } catch (e) { S.rec = []; } }
     const el = $("#soEmb"); el.hidden = false; S.uniAberta = u.id;
-    const passos = r && r.situacao !== "preparo" ? "<p><b>Caixa " + esc(r.id) + "</b> já saiu (" + esc(r.situacao) + ").</p>" : r ? passosEmb(u, r, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>';
-    el.innerHTML = formEtqRes(u, dadosReserva(u)) + '<div class="cx" style="margin-top:12px"><h2>Caixa de isopor e saída · bolsa ' + esc(u.id) + "</h2>" + passos + "</div>" + (r ? escolherQr("caixa", r.id) + blocoEntrega(r) : "");
-    previaRes(); if (r) previaEntrega(r); return;
+    // adiantada (emergência, antes da prova): só a caixa e a etiqueta de entrega para o motoboy; a etiqueta de reserva e a saída esperam a liberação
+    const adi = !!E0.adiantar && !(r && r.situacao !== "preparo");
+    const passos = r && r.situacao !== "preparo" ? "<p><b>Caixa " + esc(r.id) + "</b> já saiu (" + esc(r.situacao) + ").</p>" : adi ? (r ? "<p><b>Caixa " + esc(r.id) + "</b> criada para este atendimento. A etiqueta de entrega e o código de barras da caixa estão abaixo.</p>" : "<p>Crie a caixa agora para imprimir a etiqueta de entrega do motoboy.</p>" + '<div class="bts"><button class="btn" data-a="embCaixa" data-adi="1" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>') + '<p class="nota">A etiqueta de reserva e a saída da bolsa ficam para depois da prova de compatibilidade e da liberação.</p>' : r ? passosEmb(u, r, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>';
+    el.innerHTML = (adi ? "" : formEtqRes(u, dadosReserva(u))) + '<div class="cx" style="margin-top:12px"><h2>Caixa de isopor' + (adi ? "" : " e saída") + " · bolsa " + esc(u.id) + "</h2>" + passos + "</div>" + (r ? escolherQr("caixa", r.id) + blocoEntrega(r) : "");
+    if (!adi) previaRes(); if (r) previaEntrega(r); return;
   }
   abrirUnidade(u.id);
   $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px;border-color:var(--verm-bt,#A83D3D)"><h2>Embalagem · atendimento ' + esc(at.id || E0.atendimento) + (at.paciente ? " · " + esc(at.paciente) : "") + '</h2><p class="nota">1. Imprima a etiqueta nova da bolsa (abaixo). 2. Imprima a etiqueta da caixa de isopor, com o QR que a Intensivet lê ao receber.</p>' +
@@ -1958,7 +1960,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "embCaixa") { b.disabled = true; try { const at = S.at.find((x) => x.id === b.dataset.at) || {};
       const r = await est("estRemessaCriar", { unidades: [v], destino: at.destino || "Intensivet", finalidade: at.id ? "Atendimento " + at.id + (at.paciente ? " · " + at.paciente : "") : "Transfusão", modalidade: at.modalidade || "" });
       if (at.id) await est("estAtendimentoSalvar", { id: at.id, destino: at.destino, endereco: at.endereco, paciente: at.paciente, solicitante: at.solicitante, modalidade: at.modalidade, remessa: r.id });
-      await recarregar(); toast("Caixa " + r.id + " criada e ligada ao atendimento. A etiqueta da caixa está abaixo da etiqueta da bolsa.", 6000); embalagem({ unidade: v, atendimento: at.id }); return; }
+      await recarregar(); const adi = b.dataset.adi === "1"; toast("Caixa " + r.id + " criada e ligada ao atendimento. " + (adi ? "A etiqueta de entrega está abaixo." : "A etiqueta da caixa está abaixo da etiqueta da bolsa."), 6000); embalagem({ unidade: v, atendimento: at.id, adiantar: adi }); return; }
     catch (e) { b.disabled = false; return toast(e.message, 7000); } }
   if (a === "etqFmt") { try { localStorage.setItem("cvh_etq3", v); } catch (e) {} { const bb = $("#btBrother"); if (bb) bb.style.display = v === "b100" ? "" : "none"; } { const bz = $("#btZebra"); if (bz) { bz.textContent = "Imprimir na Zebra " + (v === "z50" ? "pequena" : "grande"); bz.parentNode.style.display = v === "b100" ? "none" : ""; } } b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); const pv = $("#etqPrev"); if (pv) previaEtiqueta(pv.dataset.id, v); return; }
   if (a === "etqImp") return imprimirEtiquetas(v.split("|"));

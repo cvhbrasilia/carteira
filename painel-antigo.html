@@ -404,7 +404,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261204220753">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261204220844">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1637,7 +1637,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261204220753';
+  var VERSAO = '20261204220844';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -13616,7 +13616,17 @@ const ACOES = {
   'fx-taxa-tarifa': async b => { const n = id => +String($(id).value || '').replace(',', '.') || 0; if (!(n('#fxTrB') || n('#fxTrK'))) return toast('Preencha a tarifa base e o valor por km.');
     b.disabled = true; try { const C = E.fxTaxaR.cfg; await api('finConfigSalvar', E.sessao, Object.assign({}, C, { uber: Object.assign({}, C.uber, { base: n('#fxTrB'), km: n('#fxTrK') }) })); toast('Tarifa guardada no Financeiro.'); telaFxTaxa(E.fxTaxa.orc, E.fxTaxa.cli); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   'fx-taxa-enviar': async b => { { const lk = ($('#fxTxLink') || {}).value || '', mv = lk.match(/R\$\s*([\d.]+,\d{2})/), t = fxTaxaTotal(); if (lk.trim() && !/https:\/\//.test(lk)) return toast('Cole a mensagem ou o link de pagamento da Stone.', 5000); if (/uber\.com/i.test(lk)) return toast('Esse é o link do Uber. Aqui vai o link de pagamento da Stone.', 6000); if (lk.trim() && !/stone\.com\.br/i.test(lk) && !confirm('Esse link não é da Stone. Anexar como link de pagamento mesmo assim?')) return; if (mv && t && Math.abs(+mv[1].replace(/\./g, '').replace(',', '.') - t) > 0.009 && !confirm('O link da Stone é de R$ ' + mv[1] + ', mas o total com o transporte é ' + finR(t) + '. Enviar mesmo assim?')) return; } b.disabled = true; try { await api('fxTaxaDefinir', E.sessao, E.fxTaxa.orc, { clinicaId: E.fxTaxa.cli, valor: $('#fxTxV').value, camara: ($('#fxTxCam') || {}).value || '', linkBanco: ($('#fxTxLink') || {}).value || '', linkBancoValor: fxTaxaTotal(), nova: E.fxTaxaNova === E.fxTaxa.cli }); toast('Valor enviado. O link já mostra o transporte.', 5000); await telaFxTaxa(E.fxTaxa.orc, E.fxTaxa.cli); const mb = $('#fxTxMsgBox'); if (mb) mb.scrollIntoView({ block: 'center' }); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
-  'fx-laudo': b => { const id = E.fxAt; E.fxVolta = id; E.fxLaudo = { id, teste: b.dataset.v }; laudoDoPedido(id, b.dataset.v === 'prova' ? 'compat' : b.dataset.v); },
+  // laudo guardado antes (em qualquer celular) para este paciente: pergunta se continua de onde parou ou começa um novo
+  'fx-laudo': async b => { const id = E.fxAt, teste = b.dataset.v, tipo = teste === 'prova' ? 'compat' : teste, pac = semAc(String((E.fxR.a || {}).paciente || '')).trim().split(/\s+/)[0];
+    let G = []; try { E.rascunhos = await api('laudoRascunhos', E.sessao); G = (E.rascunhos || []).filter(r => r.tipo === tipo && pac && semAc(String(r.paciente || '')).trim().split(/\s+/)[0] === pac).sort((x, y) => String(y.em).localeCompare(String(x.em))); } catch (_) {}
+    const novo = () => { E.fxVolta = id; E.fxLaudo = { id, teste }; laudoDoPedido(id, tipo); };
+    if (!G.length) return novo();
+    E.fxLaudoNovo = novo;
+    abrirFolha('Laudo guardado', '<p class="nota">Há ' + (G.length === 1 ? 'um laudo guardado' : G.length + ' laudos guardados') + ' para ' + esc((E.fxR.a || {}).paciente || 'este paciente') + '. Continue de onde parou ou comece um novo.</p>' +
+      G.map(r => '<button class="item" data-acao="fx-laudo-ed" data-id="' + esc(r.id) + '" data-v="' + esc(teste) + '"><span class="t"><b>Continuar · ' + esc(r.titulo || 'Laudo') + '</b><small>' + esc('guardado por ' + (r.usuario || '') + ' em ' + hmTx(r.em)) + '</small></span><i>›</i></button>').join('') +
+      '<div class="bts-iguais" style="margin-top:10px"><button class="btn sec2" data-acao="fx-laudo-novo">Começar um laudo novo</button></div>'); },
+  'fx-laudo-novo': () => { fecharFolha(); if (E.fxLaudoNovo) E.fxLaudoNovo(); },
+  'fx-laudo-ed': async b => { b.disabled = true; const id = E.fxAt; try { const r = await api('laudoRascunhoAbrir', E.sessao, b.dataset.id); fecharFolha(); E.fxVolta = id; E.fxLaudo = { id, teste: b.dataset.v }; E.laudoEdicao = { id: r.id, texto: r.texto }; E.laudoReceptor = true; E.modulo = 'laudos'; abrirModulo('laudos', null); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
   // tipagem externa: só tocar no resultado (cão: DEA 1 e DAL; gato: A, B ou AB)
   'fx-tip-ext': () => { const P = (((E.fxR.a.dados || {}).pedido || {}).paciente) || {}, gato = /fel|gat/i.test(P.especie || E.fxR.a.dados.calculo && E.fxR.a.dados.calculo.esp || '');
     if (gato) { $('#fxTipExt').innerHTML = '<label class="rot">Resultado da tipagem externa</label><div class="fx-tips">' + ['Tipo A', 'Tipo B', 'Tipo AB'].map(t => '<button class="btn sec2" data-acao="fx-tip-ext-ok" data-v="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div>'; return; }
