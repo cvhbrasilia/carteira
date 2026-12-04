@@ -58,7 +58,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261204215318';
+  var VERSAO = '20261204220152';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -450,8 +450,46 @@ window.CVH_TERMO_PCR = {
   if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
 })();
 
+// Campo de foto com câmera (capture) no Android: em vez do seletor do sistema, que em alguns celulares e no app abre a galeria,
+// a câmera abre na própria tela com "Tirar a foto"; a foto entra no mesmo campo, como se tivesse vindo da câmera do celular.
+// Vale para todas as páginas e módulos (laudos, estoque, transporte, motoboy, Intensivet). No iPhone e no computador nada muda.
+(function () {
+  if (!/Android/i.test(navigator.userAgent) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof DataTransfer === 'undefined') return;
+  var passar = null;
+  document.addEventListener('click', function (e) {
+    var i = e.target; if (!i || i.tagName !== 'INPUT' || i.type !== 'file' || !i.hasAttribute('capture')) return;
+    if (passar === i) { passar = null; return; }
+    if (i.accept && !/image/i.test(i.accept)) return;
+    e.preventDefault(); e.stopPropagation(); abrir(i);
+  }, true);
+  async function fluxo() {
+    try { if (window.parent !== window && typeof window.parent.CVH_CAM === 'function') { var s0 = await window.parent.CVH_CAM(); if (s0) return { s: s0, pai: true }; } } catch (e) {}
+    return { s: await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } }, audio: false }) };
+  }
+  async function abrir(input) {
+    var ov = document.createElement('div'), bt = 'font:inherit;font-size:17px;font-weight:700;border-radius:14px;padding:16px 8px;width:100%;';
+    ov.id = 'cvhCamFoto'; ov.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:#000;display:flex;flex-direction:column';
+    ov.innerHTML = '<video playsinline muted autoplay style="flex:1;min-height:0;width:100%;object-fit:cover"></video>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px calc(14px + env(safe-area-inset-bottom));background:#fff">' +
+      '<button type="button" data-c="sair" style="' + bt + 'background:#EEE5DB;border:1px solid #C6B098;color:#5F130F">Cancelar</button>' +
+      '<button type="button" data-c="foto" style="' + bt + 'background:#A83D3D;border:1px solid #A83D3D;color:#fff">Tirar a foto</button></div>';
+    document.body.appendChild(ov);
+    var v = ov.querySelector('video'), F = null;
+    var fim = function () { try { if (F && F.pai) window.parent.CVH_CAM_SOLTAR(); else if (F) F.s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} v.srcObject = null; ov.remove(); };
+    try { F = await fluxo(); v.srcObject = F.s; await v.play(); }
+    catch (e) { fim(); passar = input; try { input.click(); } catch (e2) {} return; }   // sem câmera liberada: segue pelo seletor do sistema
+    ov.querySelector('[data-c=sair]').onclick = fim;
+    ov.querySelector('[data-c=foto]').onclick = function () {
+      if (!v.videoWidth) return;
+      var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+      c.toBlob(function (b) { fim(); if (!b) return; var dt = new DataTransfer(); dt.items.add(new File([b], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' }));
+        input.files = dt.files; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); }, 'image/jpeg', 0.92);
+    };
+  }
+})();
+
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261204215318">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261204220152">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Acompanhar pedido · CVH</title>
 <style>
