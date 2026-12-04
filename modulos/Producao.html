@@ -676,11 +676,20 @@ const IC_BARRAS = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="
 const campoLeitura = (id, v, ph, alvo) => '<div style="display:flex;gap:8px;align-items:stretch"><input type="text" id="' + id + '" autocomplete="off" autocapitalize="characters"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' value="' + esc(v || '') + '" style="flex:1;min-width:0"><button type="button" class="btn sec" data-a="fwLer" data-v="' + alvo + '" aria-label="Ler o código de barras com a câmera" style="flex:none;width:52px;padding:0;display:flex;align-items:center;justify-content:center">' + IC_BARRAS + '</button></div>';
 // fracionamento guiado (Produção): bolsa mãe pelo código de barras, bolsa de transferência com o código e o segmento,
 // peso-alvo na balança pelo volume pedido e o volume que deu na pesagem
-function fwAbrir(maeId, at) { S.fw = { passo: maeId ? 2 : 1, mae: maeId || null, transf: null, at: at && at.atendimento ? at : null }; fwPintar(); }
+// rascunho do fracionamento: cada passo e cada campo ficam guardados no aparelho; se a tela fechar ou der erro, continua de onde parou
+const FW_CAMPOS = ["fwTCod", "fwSeg", "fwTM", "fwPI", "fwA", "fwTT", "fwP", "fwPF", "fwObs"];
+function fwGuardar() { const F = S.fw; if (!F || F.passo === 5 || !F.mae) return; const c = Object.assign({}, F.campos || {}); FW_CAMPOS.forEach((id) => { const e = $("#" + id); if (e) c[id] = e.value; }); F.campos = c;
+  try { localStorage.setItem("cvh_fw", JSON.stringify({ mae: F.mae, passo: F.passo, transf: F.transf, at: F.at, campos: c, em: Date.now() })); } catch (e) {} }
+function fwRascunho() { try { const r = JSON.parse(localStorage.getItem("cvh_fw") || "null"); if (r && r.mae && Date.now() - r.em < 24 * 36e5 && S.uni.some((x) => x.id === r.mae && !["utilizada", "descartada"].includes(x.situacao))) return r; } catch (e) {} return null; }
+function fwApagarRascunho() { try { localStorage.removeItem("cvh_fw"); } catch (e) {} }
+function fwAbrir(maeId, at) {
+  const r = fwRascunho();
+  if (r && (!maeId || r.mae === maeId)) { S.fw = { passo: r.passo || 2, mae: r.mae, transf: r.transf || null, at: (at && at.atendimento ? at : r.at) || null, campos: r.campos || {}, retomado: true }; return fwPintar(); }
+  S.fw = { passo: maeId ? 2 : 1, mae: maeId || null, transf: null, at: at && at.atendimento ? at : null, campos: {} }; fwPintar(); }
 function fwPintar() {
   const F = S.fw; if (!F) return; const u = F.mae ? S.uni.find((x) => x.id === F.mae) : null;
   const cab = u ? '<div class="lin" style="margin-bottom:10px"><div class="t"><b>' + esc(u.id) + "</b><small>" + esc([(doadorDe(u) || {}).nome, tipoTxt(doadorDe(u)), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", "validade " + br(String(u.validade || "").slice(0, 10))].filter(Boolean).join(" · ")) + "</small></div></div>" : "";
-  let h = F.at ? '<div class="cx" style="background:#E3F1E4;margin:0 0 10px"><b>Atendimento ' + esc(F.at.atendimento) + (F.at.paciente ? " · " + esc(F.at.paciente) : "") + "</b>" + (F.at.volume ? "<br><small>" + esc(String(F.at.volume)) + " mL para o paciente (dose e margem da HemoCalculadora)</small>" : "") + "</div>" : "";
+  let h = (F.retomado && F.passo < 5 ? '<div class="cx" style="background:#EEE5DB;margin:0 0 10px"><b>Continuando de onde parou.</b> O que já foi lido e pesado está guardado.<div class="bts" style="margin-top:8px"><button class="btn sec peq" data-a="fwZerar">Começar de novo</button></div></div>' : '') + (F.at ? '<div class="cx" style="background:#E3F1E4;margin:0 0 10px"><b>Atendimento ' + esc(F.at.atendimento) + (F.at.paciente ? " · " + esc(F.at.paciente) : "") + "</b>" + (F.at.volume ? "<br><small>" + esc(String(F.at.volume)) + " mL para o paciente (dose e margem da HemoCalculadora)</small>" : "") + "</div>" : "");
   if (F.passo === 1) h += '<h2>Qual bolsa você quer fracionar?</h2><p class="nota">Leia o código de barras da etiqueta da bolsa (toque no símbolo ao lado do campo para abrir a câmera) ou digite o número.</p><label>Bolsa</label>' + campoLeitura("fwCod", "", "ex.: 578-9 CH", "mae") + '<button class="btn" data-a="fwMae" style="width:100%;margin-top:10px">Continuar</button>';
   else if (F.passo === 2) h += cab + '<h2>Precisa de bolsa de transferência?</h2><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="fwTransf" data-v="nao">Não</button><button class="btn" data-a="fwTransf" data-v="sim">Sim</button></div>';
   else if (F.passo === 3) h += cab + '<h2>Bolsa de transferência</h2><p class="nota">Leia o código de barras da bolsa de transferência vazia (toque no símbolo ao lado do campo para abrir a câmera). O segmento da bolsa de transferência não tem código de barras: digite o número dele.</p><label>Código de barras da bolsa de transferência</label>' + campoLeitura("fwTCod", (F.transf || {}).codigo, "", "transf") + '<label>Número do segmento da bolsa nova de transferência</label><input type="text" id="fwSeg" autocomplete="off" autocapitalize="characters" value="' + esc((F.transf || {}).segmento || "") + '"><button class="btn" data-a="fwTOk" style="width:100%;margin-top:10px">Continuar</button>';
@@ -693,6 +702,8 @@ function fwPintar() {
       '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Cancelar</button><button class="btn" data-a="fwProduzir">Produzir</button></div>'; }
   else if (F.passo === 5) h = F.res;
   abrirGaveta("Fracionar bolsa", h);
+  if (F.campos) FW_CAMPOS.forEach((id) => { const e = $("#" + id); if (e && F.campos[id] != null && F.campos[id] !== "") e.value = F.campos[id]; });
+  fwGuardar();
   setTimeout(() => { const i = $(F.passo === 1 ? "#fwCod" : F.passo === 3 ? (F.transf && F.transf.codigo ? "#fwSeg" : "#fwTCod") : F.passo === 4 ? "#fwPI" : "#x"); if (i) i.focus(); }, 60);
   if (F.passo === 4) fwCalc();
 }
@@ -708,7 +719,8 @@ function fwCalc() {
   const vI = vol(pI, tM), vF = vol(pF, tM), dif = vI - vF - vol(p, tT), cl = dif > L.criticoMl ? "al" : dif > L.fracionamentoMl ? "av" : "ok";
   $("#fwConc").innerHTML = '<dl class="dl"><dt>Fica na bolsa mãe</dt><dd>' + fmt(vF, 1) + ' mL</dd><dt>Diferença não conciliada</dt><dd><span class="chip ' + cl + '">' + fmt(dif, 1) + " mL</span></dd></dl>";
 }
-document.addEventListener("input", (e) => { if (e.target && /^fw/.test(e.target.id || "") && S.fw && S.fw.passo === 4) fwCalc(); });
+document.addEventListener("input", (e) => { if (e.target && /^fw/.test(e.target.id || "") && S.fw) { if (S.fw.passo === 4) fwCalc(); fwGuardar(); } });
+document.addEventListener("change", (e) => { if (e.target && /^fw/.test(e.target.id || "") && S.fw) fwGuardar(); });
 document.addEventListener("change", (e) => { if (e.target && /^fw(TM|TT)$/.test(e.target.id || "")) fwCalc(); });
 document.addEventListener("change", (e) => { if (e.target && e.target.id === "fwTCod" && S.fw) e.target.value = fwTransfCod(e.target.value); });
 document.addEventListener("keydown", (e) => { if (e.key !== "Enter" || !S.fw) return; const id = (e.target || {}).id; if (id === "fwCod") { e.preventDefault(); fwAcao("fwMae"); } else if (id === "fwTCod") { e.preventDefault(); e.target.value = fwTransfCod(e.target.value); const sg = $("#fwSeg"); if (sg) sg.focus(); } else if (id === "fwSeg") { e.preventDefault(); fwAcao("fwTOk"); } });
@@ -723,7 +735,8 @@ async function fwAcao(a, v) {
   // aba Fracionar: abre já lendo o código de barras da bolsa (câmera no celular; no computador, o leitor escreve no campo)
   if (a === "fwNovo") { fwAbrir(); if (v === "ler" && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "mae"); return; }
   const F = S.fw; if (!F) return;
-  if (a === "fwSair") { S.fw = null; fecharGaveta(); return; }
+  if (a === "fwSair") { if (F.passo !== 5 && F.mae && !confirm("Cancelar o fracionamento? O que foi lido e pesado será apagado.")) return; fwApagarRascunho(); S.fw = null; fecharGaveta(); return; }
+  if (a === "fwZerar") { if (!confirm("Começar de novo? O que foi lido e pesado será apagado.")) return; fwApagarRascunho(); const m = F.mae, at = F.at; S.fw = null; S.fw = { passo: 2, mae: m, transf: null, at, campos: {} }; return fwPintar(); }
   if (a === "fwLer") { S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = fwTransfCod(k); bip(); const sg = $("#fwSeg"); if (sg) sg.focus(); } }; return abrirCamera(); }
   if (a === "fwMae") { const c = String(($("#fwCod") || {}).value || "").trim().replace(/^.*[?&](?:u|c|e)=/, "").toUpperCase().replace(/\s+/g, " "); if (!c) return toast("Leia ou digite a bolsa.");
     // número da doação lido sem o hífen (5789) ganha o hífen (578-9); com mais de uma bolsa da doação no CVH, escolhe na lista
@@ -745,7 +758,7 @@ async function fwAcao(a, v) {
   if (a === "fwProduzir") { const u = S.uni.find((x) => x.id === F.mae); if (!u) return;
     if (num($("#fwPI").value) == null) return toast("Informe o peso da bolsa mãe antes."); if (num($("#fwP").value) == null) return toast("Informe o peso que deu na balança."); if (num($("#fwPF").value) == null) return toast("Informe o peso da bolsa mãe depois.");
     const r = await est("estFracionar", u.id, { pesoInicial: $("#fwPI").value, taraMae: $("#fwTM").value, pesoFinalMae: $("#fwPF").value, obs: $("#fwObs").value, ficaNaMae: F.ficaMae || undefined, atendimento: F.at ? F.at.atendimento : undefined, fracoes: [{ peso: $("#fwP").value, tara: $("#fwTT").value, alvo: F.sep != null ? String(Math.round(F.sep * 10) / 10) : $("#fwA").value, identificacao: F.transf ? "Segmento " + F.transf.segmento : "", transferencia: F.transf }] });
-    Object.assign(u, r.mae); S.uni = S.uni.concat(r.filhas); S.fracAt = null; pintar();
+    fwApagarRascunho(); Object.assign(u, r.mae); S.uni = S.uni.concat(r.filhas); S.fracAt = null; pintar();
     F.res = (F.at ? '<div class="cx" style="background:#E3F1E4;margin-bottom:10px"><b>' + (F.ficaMae ? "Bolsa mãe " + esc(u.id) + " com " + fmt(r.mae.volume_ml, 1) + " mL" : "Fração " + esc(r.filhas[0].id) + " com " + fmt(r.filhas[0].volume_ml, 1) + " mL") + " reservada para o atendimento " + esc(F.at.atendimento) + '.</b><div class="bts"><button class="btn peq" data-a="voltarAt" data-v="' + esc(F.at.atendimento) + '">Voltar ao atendimento</button></div></div>' : "") +
       '<div class="cx" id="fwImp" style="margin-bottom:10px"><h2>Imprimir as etiquetas agora?</h2><p class="nota">Bolsa de transferência ' + esc(r.filhas[0].id) + " e bolsa mãe " + esc(u.id) + '.</p><div class="bts igual"><button class="btn sec" data-a="fwImpNao">Não</button><button class="btn" data-a="fwImpSim">Sim</button></div></div>' +
       '<div class="cx" style="background:#E3F1E4"><b>Fração ' + esc(r.filhas[0].id) + " com " + fmt(r.filhas[0].volume_ml, 1) + " mL</b><br><small>Bolsa mãe " + esc(u.id) + " com " + fmt(r.mae.volume_ml, 1) + " mL · diferença " + fmt(r.conciliacao.diferenca, 1) + " mL" + (F.transf ? " · transferência " + esc(F.transf.codigo) + ", segmento " + esc(F.transf.segmento) : "") + "</small></div>" + escolherEtiqueta([r.filhas[0].id, u.id]) + '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Fechar</button><button class="btn" data-a="fwDeNovo">Fracionar de novo esta bolsa</button></div>';
