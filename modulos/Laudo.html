@@ -2067,6 +2067,9 @@ const KITS_FIV = {
   snap: { nome: "SNAP FIV/FeLV Combo (IDEXX)", marca: "IDEXX", mapa: "", sensFiv: "100%", espFiv: "97,8%", sensFelv: "100%", espFelv: "99,2%", tipoTeste: "Imunoensaio enzimático rápido (SNAP), anticorpos contra FIV e antígeno p27 de FeLV" },
   outro: { nome: "", marca: "", mapa: "", sensFiv: "", espFiv: "", sensFelv: "", espFelv: "", tipoTeste: "" },
 };
+// registro no MAPA fixo de cada kit (guardado uma vez, vale para os próximos laudos)
+const mapaFixo = (k) => ((KITS || {})._mapa || {})[k] || "";
+let tMapa = 0;
 const ehPos = (s) => /^(positivo|detectado|reagente|incompativel|indeterminado)/.test(semAc(s));
 const incompat = (s) => semAc(s).indexOf("incompat") === 0;
 
@@ -2137,7 +2140,7 @@ function iniciarTipo(k) {
   estado.exame = { titulo: "", data: hojeISO(), hora: "", equip: "", solicitante: estado.vet && !estado.receptor ? estado.vet.nome : "", clinica: "", amostra: "", doacao: "" };
   const ult = doacoesDoAnimal()[0]; if (ult && (k === "tipagem" || k === "fiv")) { estado.exame.doacao = ult.numero; if (ult.data) estado.exame.data = ult.data; }
   if (k === "tipagem") estado.t = novaTipagem();
-  if (k === "fiv") estado.t = Object.assign({ fiv: "Não reagente", felv: "Não reagente", kit: "snap", lote: "", codigo: "", validade: "", amostra: "Sangue total", tipoTeste: "Imunocromatografia, anticorpos contra FIV e antígeno de FeLV" }, KITS_FIV.snap);
+  if (k === "fiv") { estado.t = Object.assign({ fiv: "Não reagente", felv: "Não reagente", kit: "snap", lote: "", codigo: "", validade: "", amostra: "Sangue total", tipoTeste: "Imunocromatografia, anticorpos contra FIV e antígeno de FeLV" }, KITS_FIV.snap); if (mapaFixo("snap")) estado.t.mapa = mapaFixo("snap"); }
   if (k === "coombs") estado.t = { res: "Negativo", grau: "", metodo: g ? "Imunocromatografia, Feline DAT Test (ALVEDIA LAB TEST)" : "Imunocromatografia, Canine DAT Test (ALVEDIA LAB TEST)", lote: "", validade: "", material: "Sangue com EDTA", nota: NOTA_COOMBS };
   if (k === "compat") estado.t = novaCompat();
   if (k === "requisicao") estado.t = { linhas: [], solicitante: null };
@@ -4053,7 +4056,7 @@ function ligar() {
     else if (t.dataset.p) estado[t.dataset.p] = t.value;
     else if (t.dataset.g) estado.graficos = t.checked;
     else if (t.dataset.plOutros) { const s0 = plasmaSel(estado.t); s0.outros = t.value; s0.normal = false; plasmaAtualizar(estado.t); }
-    else if (t.dataset.t) { estado.t[t.dataset.t] = t.value; if (t.dataset.t === "nota") estado.t.notaEditada = true; if (t.dataset.t === "davr") return mudou(true); if (t.dataset.t === "kit") { Object.assign(estado.t, KITS_FIV[t.value] || {}); estado.t.lote = ""; estado.t.validade = ""; kitsNoLaudo(); return mudou(true); } }
+    else if (t.dataset.t) { estado.t[t.dataset.t] = t.value; if (t.dataset.t === "mapa" && estado.tipo === "fiv" && estado.t.kit !== "outro") { clearTimeout(tMapa); const kk = estado.t.kit, vv = t.value; tMapa = setTimeout(() => { ponte("kitMapa", kk, vv).then((K) => { if (K) KITS = K; }).catch(() => {}); }, 900); } if (t.dataset.t === "nota") estado.t.notaEditada = true; if (t.dataset.t === "davr") return mudou(true); if (t.dataset.t === "kit") { Object.assign(estado.t, KITS_FIV[t.value] || {}); if (mapaFixo(t.value)) estado.t.mapa = mapaFixo(t.value); estado.t.lote = ""; estado.t.validade = ""; kitsNoLaudo(); return mudou(true); } }
     else if (t.dataset.tb) { estado.t[t.dataset.tb] = t.checked; return mudou(true); }
     else if (t.dataset.ts) { setCaminho(estado.t, t.dataset.ts, t.type === "checkbox" ? t.checked : t.value); if (t.type === "checkbox") { ajustarNota(); return mudou(true); } }
     else if (t.dataset.pvC) { estado.t.provas[+t.dataset.i][t.dataset.pvC] = t.value; if (t.dataset.pvC === "doador" && /^\d{1,6}-\d$/.test(t.value.trim())) preencherSegmentos(); }
