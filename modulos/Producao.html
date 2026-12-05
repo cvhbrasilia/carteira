@@ -1509,7 +1509,7 @@ function passosEmb(u, r, at) {
   return '<p><b>Caixa ' + esc(r.id) + "</b> criada para este atendimento. Etiquetas abaixo.</p>" +
     passo("1. Ler a etiqueta da bolsa " + esc(u.id), M.bolsa, M.bolsa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.bolsa ? "" : "ou passe no leitor") +
     passo("2. Foto da bolsa com a etiqueta", M.foto, '<button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button>", "", true) +
-    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.caixa ? "" : "ou passe no leitor") +
+    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + dig, M.caixa ? "" : "ou passe no leitor") +
     '<div class="emb-p"><b>4. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
     '<button class="btn" data-a="embSaida" style="width:100%"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button>" + (M.bolsa && M.caixa ? "" : '<small style="display:block;margin-top:4px">Leia a bolsa e a caixa para liberar a saída.</small>') + "</div></div>";
@@ -1873,17 +1873,18 @@ async function tirarFoto(input, texto) {
   $("#camFoto").onclick = () => { const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
     c.toBlob((b) => { fim(); if (!b) return toast("Não consegui tirar a foto. Tente de novo."); const dt = new DataTransfer(); dt.items.add(new File([b], "foto.jpg", { type: "image/jpeg" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); }, "image/jpeg", 0.9); };
 }
-async function abrirCamera() {
+async function abrirCamera(alvo) {
   bip.liberar && bip.liberar();
-  const cx = $("#camE"), v = cx.querySelector("video"), continua = () => !!document.querySelector("[data-sel]") || (S.aba === "conf" && !!S.conf);
-  $("#camEt").textContent = continua() ? "Leia as bolsas da remessa, uma depois da outra" : "Aponte para o código da bolsa"; $("#camEl").innerHTML = ""; cx.classList.add("on");
-  const st = CAM = { vivo: true, fluxo: null, ult: {}, det: null, jq: null };
+  const caixa = alvo === "caixa", cx = $("#camE"), v = cx.querySelector("video"), continua = () => !caixa && (!!document.querySelector("[data-sel]") || (S.aba === "conf" && !!S.conf));
+  $("#camEt").textContent = caixa ? "Aponte para o código de barras da caixa de isopor" : continua() ? "Leia as bolsas da remessa, uma depois da outra" : "Aponte para o código da bolsa"; $("#camEl").innerHTML = ""; cx.classList.add("on");
+  // caixa de isopor: só código de barras (nunca QR), lido a cada quadro pelo leitor de barras, sem perder tempo procurando QR
+  const st = CAM = { vivo: true, fluxo: null, ult: {}, det: null, jq: null, soBarras: caixa };
   if (!("BarcodeDetector" in window)) { carregarJsQR().catch(() => {}); carregarZX().catch(() => {}); }
   const fim = () => { st.vivo = false; CAM = null; cx.classList.remove("on"); if (st.pai) soltarCamPainel(); else if (st.fluxo) st.fluxo.getTracks().forEach((t) => t.stop()); v.srcObject = null; };
   $("#camEsair").onclick = () => { S.lerPara = null; fim(); };
-  try { const fp = await camDoPainel(); if (fp) { st.pai = true; st.fluxo = fp; } else st.fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false }); v.srcObject = st.fluxo; await v.play(); }
+  try { const fp = await camDoPainel(); if (fp) { st.pai = true; st.fluxo = fp; } else st.fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: caixa ? 1920 : 1280 } }, audio: false }); v.srcObject = st.fluxo; await v.play(); }
   catch (e) { fim(); return toast("Não consegui abrir a câmera. Libere o acesso à câmera para o Painel CVH.", 7000); }
-  try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); const q = (S.lerPara ? ["qr_code", "code_128", "ean_13", "code_39", "itf", "data_matrix"] : ["qr_code", "code_128"]).filter((x) => f.includes(x)); if (q.length) st.det = new BarcodeDetector({ formats: q }); } } catch (e) { st.det = null; }
+  try { if ("BarcodeDetector" in window) { const f = await BarcodeDetector.getSupportedFormats(); const q = (caixa ? ["code_128"] : S.lerPara ? ["qr_code", "code_128", "ean_13", "code_39", "itf", "data_matrix"] : ["qr_code", "code_128"]).filter((x) => f.includes(x)); if (q.length) st.det = new BarcodeDetector({ formats: q }); } } catch (e) { st.det = null; }
   if (!st.det) { try { st.jq = await carregarJsQR(); } catch (e) { st.jq = null; } try { st.zx = leitorBarras(await carregarZX()); } catch (e) { st.zx = null; } if (!st.jq && !st.zx) { fim(); return toast("Leitor da câmera indisponível agora. Use o leitor de código de barras.", 7000); } }
   const cv = document.createElement("canvas"), c2 = cv.getContext("2d", { willReadFrequently: true });
   const achou = (txt) => {
@@ -1897,7 +1898,7 @@ async function abrirCamera() {
     try {
       if (v.readyState >= 2) {
         if (st.det) { const r = await st.det.detect(v); if (r && r[0] && r[0].rawValue) achou(r[0].rawValue); }
-        else { st.n = (st.n || 0) + 1; let t = null; if (st.zx && (st.n % 2 || !st.jq)) t = st.zx(v); else if (st.jq) { const w = 720, h = Math.round(720 * v.videoHeight / v.videoWidth) || 540; cv.width = w; cv.height = h; c2.drawImage(v, 0, 0, w, h); const r = st.jq(c2.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" }); t = r && r.data; } if (t) achou(t); }
+        else { st.n = (st.n || 0) + 1; let t = null; if (st.zx && (st.soBarras || st.n % 2 || !st.jq)) t = st.zx(v); else if (st.jq) { const w = 720, h = Math.round(720 * v.videoHeight / v.videoWidth) || 540; cv.width = w; cv.height = h; c2.drawImage(v, 0, 0, w, h); const r = st.jq(c2.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" }); t = r && r.data; } if (t) achou(t); }
       }
     } catch (e) {}
     if (st.vivo) setTimeout(passo, st.det ? 80 : 40);
@@ -1927,7 +1928,7 @@ document.addEventListener("click", async (ev) => {
     const d = r ? r.dados || {} : {}, rec = sem ? null : { id: r ? r.id : "", nome: r ? d.nome : txt.split(" · ")[0], responsavel: r ? d.responsavel || "" : (txt.split(" · ")[1] || ""), especie: d.especie || "" };
     const o = { receptor: rec, clinica: ($("#tfCli") || {}).value || "" }; if (v === "transfundida") { o.data = ($("#tfData") || {}).value || ""; o.obs = ($("#tfObs") || {}).value || ""; }
     return acaoUnidade(v, o); }
-  if (a === "camera") return abrirCamera();
+  if (a === "camera") return abrirCamera(v === "caixa" ? "caixa" : "");
   if (/^fw/.test(a)) { try { b.disabled = true; await fwAcao(a, v); } catch (e) { toast(e.message || String(e), 6000); } finally { b.disabled = false; } return; }
   if (a === "fracAbrir") return fwAbrir(v);
   if (a === "fracEtq") { const el = $("#fracEtqBox"); if (el) { el.innerHTML = escolherEtiqueta(v.split("|")); previaEtiqueta(v.split("|")[1] || v.split("|")[0]); el.scrollIntoView({ block: "nearest" }); } return; }
