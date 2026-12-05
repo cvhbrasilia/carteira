@@ -210,14 +210,16 @@ function statusMoto(tk) {
 }
 
 /* ── abas ── */
+// aba Motoboys ou Fiorino do CVH: cada uma só com os seus veículos (S.vf); nas outras contas, tudo
+const veicOk = (tk) => { if (!S.vf || !S.D || S.D.conta !== "cvh") return true; const m = (S.D.motoboys || []).find((x) => x.token === tk); return !!m && (m.veiculo === "utilitario") === (S.vf === "fio"); };
 function telaHoje() {
-  const D = S.D, ps = D.paradas.filter((p) => p.data === S.dia || ["em_deslocamento", "no_local"].includes(p.status));
-  const ids = [...new Set(D.motoboys.filter((m) => m.ativo).map((m) => m.token).concat(ps.map((p) => p.motoboy)))];
+  const D = S.D, ps = D.paradas.filter((p) => (p.data === S.dia || ["em_deslocamento", "no_local"].includes(p.status)) && veicOk(p.motoboy));
+  const ids = [...new Set(D.motoboys.filter((m) => m.ativo && veicOk(m.token)).map((m) => m.token).concat(ps.map((p) => p.motoboy)))];
+  let km = 0, tempo = 0; D.expedientes.filter((e) => e.data === S.dia && veicOk(e.motoboy)).forEach((e) => { const t = totais(e); km += t.prof; tempo += t.tempo; }); const c = custoLista(D.expedientes.filter((e) => e.data === S.dia && veicOk(e.motoboy)));
   const vivas = ps.filter((p) => p.status !== "cancelado"), conc = vivas.filter((p) => p.status === "concluido").length;
-  let km = 0, tempo = 0; D.expedientes.filter((e) => e.data === S.dia).forEach((e) => { const t = totais(e); km += t.prof; tempo += t.tempo; }); const c = custoLista(D.expedientes.filter((e) => e.data === S.dia));
   return '<div class="topo" style="margin-bottom:10px"><input type="date" id="fDia" value="' + S.dia + '" style="width:auto"><button class="btn" data-a="pNova">Nova parada</button></div>' +
     '<div class="kpis"><div class="kpi"><b>' + vivas.length + "</b><span>Paradas</span></div><div class=\"kpi\"><b>" + conc + "</b><span>Concluídas · " + (vivas.length - conc) + ' pendentes ou em curso</span></div><div class="kpi"><b>' + fKm(km) + "</b><span>Km profissional · " + fDur(tempo) + ' em deslocamento</span></div><div class="kpi"><b>' + (c.litros != null ? fmt(c.litros, 1) + " L" : "-") + "</b><span>Combustível estimado · " + fR(c.valor) + "</span></div></div>" +
-    (!D.motoboys.some((m) => m.ativo) ? '<div class="cx">Nenhum celular de motoboy ativado. Ative na aba Motoboys.</div>' : "") +
+    (!D.motoboys.some((m) => m.ativo && veicOk(m.token)) ? '<div class="cx">' + (S.vf === "fio" ? "Nenhum celular da Fiorino ativado. Ative em Celular da Fiorino." : "Nenhum celular de motoboy ativado. Ative em " + (S.vf ? "Celulares dos motoboys." : "Motoboys.")) + "</div>" : "") +
     (ids.length ? ids.map((tk) => cardMoto(tk, ps.filter((p) => p.motoboy === tk))).join("") : '<div class="cx vazio">Nenhuma parada nesta data.</div>');
 }
 function cardMoto(tk, ps) {
@@ -558,14 +560,14 @@ async function pintarProvaCx(id) {
 }
 
 function telaParadas() {
-  const f = S.per, L = S.P ? S.P.paradas.filter((p) => (!f.moto || p.motoboy === f.moto) && (!f.st || p.status === f.st) && (!f.dest || p.destino_id === f.dest)) : null;
+  const f = S.per, L = S.P ? S.P.paradas.filter((p) => veicOk(p.motoboy) && (!f.moto || p.motoboy === f.moto) && (!f.st || p.status === f.st) && (!f.dest || p.destino_id === f.dest)) : null;
   return filtroPer(true) + (L ? '<div class="cx"><h2>' + L.length + ' paradas</h2><div style="overflow-x:auto"><table class="tb"><tr><th>Data</th><th>Destino</th><th>Serviços</th><th>Motoboy</th><th>Situação</th><th>Saída</th><th>Chegada</th><th>Km</th></tr>' +
     L.slice().reverse().map((p) => '<tr data-a="pVer" data-v="' + p.id + '" style="cursor:pointer"><td>' + br(p.data) + (p.hora ? " " + esc(p.hora) : "") + "</td><td><b>" + esc(p.nome) + "</b>" + (p.prioridade === "urgente" ? " ⚑" : "") + "</td><td>" + esc((p.servicos || []).map((s) => tipoNome(s.tipo)).join(", ")) + "</td><td>" + esc(nomeMoto(p.motoboy)) + "</td><td>" + esc(ROT_ST[p.status]) + "</td><td>" + p2h(p.saida_em) + "</td><td>" + p2h(p.chegada_em) + "</td><td>" + (p.km_ini != null && p.km_fim != null ? fKm(p.km_fim - p.km_ini) : "-") + "</td></tr>").join("") + "</table></div></div>" : '<div class="cx vazio">Escolha o período e toque em Consultar.</div>');
 }
 function filtroPer(mais) {
   const f = S.per, D = S.D;
   return '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="fIni" value="' + f.ini + '"></div><div><label>Até</label><input type="date" id="fFim" value="' + f.fim + '"></div>' +
-    '<div><label>Motoboy</label><select id="fMoto"><option value="">Todos</option>' + D.motoboys.map((m) => '<option value="' + m.token + '"' + (f.moto === m.token ? " selected" : "") + ">" + esc(m.nome) + "</option>").join("") + "</select></div>" +
+    '<div><label>' + (S.vf === "fio" ? "Celular" : "Motoboy") + '</label><select id="fMoto"><option value="">Todos</option>' + D.motoboys.filter((m) => veicOk(m.token)).map((m) => '<option value="' + m.token + '"' + (f.moto === m.token ? " selected" : "") + ">" + esc(m.nome) + "</option>").join("") + "</select></div>" +
     (mais ? '<div><label>Situação</label><select id="fSt"><option value="">Todas</option>' + Object.entries(ROT_ST).map(([k, v]) => '<option value="' + k + '"' + (f.st === k ? " selected" : "") + ">" + v + "</option>").join("") + '</select></div><div><label>Destino</label><select id="fDest"><option value="">Todos</option>' + D.destinos.map((d) => '<option value="' + d.id + '"' + (f.dest === d.id ? " selected" : "") + ">" + esc(d.nome) + "</option>").join("") + "</select></div>" : "") +
     '</div><div class="bts" style="margin-top:10px"><button class="btn" data-a="consultar">Consultar</button></div></div>';
 }
@@ -586,7 +588,7 @@ function formDestino(d) {
 }
 function telaKm() {
   const P = S.P; if (!P) return filtroPer(false) + '<div class="cx vazio">Escolha o período e toque em Consultar.</div>';
-  const E = P.expedientes.filter((e) => !S.per.moto || e.motoboy === S.per.moto); const T = { prof: 0, pes: 0, nc: 0, tempo: 0 };
+  const E = P.expedientes.filter((e) => veicOk(e.motoboy) && (!S.per.moto || e.motoboy === S.per.moto)); const T = { prof: 0, pes: 0, nc: 0, tempo: 0 };
   const NOME = { inicio_expediente: "Início do expediente", saida: "Saída", chegada: "Chegada", pausa_inicio: "Início de pausa", pausa_fim: "Retomada", abastecimento: "Abastecimento", fim_expediente: "Fim do expediente" };
   const linhas = E.map((e) => { const t = totais(e); T.prof += t.prof; T.pes += t.pes; T.nc += t.nc; T.tempo += t.tempo; return '<details class="cx" style="margin:6px 0"><summary><b>' + br(e.data) + " · " + esc(nomeMoto(e.motoboy)) + "</b> · " + fKm(t.prof) + " km profissionais · " + fKm(t.pes) + " particulares · " + fKm(t.nc) + " não comprovados" + (t.incons ? " · " + t.incons + " leitura(s) inconsistente(s)" : "") + (e.status === "aberto" ? ' <span class="chip av">aberto</span>' : "") + "</summary>" +
     '<table class="tb"><tr><th>Hora</th><th>Registro</th><th>Km</th><th>Foto</th></tr>' + leituras(e).map((r) => { const p = r.parada && (P.paradas.find((x) => x.id === r.parada) || {}); return "<tr><td>" + p2h(r.em) + "</td><td>" + esc(NOME[r.tipo] || r.tipo) + (p && p.nome ? "<br><small>" + esc(p.nome) + "</small>" : "") + (r.motivo ? "<br><small>" + esc(r.motivo) + "</small>" : "") + (r.just ? "<br><small>Justificativa: " + esc(r.just) + "</small>" : "") + "</td><td>" + fKm(r.km) + "</td><td>" + (r.fotoUrl ? '<a href="' + esc(r.fotoUrl) + '" target="_blank" rel="noopener">ver</a>' : "") + "</td></tr>"; }).join("") + "</table></details>"; }).join("");
@@ -628,7 +630,7 @@ function telaRel() {
   P.expedientes.forEach((e) => { if (m && e.motoboy !== m) return; const a = porMoto[e.motoboy] || (porMoto[e.motoboy] = { n: 0, c: 0, urg: 0, km: 0 }); a.km += totais(e).prof; });
   const blocoDias = blocoDiasHtml(P, m);
   const exp = '<div class="bts" style="margin:0 0 12px"><button class="btn peq sec" data-a="relCsv">Planilha das paradas</button><button class="btn peq sec" data-a="relPdf">PDF do relatório</button></div>';
-  return filtroPer(false) + exp + blocoDias + blocoTrajetos(P, m) + RESTO_REL(P, m, ps, porMoto, porDest);
+  return filtroPer(false) + exp + blocoUberRel() + blocoDias + blocoTrajetos(P, m) + RESTO_REL(P, m, ps, porMoto, porDest);
 }
 // trajetos pelo GPS comparados com a rota prevista: acima do limite em destaque, com o motivo dado pelo motoboy
 function blocoTrajetos(P, m) {
@@ -714,14 +716,67 @@ function relPdf() {
 }
 // abas Motoboys e Fiorino: Registros (os dias de trabalho do período, com fotos e quilometragem) e o celular
 function telaVeiculo() {
-  const fio = S.D.conta === "cvh" && S.aba === "fio", v = (fio ? S.fioV : S.motoV) || "reg";
-  const abinha = '<div class="filtros cfgv"' + (S.D.conta === "cvh" ? ' style="grid-template-columns:repeat(3,minmax(0,1fr))"' : '') + '>' + [["reg", "Registros"], ["fuel", "Combustível"], ["cel", fio ? "Celular da Fiorino" : "Celulares dos motoboys"]].filter(([k]) => k !== "fuel" || S.D.conta === "cvh").map(([k, t]) => '<button class="' + (v === k ? "on" : "") + '" data-a="veicV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
+  const cvh = S.D.conta === "cvh", fio = cvh && S.aba === "fio", v = (fio ? S.fioV : S.motoV) || (cvh ? "hoje" : "reg");
+  // CVH: tudo do motoboy (ou da Fiorino) dentro da aba dele: rotas do dia, paradas, registros, quilometragem, combustível e celular
+  const SUB = cvh ? [["hoje", "Rotas do dia"], ["par", "Paradas"], ["reg", "Registros"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["cel", fio ? "Celular" : "Celulares"]] : [["reg", "Registros"], ["cel", "Celulares dos motoboys"]];
+  const abinha = '<div class="filtros cfgv" style="grid-template-columns:repeat(' + (cvh ? 3 : 2) + ',minmax(0,1fr))">' + SUB.map(([k, t]) => '<button style="font-size:14px;padding-left:4px;padding-right:4px" class="' + (v === k ? "on" : "") + '" data-a="veicV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
+  if (cvh) S.vf = fio ? "fio" : "moto";
+  if (v === "hoje") return abinha + telaHoje();
+  if (v === "par") return abinha + telaParadas();
+  if (v === "km") return abinha + telaKm();
   if (v === "cel") return abinha + telaMotoboys();
   if (v === "fuel") { S.fuelTipo = fio ? "fio" : "moto"; return abinha + telaFuel(); }
   const doVeiculo = (tk) => { const m = S.D.motoboys.find((x) => x.token === tk); return S.D.conta !== "cvh" || (!!m && (m.veiculo === "utilitario") === fio); };
   const f = S.per, filtro = '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="fIni" value="' + f.ini + '"></div><div><label>Até</label><input type="date" id="fFim" value="' + f.fim + '"></div></div><div class="bts" style="margin-top:10px"><button class="btn" data-a="consultar">Consultar</button></div></div>';
   if (!S.P) return abinha + filtro + '<div class="cx vazio">Carregando…</div>';
   return abinha + filtro + '<p class="nota" style="margin:0 0 10px">' + (fio ? "Cada vez que a Fiorino foi usada, com quem dirigiu, a quilometragem, as fotos do hodômetro e as fotos do carro por fora." : "Cada dia de trabalho de cada motoboy, com a quilometragem, as paradas e as fotos.") + " Toque no dia para ver tudo.</p>" + blocoDiasHtml(S.P, doVeiculo);
+}
+// aba Uber: cada corrida dos atendimentos e das caixas (busca da amostra e entrega da bolsa) e as avulsas, com o valor pago
+const rs = (v) => v == null || v === "" ? "" : "R$ " + (+v).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+function resumoUber(L) {
+  const com = L.filter((c) => c.valor != null), tot = com.reduce((t, c) => t + (+c.valor || 0), 0), porTipo = {};
+  L.forEach((c) => { const x = porTipo[c.tipo] || (porTipo[c.tipo] = { n: 0, v: 0 }); x.n++; x.v += +c.valor || 0; });
+  return { n: L.length, sem: L.length - com.length, tot, porTipo };
+}
+function telaUber() {
+  const L = S.U ? S.U.corridas : null, f = S.per;
+  const filtro = '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="fIni" value="' + f.ini + '"></div><div><label>Até</label><input type="date" id="fFim" value="' + f.fim + '"></div></div><div class="bts" style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" data-a="consultar">Consultar</button><button class="btn sec" data-a="uberNova">Corrida avulsa</button></div></div>';
+  if (!L) return filtro + '<div class="cx vazio">Carregando…</div>';
+  const R = resumoUber(L);
+  return filtro + '<div class="kpis"><div class="kpi"><b>' + R.n + '</b><span>Corridas no período</span></div><div class="kpi"><b>' + (rs(R.tot) || "R$ 0,00") + '</b><span>Gasto com o Uber</span></div><div class="kpi"><b>' + R.sem + "</b><span>" + (R.sem === 1 ? "Corrida sem o valor" : "Corridas sem o valor") + "</span></div></div>" +
+    '<div class="cx"><h2>Corridas</h2><p class="nota" style="margin:0 0 8px">Entram sozinhas quando o link do Uber é colocado no atendimento ou na caixa. Toque na corrida para informar o valor pago.</p>' +
+    (L.length ? L.map((c) => '<div class="lin" data-a="uberVer" data-v="' + esc(c.chave) + '" role="button" style="cursor:pointer"><div class="t"><b>' + br(c.data) + " · " + esc(c.tipo) + (c.paciente ? " · " + esc(c.paciente) : "") + "</b><small>" + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.atendimento ? " · atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + "</small></div>" +
+      (c.valor != null ? '<span class="chip ok">' + rs(c.valor) + "</span>" : '<span class="chip av">sem valor</span>') + "</div>").join("") : '<p class="vazio">Nenhuma corrida do Uber no período.</p>') +
+    (L.length ? '<div class="bts" style="margin-top:10px"><button class="btn sec peq" data-a="uberCsv">Planilha das corridas</button></div>' : "") + "</div>";
+}
+function abrirUber(ch) {
+  const c = ch ? ((S.U || {}).corridas || []).find((x) => x.chave === ch) : null; if (ch && !c) return; S.uFoto = "";
+  const campo = (id, rot, val, tipo, ph) => '<label>' + rot + '</label><input type="' + (tipo || "text") + '" id="' + id + '" value="' + esc(val || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + (tipo === "dec" ? ' inputmode="decimal"' : "") + ">";
+  abrirGaveta(c ? c.tipo + " · " + br(c.data) : "Corrida avulsa do Uber",
+    (c ? '<p class="nota">' + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.paciente ? "<br>Paciente " + esc(c.paciente) : "") + (c.atendimento ? "<br>Atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + "</p>" + (c.link ? '<p><a href="' + esc(c.link) + '" target="_blank" rel="noopener">Abrir o link da corrida</a></p>' : "") + (c.doFinanceiro ? '<p class="nota">O valor veio do comprovante lançado no financeiro para este atendimento.</p>' : "")
+      : campo("uData", "Data da corrida", hojeISO(), "date") + campo("uDesc", "Para que foi a corrida", "", "text", "Ex.: levar documento ao contador") + campo("uOri", "Saída", "CVH") + campo("uDest", "Destino", "") + campo("uLink", "Link da corrida (opcional)", "", "text", "https://")) +
+    campo("uVal", "Valor pago (R$)", c && c.valor != null ? String(c.valor).replace(".", ",") : "", "dec", "0,00") +
+    '<label>Observação</label><textarea id="uObs" rows="2" style="width:100%">' + esc((c && c.obs) || "") + "</textarea>" +
+    '<label>Foto do recibo (opcional)</label><input type="file" accept="image/*" id="uFoto">' + (c && c.comprovante ? '<p class="nota">Recibo já guardado.</p>' : "") +
+    '<div class="bts" style="margin-top:12px;display:grid;grid-template-columns:' + (c && c.avulsa && S.D.admin ? "1fr 1fr" : "1fr") + ';gap:8px"><button class="btn" data-a="uberSalvar" data-v="' + esc(ch || "") + '">Salvar</button>' + (c && c.avulsa && S.D.admin ? '<button class="btn sec" data-a="uberApagar" data-v="' + esc(ch) + '">Apagar</button>' : "") + "</div>");
+}
+document.addEventListener("change", async (e) => { const i = e.target; if (!i || i.id !== "uFoto" || !i.files.length) return;
+  try { const f = i.files[0], img = await new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
+    const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    S.uFoto = cv.toDataURL("image/jpeg", 0.85).split(",")[1]; toast("Foto do recibo pronta. Toque em Salvar."); } catch (er) { toast(er.message, 5000); } });
+function uberCsv() {
+  const L = (S.U || {}).corridas || []; if (!L.length) return toast("Nenhuma corrida no período.");
+  const q = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"', cab = ["Data", "Corrida", "Saída", "Destino", "Paciente", "Atendimento", "Caixa", "Valor pago", "Observação", "Link"];
+  const csv = "\ufeff" + [cab.map(q).join(";")].concat(L.slice().reverse().map((c) => [br(c.data), c.tipo, c.origem, c.destino, c.paciente || "", c.atendimento || "", c.caixa || "", c.valor != null ? String((+c.valor).toFixed(2)).replace(".", ",") : "", c.obs || "", c.link || ""].map(q).join(";"))).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "Uber CVH " + br(S.per.ini).replace(/\//g, "-") + " a " + br(S.per.fim).replace(/\//g, "-") + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+}
+function blocoUberRel() {
+  if (S.D.conta !== "cvh") return ""; const L = S.U ? S.U.corridas : null; if (!L) return '<div class="cx"><h2>Uber</h2><p class="vazio">Carregando…</p></div>';
+  const R = resumoUber(L), porMes = {}; L.forEach((c) => { const k = c.data.slice(0, 7), x = porMes[k] || (porMes[k] = { n: 0, v: 0 }); x.n++; x.v += +c.valor || 0; });
+  return '<div class="cx"><h2>Uber</h2><p class="nota" style="margin:0 0 8px">' + R.n + (R.n === 1 ? " corrida" : " corridas") + " · " + (rs(R.tot) || "R$ 0,00") + " pagos" + (R.sem ? " · " + R.sem + (R.sem === 1 ? " corrida sem o valor" : " corridas sem o valor") : "") + "</p>" +
+    (!L.length ? "" : '<table class="tb"><tr><th>Corrida</th><th>Quantidade</th><th>Valor pago</th></tr>') + Object.entries(R.porTipo).map(([k, x]) => "<tr><td>" + esc(k) + "</td><td>" + x.n + "</td><td>" + (rs(x.v) || "R$ 0,00") + "</td></tr>").join("") + (L.length ? "</table>" : "") +
+    (Object.keys(porMes).length > 1 ? '<table class="tb" style="margin-top:8px"><tr><th>Mês</th><th>Quantidade</th><th>Valor pago</th></tr>' + Object.entries(porMes).sort().map(([k, x]) => "<tr><td>" + k.slice(5) + "/" + k.slice(0, 4) + "</td><td>" + x.n + "</td><td>" + (rs(x.v) || "R$ 0,00") + "</td></tr>").join("") + "</table>" : "") +
+    (L.length ? '<div class="bts" style="margin-top:10px"><button class="btn sec peq" data-a="uberCsv">Planilha das corridas do Uber</button></div>' : "") + "</div>";
 }
 function telaMotoboys() {
   // CVH: aba Motoboys (motos) e aba Fiorino (veículo utilitário) separadas; nas outras contas, só motoboys
@@ -758,6 +813,7 @@ function telaCfg() {
     (fio ? "" : trajCfgHtml(c.trajeto || {}, ad)) +
     '<label style="display:flex;gap:8px;color:var(--tinta);font-weight:600;margin-top:10px" style="display:flex;gap:8px;color:var(--tinta);font-weight:600"><input type="checkbox" id="cFotoAbast"' + (cv.fotoAbastecimento !== false ? " checked" : "") + "> Exigir foto do comprovante no abastecimento</label>" + (ad ? '<div class="bts" style="margin-top:12px"><button class="btn" data-a="cfgSalvar">Salvar</button></div>' : "<p class=\"nota\">Só o administrador altera.</p>") + "</div>";
 }
+const ABAS_CVH = [["moto", "Motoboys"], ["fio", "Fiorino"], ["uber", "Uber"], ["ped", "Pedidos do CVH"], ["dest", "Clínicas e destinos"], ["rel", "Relatórios"], ["cfg", "Configurações"]];
 const ABAS = [["hoje", "Rotas do dia"], ["ped", "Pedidos do CVH"], ["par", "Paradas"], ["reg", "Registros das rotas"], ["dest", "Clínicas e destinos"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["rel", "Relatórios"], ["moto", "Motoboys"], ["fio", "Fiorino"], ["cfg", "Configurações"]];
 function pintar() {
   if (!S.D) return;
@@ -765,11 +821,15 @@ function pintar() {
   const ext = S.D.conta && S.D.conta !== "cvh";
   // CVH: o combustível fica dentro das abas Motoboys e Fiorino (cada abastecimento no veículo certo); a DEA só tem motoboy e mantém a aba própria
   if (!ext && S.aba === "fuel") { S.aba = "moto"; S.motoV = "fuel"; }
+  // CVH: rotas do dia, paradas, registros e quilometragem ficam dentro da aba Motoboys (ou Fiorino)
+  if (!ext && ["hoje", "par", "reg", "km"].includes(S.aba)) { S.motoV = S.aba; S.aba = "moto"; }
+  if (ext && S.aba === "uber") S.aba = "hoje";
+  S.vf = null;
   // administrador do CVH: escolhe a conta que está vendo (CVH ou uma conta separada, como a DEA)
   const cts = [...new Set((S.D.contas || []).map((x) => x.conta))];
   const verConta = cts.length ? '<div class="filtros" style="margin:6px 0 0">' + ["cvh"].concat(cts).map((k) => '<button class="' + (S.D.conta === k ? "on" : "") + '" data-a="contaVer" data-v="' + esc(k) + '">' + esc(k.toUpperCase()) + "</button>").join("") + "</div>" : "";
-  $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + ABAS.filter(([k]) => !(ext && (k === "ped" || k === "fio")) && !(!ext && k === "fuel")).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
-    (S.fuelTipo = null, { hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, cfg: telaCfg }[S.aba] || telaHoje)();
+  $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + (ext ? ABAS.filter(([k]) => k !== "ped" && k !== "fio") : ABAS_CVH).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
+    (S.fuelTipo = null, { hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, uber: telaUber, cfg: telaCfg }[S.aba] || telaHoje)();
   tiqueRelogios();
 }
 /* links dos celulares (Mini Estação e Motoboy): sempre à mão para entrar, copiar ou enviar */
@@ -857,9 +917,16 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (ev.target.id === "veu") return fecharPedido(); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   try {
     if (a === "fechar") return fecharPedido();
-    if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); if (["par", "reg", "km", "fuel", "rel", "fio", "moto"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
+    if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); if (["par", "reg", "km", "fuel", "rel", "fio", "moto"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); }
+      if (["uber", "rel"].includes(v) && S.D.conta === "cvh" && !S.U) { S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); } return; }
     if (a === "seg") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
-    if (a === "consultar") { b.disabled = true; S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); return; }
+    if (a === "consultar") { b.disabled = true; const [P, U] = await Promise.all([trp("trpPeriodo", S.per.ini, S.per.fim), S.D.conta === "cvh" ? trp("trpUber", S.per.ini, S.per.fim) : null]); S.P = P; S.U = U; pintar(); return; }
+    if (a === "uberVer") return abrirUber(v);
+    if (a === "uberNova") return abrirUber("");
+    if (a === "uberSalvar") { b.disabled = true; try { const ch = b.dataset.v || ""; await trp("trpUberSalvar", Object.assign({ chave: ch, valor: $("#uVal").value, obs: $("#uObs").value, foto: S.uFoto || "" }, ch ? {} : { data: $("#uData").value, descricao: $("#uDesc").value, origem: $("#uOri").value, destino: $("#uDest").value, link: $("#uLink").value }));
+        S.uFoto = ""; fecharGaveta(); toast("Corrida salva."); S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
+    if (a === "uberApagar") { if (!b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar"; return; } await trp("trpUberApagar", v); fecharGaveta(); toast("Corrida apagada."); S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); return; }
+    if (a === "uberCsv") return uberCsv();
     if (a === "pNova") return abrirGaveta("Nova parada", formParada());
     if (a === "pVer") return abrirParada(v);
     if (a === "relDia") return abrirDia(v);
@@ -970,7 +1037,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "amBusca") { b.disabled = true; try { const r = await est("estAmostraBusca", b.dataset.id, { acao: v, via: (S.viaAm && S.viaAm[b.dataset.id]) || ((S.at.find((x) => x.id === b.dataset.id) || {}).amostra || {}).via || "uber", link: ($("#amUber") || {}).value || "", hora: ($("#amHora") || {}).value || "" }); const i = S.at.findIndex((x) => x.id === r.id); if (i >= 0) S.at[i] = r; pintar(); abrirAtendimento(r.id); toast(v === "transito" ? "Amostra em trânsito." : "A Intensivet foi avisada.", 4000); } catch (e) { toast(e.message || String(e), 7000); b.disabled = false; } return; }
   if (a === "hcPrep") return ponte("hemocalcPreparo", v);
   if (a === "cfgV") { S.cfgV = v; pintar(); return; }
-  if (a === "veicV") { if (S.D.conta === "cvh" && S.aba === "fio") S.fioV = v; else S.motoV = v; if (S.abF && S.abF.veic && !tipoFuelOk(S.abF.veic)) S.abF.veic = ""; pintar(); if ((v === "reg" || v === "fuel") && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
+  if (a === "veicV") { if (S.D.conta === "cvh" && S.aba === "fio") S.fioV = v; else S.motoV = v; if (S.abF && S.abF.veic && !tipoFuelOk(S.abF.veic)) S.abF.veic = ""; pintar(); if (["reg", "fuel", "par", "km"].includes(v) && !S.P) { S.P = await trp("trpPeriodo", S.per.ini, S.per.fim); pintar(); } return; }
   if (a === "fkm" || a === "fcar" || a === "tseg") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "mVeic") { b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
   if (a === "atNovo") { abrirGaveta("Novo atendimento", formAtendimento({})); ligarClinica(); return; }
@@ -999,7 +1066,7 @@ document.addEventListener("click", async (ev) => {
 
   } catch (e) { toast(e.message || String(e), 7000); } finally { if (b) b.disabled = false; }
 });
-window.CVH_VOLTAR = () => { if (S.sairJa || S.daHome) { S.sairJa = false; S.daHome = false; return false; } if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "hoje") { S.aba = "hoje"; pintar(); return true; } return false; };
+window.CVH_VOLTAR = () => { if (S.sairJa || S.daHome) { S.sairJa = false; S.daHome = false; return false; } if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } const cvh = S.D && S.D.conta === "cvh", inicio = cvh ? S.aba === "moto" && (S.motoV || "hoje") === "hoje" : S.aba === "hoje"; if (!inicio) { S.aba = cvh ? "moto" : "hoje"; if (cvh) S.motoV = "hoje"; pintar(); return true; } return false; };
 (async () => { try { await recarregar(); try { const c = await ponte("contexto"); if (c && c.abrirPedido) { S.aba = "ped"; S.daHome = !!c.daHome; pintar(); abrirAtendimento(c.abrirPedido); }
       // toque num aviso: abre o pedido ou a parada de que ele fala
       const it = String((c && c.item) || ""), ix = it.indexOf(":"); if (ix > 0) { const t = it.slice(0, ix), id = it.slice(ix + 1); if (t === "at") { S.aba = "ped"; pintar(); abrirAtendimento(id); } else if (t === "par") abrirParada(id); } } catch (_) {} const pode = () => { const ae = document.activeElement; return !document.hidden && !$("#gaveta").classList.contains("on") && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)); }; setInterval(() => { if (pode()) { const y = window.scrollY; recarregar().then(() => window.scrollTo(0, y)).catch(() => {}); } }, 25000); document.addEventListener("visibilitychange", () => { if (pode()) recarregar().catch(() => {}); }); } catch (e) { $("#app").innerHTML = '<div class="cx vazio">Não consegui abrir o módulo. ' + esc(e.message || String(e)) + "</div>"; } })();
