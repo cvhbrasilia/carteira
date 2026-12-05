@@ -503,7 +503,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261205205252">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261205205927">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1772,7 +1772,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205205252';
+  var VERSAO = '20261205205927';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -14157,17 +14157,30 @@ const ACOES = {
     b.disabled = true; try { await api('excluirRegistro', E.sessao, b.dataset.id); E.d.laudosReceptor = (E.d.laudosReceptor || []).filter(r => r.id !== b.dataset.id); fecharFolha(); toast('Laudo apagado. Ele fica na lixeira.'); laudosRecHome(); } catch (e) { b.disabled = false; toast(e.message, 6000); }
   },
   // junta a tipagem no laudo da prova de compatibilidade: o laudo da prova abre com a tipagem dentro (as duas como estavam), confere e salva; o laudo separado da tipagem é arquivado
+  // junta os dois laudos prontos, sem abrir de novo: os PDFs da tipagem e da prova de compatibilidade viram um laudo só (tipagem primeiro, a prova no fim);
+  // o laudo da prova fica com os PDFs juntos e o da tipagem é arquivado
   'ldr-juntar': async b => { const R = E.ldr, x = (R.lista || []).find(y => y.id === b.dataset.id), y = x && ldrParTipagem(R, x); if (!x || !y) return toast('Não achei o laudo da tipagem para juntar.', 5000);
-    const reg = id => (E.d.laudosReceptor || []).concat(E.d.registros || []).find(r => r.id === id), rp = reg(x.id), rt = reg(y.id), ep = rp && (rp.dados || {}).edicao, et = rt && (rt.dados || {}).edicao;
-    if (!ep || !ep.id || !et || !et.id) return toast('Um dos laudos é antigo e não pode ser reaberto. Envie os dois.', 7000);
-    b.disabled = true;
-    try { const [tp, tt] = await Promise.all([api('laudoEdicaoLer', E.sessao, ep.id), api('laudoEdicaoLer', E.sessao, et.id)]); const P = JSON.parse(tp.texto), T = JSON.parse(tt.texto);
-      if (!P.estado || P.estado.tipo !== 'compat' || !T.estado || !T.estado.t) throw new Error('Não consegui juntar estes laudos.');
-      P.estado.tip = T.estado.t; P.estado.fotos = Object.assign({}, T.estado.fotos || {}, P.estado.fotos || {}); P.graf = Object.assign({}, T.graf || {}, P.graf || {});
-      if (!P.estado.pedidoId && T.estado.pedidoId) P.estado.pedidoId = T.estado.pedidoId;
-      fecharFolha(); E.ldrJuntar = { arquivar: y.id }; const at = P.estado.pedidoId || ''; if (at) { E.fxVolta = at; E.fxLaudo = { id: at, teste: 'prova' }; }
-      E.laudoEdicao = { regId: x.id, texto: JSON.stringify(P) }; E.laudoReceptor = true; E.modulo = 'laudos'; abrirModulo('laudos', null);
-    } catch (e) { b.disabled = false; toast(e.message, 6000); } },
+    const rp = (E.d.laudosReceptor || []).find(r => r.id === x.id), rt = (E.d.laudosReceptor || []).find(r => r.id === y.id);
+    if (!rp || !rt || !x.a4 || !x.cel || !y.a4 || !y.cel) return toast('Os dois laudos precisam estar com os PDFs. Abra a lista de novo.', 6000);
+    if (!confirm('Juntar a tipagem e a prova de compatibilidade de ' + (x.paciente || 'este paciente') + ' num laudo só? O laudo separado da tipagem é arquivado.')) return;
+    b.disabled = true; b.textContent = 'Juntando…';
+    try { if (!window.PDFLib) await carregarScript(LIB_PDF); const { PDFDocument } = PDFLib;
+      const baixar = async id => { const r = await fetch(CVH_SERVIDOR.arquivo(id)); if (!r.ok) throw new Error('Não consegui abrir um dos PDFs.'); return new Uint8Array(await r.arrayBuffer()); };
+      const [tA4, pA4, tCel, pCel] = await Promise.all([baixar(y.a4), baixar(x.a4), baixar(y.cel), baixar(x.cel)]);
+      // A4: as folhas da tipagem e depois as da prova de compatibilidade
+      const a4 = await PDFDocument.create(); for (const src of [tA4, pA4]) { const d = await PDFDocument.load(src); (await a4.copyPages(d, d.getPageIndices())).forEach(pg => a4.addPage(pg)); }
+      // celular: página única contínua, a tipagem em cima e a prova embaixo, na mesma largura
+      const cel = await PDFDocument.create(), pgs = []; for (const src of [tCel, pCel]) { const d = await PDFDocument.load(src); for (const pg of d.getPages()) pgs.push(await cel.embedPage(pg)); }
+      const W = Math.max(...pgs.map(p => p.width)), alt = p => p.height * W / p.width, H = pgs.reduce((t, p) => t + alt(p), 0), pag = cel.addPage([W, H]); let yy = H;
+      for (const p of pgs) { const h = alt(p); yy -= h; pag.drawPage(p, { x: 0, y: yy, width: W, height: h }); }
+      const b64 = async doc => { const u8 = await doc.save(); let s2 = ''; for (let k = 0; k < u8.length; k += 0x8000) s2 += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000)); return btoa(s2); };
+      const nome = String(x.paciente || 'laudo').replace(/[^\w-]+/g, '_'), [fA4, fCel] = await Promise.all([api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_A4.pdf', 'application/pdf', await b64(a4), false), api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_celular.pdf', 'application/pdf', await b64(cel), false)]);
+      const dt = rt.dados || {}, tipD = dt.tipoLaudo === 'tipagem' ? dt.detalhe : (dt.detalhe || {}).tipagem, dp = Object.assign({}, rp.dados, { a4: fA4, cel: fCel, titulo: 'Tipagem sanguínea e prova de compatibilidade', juntadoCom: y.id, detalhe: Object.assign({}, (rp.dados || {}).detalhe || {}, tipD ? { tipagem: tipD } : {}) });
+      const salvo = await api('salvarRegistro', E.sessao, { id: rp.id, animalId: 'receptor', tipo: 'laudo', grupo: 'laudo', data: rp.data, proxima: '', vetId: rp.vetId || '', dados: dp });
+      Object.assign(rp, salvo || {}, { dados: dp });
+      await api('ldrArquivar', E.sessao, y.id);
+      E.ldr = null; fecharFolha(); toast('Laudos juntados. Envie o laudo da prova de compatibilidade: ele já tem a tipagem junto.', 7000); laudosRecHome(); ldrAbrir(x.id);
+    } catch (e) { b.disabled = false; b.textContent = 'Juntar com a tipagem'; toast(e.message, 7000); } },
   'ldr-arquivar': async b => { b.disabled = true; try { await api('ldrArquivar', E.sessao, b.dataset.id); fecharFolha(); toast('Laudo arquivado, sem envio.'); laudosRecHome(); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'ldr-enviar': async b => {
     const tel = $('#ldTel').value.trim(), em = $('#ldEmail').value.trim(), cli = !!($('#ldCli') && $('#ldCli').checked);
