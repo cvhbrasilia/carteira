@@ -939,5 +939,104 @@ window.CVH_TERMO_PCR = {
   }
 })();
 
+// Painel CVH em três línguas: português do Brasil (original), espanhol latino-americano e inglês americano.
+// As bandeiras ficam no canto de cima, à direita. A tradução troca só as frases da tela (as que estão no código); o que os usuários
+// digitam (nomes, endereços, observações) fica como está. O dicionário vem do servidor e fica guardado no aparelho.
+(function () {
+  if (window.CVH_I18N) return;
+  var DENTRO = window.self !== window.top, LS = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
+  var L = LS('cvh_lingua'); if (L !== 'es' && L !== 'en') L = 'pt';
+  var D = {}, pend = {}, tPend = 0, escrevendo = false, ORIG = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function carregar() { if (L === 'pt') { D = {}; return; } try { D = (JSON.parse(LS('cvh_i18n_' + L) || '{}').d) || {}; } catch (e) { D = {}; } }
+  carregar();
+  // chamada ao servidor: na página principal pela ligação; nos módulos (janelas dentro do painel) pela página principal
+  function chamar(fn, args) {
+    if (DENTRO) { try { if (window.top.CVH_I18N) return window.top.CVH_I18N._chamar(fn, args); } catch (e) {} return Promise.reject(new Error('sem servidor')); }
+    var api = (window.CVH_SERVIDOR || {}).api; if (!api) return Promise.reject(new Error('sem servidor'));
+    return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: fn, args: args }) }).then(function (r) { return r.text(); }).then(function (t) { var j = JSON.parse(t.trim()); if (!j.ok) throw new Error(j.erro || 'erro'); return j.r; });
+  }
+  function guardar(novo, em) { if (L === 'pt') return; var o = {}; try { o = JSON.parse(LS('cvh_i18n_' + L) || '{}'); } catch (e) { o = {}; } o.d = Object.assign(o.d || {}, novo); if (em) o.em = em; D = o.d; LS('cvh_i18n_' + L, JSON.stringify(o)); }
+  // um trecho de texto: a frase inteira; senão, cada pedaço entre separadores (·, :, números, parênteses)
+  var SEP = /(\s*(?:·|\||:|—|–|;|,|\(|\)|\/|‹|›|R\$|\d[\d.,:%/-]*|[.!?](?=\s))\s*)/;
+  function tr(t, anotar) {
+    if (L === 'pt' || !t) return t; var c = t.trim(); if (!c || !/[A-Za-zÀ-ÿ]{2}/.test(c)) return t;
+    if (D[c]) return t.replace(c, D[c]);
+    var partes = t.split(SEP), mudou = false;
+    for (var i = 0; i < partes.length; i += 2) { var p = partes[i], q = p.trim(); if (!q || !/[A-Za-zÀ-ÿ]{2}/.test(q)) continue; if (D[q]) { partes[i] = p.replace(q, D[q]); mudou = true; } else if (anotar && q.length < 400) pend[q] = 1; }
+    if (anotar && !mudou) pend[c] = 1;
+    if (anotar) agendar();
+    return mudou ? partes.join('') : t;
+  }
+  var PULA = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, svg: 1, SVG: 1 };
+  function pula(el) { for (var e = el; e && e.nodeType === 1; e = e.parentNode) { if (PULA[e.tagName] || e.isContentEditable || (e.classList && (e.classList.contains('notranslate') || e.classList.contains('cvh-bandeiras'))) || (e.hasAttribute && e.hasAttribute('data-sem-traducao'))) return true; } return false; }
+  function textoNo(n) {
+    if (pula(n.parentNode)) return;
+    var orig = ORIG ? ORIG.get(n) : n.__pt; if (orig == null || (n.nodeValue !== orig && n.nodeValue !== n.__tr)) { orig = n.nodeValue; if (ORIG) ORIG.set(n, orig); else n.__pt = orig; }
+    var t = tr(orig, true); if (t !== n.nodeValue) { escrevendo = true; n.nodeValue = t; n.__tr = t; escrevendo = false; }
+  }
+  var ATR = ['placeholder', 'title', 'aria-label'];
+  function atributos(el) {
+    if (pula(el)) return;
+    for (var i = 0; i < ATR.length; i++) { var a = ATR[i], v = el.getAttribute && el.getAttribute(a); if (!v) continue; var k = 'data-pt-' + a, o = el.getAttribute(k); if (o == null || (v !== o && v !== el.getAttribute('data-tr-' + a))) { o = v; el.setAttribute(k, o); } var t = tr(o, true); if (t !== v) { escrevendo = true; el.setAttribute(a, t); el.setAttribute('data-tr-' + a, t); escrevendo = false; } }
+    if (el.tagName === 'INPUT' && /^(button|submit)$/i.test(el.type) && el.value) { var o2 = el.getAttribute('data-pt-value') || el.value; el.setAttribute('data-pt-value', o2); var t2 = tr(o2, true); if (t2 !== el.value) el.value = t2; }
+  }
+  function percorrer(raiz) {
+    if (L === 'pt' || !raiz) return;
+    if (raiz.nodeType === 3) return textoNo(raiz);
+    if (raiz.nodeType !== 1 && raiz.nodeType !== 9 && raiz.nodeType !== 11) return;
+    if (raiz.nodeType === 1) { if (pula(raiz)) return; atributos(raiz); }
+    var w = document.createTreeWalker(raiz, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) { if (n.nodeType === 3) textoNo(n); else if (n.attributes && n.attributes.length) atributos(n); }
+  }
+  // frases que ainda não têm tradução: o servidor traduz uma vez (só as que estão no código das telas) e todos passam a usar
+  function agendar() { clearTimeout(tPend); tPend = setTimeout(pedir, 1200); }
+  var pedindo = false;
+  function pedir() {
+    if (L === 'pt' || pedindo) return; var lista = Object.keys(pend).filter(function (x) { return !D[x]; }).slice(0, 150); pend = {}; if (!lista.length) return;
+    pedindo = true; var l0 = L;
+    chamar('i18nTraduzir', [L, lista]).then(function (r) { if (l0 !== L) return; var d = (r && r.d) || {}; if (Object.keys(d).length) { guardar(d); percorrer(document.body); } }).catch(function () {}).then(function () { pedindo = false; });
+  }
+  function atualizar() {
+    if (L === 'pt' || DENTRO) return; var o = {}; try { o = JSON.parse(LS('cvh_i18n_' + L) || '{}'); } catch (e) {}
+    var l0 = L; chamar('i18nDicionario', [L, o.em || null]).then(function (r) { if (l0 !== L || !r) return; guardar(r.d || {}, r.em); percorrer(document.body); }).catch(function () {});
+  }
+  // avisos do navegador (alerta, confirmação, pergunta) também traduzidos
+  ['alert', 'confirm', 'prompt'].forEach(function (k) { var f = window[k]; if (!f) return; window[k] = function (m) { var a = Array.prototype.slice.call(arguments); if (typeof m === 'string') a[0] = m.split('\n').map(function (x) { return tr(x, true); }).join('\n'); return f.apply(window, a); }; });
+  var obs = null;
+  function ligar() {
+    if (L === 'pt' || obs || !document.body) return;
+    document.documentElement.lang = L === 'es' ? 'es-419' : 'en-US';
+    percorrer(document.body);
+    obs = new MutationObserver(function (M) { if (escrevendo) return; for (var i = 0; i < M.length; i++) { var m = M[i]; if (m.type === 'characterData') textoNo(m.target); else if (m.type === 'attributes') atributos(m.target); else for (var j = 0; j < m.addedNodes.length; j++) percorrer(m.addedNodes[j]); } });
+    obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATR.concat(['value']) });
+  }
+  // bandeiras no canto de cima, à direita (só na página principal, não dentro dos módulos)
+  var BAND = {
+    pt: '<svg viewBox="0 0 28 20"><rect width="28" height="20" rx="3" fill="#229E45"/><path d="M14 2.6 25.4 10 14 17.4 2.6 10z" fill="#F8E509"/><circle cx="14" cy="10" r="4.6" fill="#2B49A3"/><path d="M9.6 9.1c3-.9 6.2-.5 8.8 1.2" stroke="#fff" stroke-width=".9" fill="none"/></svg>',
+    es: '<svg viewBox="0 0 28 20"><rect width="28" height="20" rx="3" fill="#fff"/><path d="M3 0h6.33v20H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" fill="#006847"/><path d="M18.67 0H25a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-6.33z" fill="#CE1126"/><circle cx="14" cy="10" r="2.4" fill="#8C5A2B"/><path d="M11.6 11.4c1.4 1.3 3.4 1.3 4.8 0" stroke="#2E7D32" stroke-width=".8" fill="none"/></svg>',
+    en: '<svg viewBox="0 0 28 20"><defs><clipPath id="cvhUS"><rect width="28" height="20" rx="3"/></clipPath></defs><g clip-path="url(#cvhUS)"><rect width="28" height="20" fill="#fff"/>' + [0, 2, 4, 6, 8, 10, 12].map(function (k) { return '<rect y="' + (k * 20 / 13) + '" width="28" height="' + (20 / 13) + '" fill="#B22234"/>'; }).join('') + '<rect width="12" height="10.77" fill="#3C3B6E"/>' + [1.6, 4.3, 7, 9.7].map(function (y, r) { return [1.6, 4.4, 7.2, 10].map(function (x) { return '<circle cx="' + (x + (r % 2 ? 1.4 : 0)) + '" cy="' + (y * 0.95 + 0.5) + '" r=".55" fill="#fff"/>'; }).join(''); }).join('') + '</g></svg>'
+  };
+  var NOMES = { pt: 'Português', es: 'Español', en: 'English' };
+  function bandeiras() {
+    if (DENTRO || document.querySelector('.cvh-bandeiras') || !document.body || window.CVH_SEM_BANDEIRAS) return;
+    var st = document.createElement('style'); st.textContent = '.cvh-bandeiras{position:fixed;top:calc(8px + env(safe-area-inset-top));right:10px;z-index:9000;display:flex;gap:6px;padding:5px 7px;border-radius:999px;background:rgba(255,255,255,.88);box-shadow:0 2px 8px rgba(60,30,10,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}.cvh-bandeiras button{all:unset;cursor:pointer;width:28px;height:20px;border-radius:3px;opacity:.45;transition:opacity .15s,transform .15s;display:block}.cvh-bandeiras button.on{opacity:1;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #A83D3D}.cvh-bandeiras button:hover{opacity:1}.cvh-bandeiras svg{width:28px;height:20px;display:block}@media print{.cvh-bandeiras{display:none}}body.cvh-com-band .tela-home .topo{padding-right:120px}body:has(.fx-visor,.ci-cheio,.cam-ov,.leitor-ov) .cvh-bandeiras{display:none}';
+    document.head.appendChild(st);
+    var b = document.createElement('div'); b.className = 'cvh-bandeiras notranslate'; b.setAttribute('data-sem-traducao', '1');
+    b.innerHTML = ['pt', 'es', 'en'].map(function (k) { return '<button type="button" data-l="' + k + '" class="' + (k === L ? 'on' : '') + '" title="' + NOMES[k] + '" aria-label="' + NOMES[k] + '">' + BAND[k] + '</button>'; }).join('');
+    b.addEventListener('click', function (e) { var x = e.target.closest && e.target.closest('button[data-l]'); if (x) trocar(x.getAttribute('data-l')); });
+    document.body.appendChild(b); document.body.classList.add('cvh-com-band');
+  }
+  function trocar(l) {
+    if (l === L) return; LS('cvh_lingua', l === 'pt' ? null : l);
+    // voltar ao português recarrega a página (o texto original volta inteiro); entre espanhol e inglês troca na hora
+    if (l === 'pt' || L === 'pt') { location.reload(); return; }
+    L = l; carregar(); var bs = document.querySelectorAll('.cvh-bandeiras button'); for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-l') === L);
+    document.documentElement.lang = L === 'es' ? 'es-419' : 'en-US'; percorrer(document.body); atualizar();
+  }
+  window.CVH_I18N = { lingua: function () { return L; }, tr: function (t) { return tr(String(t || ''), true); }, trocar: trocar, _chamar: chamar };
+  function iniciar() { bandeiras(); ligar(); atualizar(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
+
 </script>
 </body></html>
