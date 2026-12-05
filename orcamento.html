@@ -58,7 +58,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205182216';
+  var VERSAO = '20261205184632';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -588,7 +588,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205182216">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205184632">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -757,7 +757,7 @@ async function atualizarTaxa() {
   try { const N = await srv("fxOrcVer", K); if (N.transporte && N.transporte.situacao !== "calculando") { O.itens = N.itens; O.transporte = N.transporte; O.clinica = N.clinica; if (!O.cadastro.clinicaConfirmada) O.cadastro.clinica = N.clinica; if (tela === "orcamento") pintar(); } } catch (_) {}
 }
 // esperando o link do banco: aparece sozinho quando o CVH anexar
-setInterval(async () => { if (document.hidden || tela !== "pago" || O.linkBanco || O.pagamentoConfirmado || ((O.resposta || {}).pagamento || {}).forma !== "credito") return; try { const n = await srv("fxOrcVer", K); if (n.linkBanco || n.pagamentoConfirmado) { O.linkBanco = n.linkBanco; O.pagamentoConfirmado = n.pagamentoConfirmado; pintar(); } } catch (_) {} }, 8000);
+setInterval(async () => { if (document.hidden || tela !== "pago" || O.linkBanco || O.pagamentoConfirmado || !["credito", "misto"].includes(((O.resposta || {}).pagamento || {}).forma)) return; try { const n = await srv("fxOrcVer", K); if (n.linkBanco || n.pagamentoConfirmado) { O.linkBanco = n.linkBanco; O.pagamentoConfirmado = n.pagamentoConfirmado; pintar(); } } catch (_) {} }, 8000);
 setInterval(atualizarTaxa, 15000); document.addEventListener("visibilitychange", atualizarTaxa);
 function pintarRecusa() {
   return topo() + '<div class="cx"><h2>Pode contar o motivo?</h2><p style="font-size:14.5px;margin:0 0 10px">Um toque já basta. Isso ajuda o CVH a melhorar.</p><div class="chips">' +
@@ -797,12 +797,35 @@ function pintarPagamento() {
   return topo() + '<div class="cx"><h2>Orçamento aceito ✓</h2><p style="margin:0;font-size:14.5px">Agora escolha como vai pagar. O pagamento é feito antes de o CVH buscar a amostra.</p>' + '<p class="aviso">O pagamento não é feito dentro deste link. O Pix vai para a chave CNPJ do CVH, que aparece aqui. O crédito em até 3 vezes é pago no banco Stone, por um botão que aparece aqui ' + (O.linkBancoPronto ? "assim que você escolher o crédito" : "assim que o CVH gerar o link de pagamento") + '.</p>' +
     '<div class="tot"><span>Total</span><span>' + R$(t) + "</span></div></div>" +
     '<div class="bts"><button class="btn" data-a="pix">Pix · ' + R$(pixValor(t)) + (descValor() > 0 ? '<br><small style="font-weight:600">desconto de ' + R$(descValor()) + '</small>' : "") + '</button><button class="btn sec" data-a="credito">Crédito em 3 vezes<br><small style="font-weight:600">3 × ' + R$(t / 3) + "</small></button></div>" +
+    '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="misto">Parte no Pix e parte no crédito</button></div>' +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
     '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="conferir">Voltar e conferir o orçamento</button></div>';
 }
+// parte no Pix e parte no crédito: o responsável escreve quanto do orçamento quer pagar no Pix; a porcentagem do desconto do Pix vale sobre essa parte e o resto vai no crédito
+let MX = null;
+const numBR = (v) => { v = String(v || "").replace(/[^\d.,]/g, ""); if (/,/.test(v)) v = v.replace(/\./g, "").replace(",", "."); else if (/\.\d{3}$/.test(v)) v = v.replace(/\./g, ""); return Math.round((+v || 0) * 100) / 100; };
+const pctPix = () => { const dc = (O.itens || []).find((x) => x.k === "desconto" && !x.removido); return dc ? +dc.pct || 0 : 10; };
+function mistoCalc(t, parte) { const dsc = Math.min(Math.round(parte * pctPix()) / 100, descValor()), cr = Math.round((t - parte) * 100) / 100; return { parte, cr, dsc, pix: Math.round((parte - dsc) * 100) / 100 }; }
+function mistoResumo() { const t = O.resposta.total || total(), m = mistoCalc(t, MX); if (!(MX >= 1 && MX <= t - 1)) return '<p class="erro" style="margin:8px 0 0">Escolha no Pix um valor maior que zero e menor que o total de ' + R$(t) + ".</p>";
+  return '<div class="tot" style="margin-top:10px"><span>No Pix, com ' + (Math.round(m.dsc / m.parte * 1000) / 10).toLocaleString("pt-BR") + '% de desconto</span><span>' + R$(m.pix) + '</span></div>' + (m.dsc > 0 ? '<p style="font-size:13.5px;color:var(--tinta2);margin:2px 0 8px">' + R$(m.parte) + " menos o desconto de " + R$(m.dsc) + "</p>" : "") +
+    '<div class="tot"><span>No crédito, o restante</span><span>' + R$(m.cr) + '</span></div><p style="font-size:13.5px;color:var(--tinta2);margin:2px 0 8px">Até 3 vezes de ' + R$(m.cr / 3) + ". O CVH envia o link desse valor.</p>" +
+    '<div class="tot"><span>Total a pagar</span><span>' + R$(m.pix + m.cr) + "</span></div>"; }
+function pintarMisto() {
+  const t = O.resposta.total || total(); if (MX == null) MX = Math.round(t / 2 * 100) / 100;
+  return topo() + '<div class="cx"><h2>Parte no Pix e parte no crédito</h2><p style="margin:0;font-size:14.5px">Escreva quanto do orçamento (' + R$(t) + ') você quer pagar no Pix. Essa parte tem o desconto do Pix, e o restante vai no crédito.</p>' +
+    '<label for="m_pix">Quanto vai no Pix</label><input type="text" inputmode="decimal" id="m_pix" value="' + MX.toFixed(2).replace(".", ",") + '"><div id="m_res">' + mistoResumo() + "</div></div>" +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
+    '<div class="bts"><button class="btn sec" data-a="trocar">Voltar</button><button class="btn" data-a="mistoOk">Confirmar</button></div>';
+}
+document.addEventListener("input", (ev) => { if (ev.target && ev.target.id === "m_pix") { MX = numBR(ev.target.value); const r = $("#m_res"); if (r) r.innerHTML = mistoResumo(); } });
 function pintarPago() {
   const p = O.resposta.pagamento || {};
   if (O.pagamentoConfirmado) return topo() + '<div class="cx"><h2>Pagamento confirmado ✓</h2><p style="margin:0">O CVH já está cuidando do atendimento. Você recebe as próximas informações pelo WhatsApp.</p></div>';
+  if (p.forma === "misto") return topo() + '<div class="cx"><h2>Pagamento em duas partes</h2><p style="margin:0">No Pix, já com o desconto, <b>' + R$(p.pix) + '</b>. No crédito, até 3 vezes, <b>' + R$(p.credito) + "</b>.</p></div>" +
+    '<div class="cx"><h2>1. Pix · ' + R$(p.pix) + "</h2>" + (O.pix ? '<label>Chave Pix do CVH (CNPJ)</label><div class="pix" id="pix">' + esc(O.pix) + '</div><div class="bts" style="grid-template-columns:1fr"><button class="btn" data-a="copiar">Copiar a chave</button></div>' : '<p class="aviso">O CVH envia a chave Pix pelo WhatsApp.</p>') + "</div>" +
+    '<div class="cx"><h2>2. Crédito · ' + R$(p.credito) + "</h2>" + (O.linkBanco ? '<p style="margin:0">Até 3 vezes no crédito, pelo banco Stone.</p><div class="bts" style="grid-template-columns:1fr;margin-top:12px"><a class="btn" href="' + esc(O.linkBanco) + '" target="_blank" rel="noopener">Pagar no banco Stone</a></div>' : '<p style="margin:0">Estamos gerando o seu link de pagamento pelo banco Stone. Aguarde um instante nesta página. Assim que o link ficar pronto, ele aparece aqui e também enviamos pelo WhatsApp.</p>') + "</div>" +
+    '<p style="font-size:14px;color:var(--tinta2);margin:0 4px 12px">Depois de pagar as duas partes, mande os comprovantes pelo WhatsApp do CVH. Assim que o pagamento for confirmado, seguimos com o atendimento.</p>' +
+    '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="trocar">Mudar a forma de pagamento</button></div>';
   if (p.forma === "credito" && O.linkBanco) return topo() + '<div class="cx"><h2>Pagamento no crédito</h2><p style="margin:0">Até 3 vezes no crédito, total de <b>' + R$(p.valor) + '</b>, pelo banco Stone.</p><div class="bts" style="grid-template-columns:1fr;margin-top:12px"><a class="btn" href="' + esc(O.linkBanco) + '" target="_blank" rel="noopener">Pagar no banco Stone</a></div><p style="margin:10px 0 0">Depois de pagar, envie o comprovante pelo WhatsApp do CVH para confirmarmos e seguirmos com o atendimento.</p></div>' +
     '<div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="trocar">Prefiro pagar no Pix</button></div>';
   if (p.forma === "credito") return topo() + '<div class="cx"><h2>Link de pagamento pedido ✓</h2><p style="margin:0">Estamos gerando o seu link de pagamento pelo banco Stone (3 vezes no crédito, ' + R$(p.valor) + "). Aguarde um instante nesta página. Assim que o link ficar pronto, ele aparece aqui para você pagar e também enviamos pelo WhatsApp.</p><p style=\"margin:10px 0 0\">Assim que o pagamento for feito, envie o comprovante para confirmarmos e seguirmos com o atendimento.</p></div>" +
@@ -814,7 +837,7 @@ function pintarPago() {
 let telaAnt = "";
 function pintar() {
   const y = window.scrollY, mesma = telaAnt === tela; telaAnt = tela;
-  $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "taxa" ? pintarTaxa() : tela === "semtestes" ? pintarSemTestes() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "pago" ? pintarPago() :
+  $("#app").innerHTML = tela === "orcamento" ? pintarOrcamento() : tela === "recusa" ? pintarRecusa() : tela === "taxa" ? pintarTaxa() : tela === "semtestes" ? pintarSemTestes() : tela === "cadastro" ? pintarCadastro() : tela === "pagamento" ? pintarPagamento() : tela === "misto" ? pintarMisto() : tela === "pago" ? pintarPago() :
     topo() + '<div class="cx"><h2>Orçamento encerrado</h2><p style="margin:0">Obrigado por responder. Se mudar de ideia, fale com o CVH pelo WhatsApp.</p></div>';
   if (tela === "cadastro") setTimeout(atencao, 60);
   { const cc = $("#c_clinica"), ce = $("#cliEnd"); if (cc && ce) cc.addEventListener("input", () => { ce.hidden = cc.value.trim().toLowerCase() !== String(O.clinica || "").trim().toLowerCase(); }); }
@@ -904,7 +927,10 @@ document.addEventListener("click", async (e) => {
     return pintar();
   }
   if (a === "pix" || a === "credito") { b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "pagamento", forma: a }); O.resposta.pagamento = { forma: a, valor: r.pagamento.valor }; if (r.pagamento.linkBanco) O.linkBanco = r.pagamento.linkBanco; tela = "pago"; } catch (x) { erro = x.message; } return pintar(); }
-  if (a === "trocar") { tela = "pagamento"; return pintar(); }
+  if (a === "misto") { erro = ""; tela = "misto"; return pintar(); }
+  if (a === "mistoOk") { const t = O.resposta.total || total(); if (!(MX >= 1 && MX <= t - 1)) { erro = "Escolha no Pix um valor maior que zero e menor que o total de " + R$(t) + "."; return pintar(); }
+    b.disabled = true; erro = ""; try { const r = await srv("fxOrcResponder", K, { acao: "pagamento", forma: "misto", pixParte: MX }); O.resposta.pagamento = { forma: "misto", valor: r.pagamento.valor, pix: r.pagamento.pix, credito: r.pagamento.credito }; if (r.pagamento.linkBanco) O.linkBanco = r.pagamento.linkBanco; tela = "pago"; } catch (x) { erro = x.message; b.disabled = false; } return pintar(); }
+  if (a === "trocar") { erro = ""; tela = "pagamento"; return pintar(); }
   if (a === "conferir") { tela = "cadastro"; return pintar(); }
   if (a === "copiar") { try { await navigator.clipboard.writeText(O.pix.replace(/\s*\(chave de teste\)$/, "")); b.textContent = "Chave copiada ✓"; } catch (_) { b.textContent = "Selecione e copie a chave"; } }
 });
