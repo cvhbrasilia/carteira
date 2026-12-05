@@ -187,10 +187,11 @@ function pintarCls() {
   const b = $("#vBuscaCl"); if (b) b.oninput = () => { S.qc = b.value; const pos = b.selectionStart; pintarCls(); const n = $("#vBuscaCl"); n.focus(); n.setSelectionRange(pos, pos); };
 }
 function form(c) {
+  mapaLido = "";
   c = c || { ativo: true, tipo: TIPOS[0] }; S.ed = c.id || null; S.vets = (c.vets || []).map((v) => Object.assign({}, v));
   const campo = (id, rot, val, tipo) => '<label>' + rot + '</label><input type="' + (tipo || "text") + '" id="' + id + '" value="' + esc(val || "") + '">';
   abrirGaveta(c.id ? c.nome : "Nova clínica", (S.D.pode ? "" : '<p class="nota">Seu usuário só consulta o cadastro.</p>') + campo("cNome", "Nome", c.nome) + '<label>Tipo</label><select id="cTipo">' + TIPOS.map((t) => "<option" + (t === c.tipo ? " selected" : "") + ">" + t + "</option>").join("") + "</select>" +
-    campo("cEnd", "Endereço", c.endereco) + campo("cBairro", "Bairro ou cidade", c.bairro) + campo("cCep", "CEP", c.cep).replace("<input ", "<input inputmode=\"numeric\" ") + '<label>Link do Google Maps</label><input type="url" id="cMaps" placeholder="https://maps.app.goo.gl/..." value="' + esc(c.maps || "") + '"><p class="nota" style="margin:4px 0 0">No Google Maps, abra o local, toque em Compartilhar e copie o link.' + (c.lat != null ? ' <b>Ponto da rota marcado.</b> <a href="https://www.google.com/maps?q=' + c.lat + "," + c.lng + '" target="_blank" rel="noopener">Ver no mapa</a>' : "") + "</p>" + campo("cTel", "Telefone", c.telefone, "tel") + campo("cEmail", "E-mail", c.email, "email") + campo("cContato", "Pessoa de contato", c.contato) + campo("cCnpj", "CNPJ", c.cnpj) +
+    campo("cEnd", "Endereço", c.endereco) + campo("cBairro", "Bairro ou cidade", c.bairro) + campo("cCep", "CEP", c.cep).replace("<input ", "<input inputmode=\"numeric\" ") + '<label>Link do Google Maps</label><div style="display:flex;gap:8px"><input type="text" inputmode="url" id="cMaps" placeholder="https://maps.app.goo.gl/..." value="' + esc(c.maps || "") + '" style="flex:1;min-width:0">' + (S.D.pode ? '<button type="button" class="btn sec peq" id="cMapsLer" style="flex:none">Ler o link</button>' : "") + "</div>"<p class="nota" style="margin:4px 0 0">No Google Maps, abra o local, toque em Compartilhar e copie o link.' + (c.lat != null ? ' <b>Ponto da rota marcado.</b> <a href="https://www.google.com/maps?q=' + c.lat + "," + c.lng + '" target="_blank" rel="noopener">Ver no mapa</a>' : "") + "</p>" + campo("cTel", "Telefone", c.telefone, "tel") + campo("cEmail", "E-mail", c.email, "email") + campo("cContato", "Pessoa de contato", c.contato) + campo("cCnpj", "CNPJ", c.cnpj) +
     '<label>Médicos veterinários</label><div id="cVets"></div>' + (S.D.pode ? '<button class="btn sec peq" data-a="vetMais" style="margin-top:6px">Acrescentar médico veterinário</button>' : "") +
     '<label>Observação</label><textarea id="cObs" rows="3" style="width:100%">' + esc(c.obs || "") + "</textarea>" +
     '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="cAtivo"' + (c.ativo !== false ? " checked" : "") + "> Clínica ativa</label>" +
@@ -253,14 +254,22 @@ function pintarVets() { const el = $("#cVets"); if (!el) return; el.innerHTML = 
     // escolheu um médico veterinário já cadastrado: completa o CRMV e o telefone e liga ao cadastro dele
     if (x.dataset.v === "nome") { const m = (S.D.vets || []).find((y) => semAc(y.nome).trim() === semAc(x.value).trim()); if (m && V.id !== m.id) { V.id = m.id; V.crmv = m.crmv || V.crmv; V.telefone = m.telefone || V.telefone; pintarVets(); } else if (!m && V.id) V.id = ""; } }); }
 // colar o link do Google Maps preenche nome, endereço, bairro e CEP que estiverem vazios
-document.addEventListener("change", async (ev) => {
-  const i = ev.target; if (!i || i.id !== "cMaps" || !i.value.trim() || !S.D.pode) return;
+// lê assim que cola (sem precisar sair do campo) ou pelo botão "Ler o link"
+let mapaLido = "";
+document.addEventListener("paste", (ev) => { if (ev.target && ev.target.id === "cMaps") setTimeout(() => lerMapa(ev.target), 50); });
+document.addEventListener("input", (ev) => { const i = ev.target; if (i && i.id === "cMaps" && /https?:\/\/\S+/.test(i.value)) { clearTimeout(lerMapa.t); lerMapa.t = setTimeout(() => lerMapa(i), 600); } });
+document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest("#cMapsLer"); if (b) { mapaLido = ""; lerMapa($("#cMaps")); } });
+document.addEventListener("change", (ev) => { if (ev.target && ev.target.id === "cMaps") lerMapa(ev.target); });
+async function lerMapa(i) {
+  // o Compartilhar do Google Maps no iPhone copia nome, endereço e link juntos: fica só o link
+  if (i) { const m = /https?:\/\/\S+/.exec(i.value || ""); if (m && m[0] !== i.value.trim()) i.value = m[0]; }
+  if (!i || !i.value.trim() || !S.D.pode || mapaLido === i.value.trim()) return; mapaLido = i.value.trim();
   toast("Buscando o endereço pelo mapa…", 6000);
   try { const r = await trp("cliEnderecoDoMapa", i.value.trim()), ok = [];
     for (const [id, k, rot] of [["cNome", "nome", "nome"], ["cEnd", "endereco", "endereço"], ["cBairro", "bairro", "bairro"], ["cCep", "cep", "CEP"]]) { const el = $("#" + id); if (el && !el.value.trim() && r[k]) { el.value = r[k]; el.style.background = "#FFF6DC"; ok.push(rot); } }
     toast(ok.length ? "Preenchido pelo mapa: " + ok.join(", ") + ". Confira antes de salvar." : "O mapa não trouxe nada novo para os campos vazios.", 7000);
-  } catch (e) { toast(e.message, 7000); }
-});
+  } catch (e) { mapaLido = ""; toast(e.message, 7000); }
+}
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "fechar") return fecharGaveta();
