@@ -502,7 +502,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261205184632">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261205190227">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1771,7 +1771,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205184632';
+  var VERSAO = '20261205190227';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11276,20 +11276,22 @@ function telaHemoIA() {
 function valoresDoTexto(tx) {
   // rótulo numa linha e ": valor" na seguinte (ou "Rótulo :" e o valor embaixo) viram uma linha só
   const t = String(tx || '').normalize('NFC').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*(?=:)/g, ' ').replace(/:\s*\n/g, ': ');
-  const NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
-  const num = x => { x = String(x); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x)) x = x.replace(/\./g, '').replace(',', '.'); else x = x.replace(',', '.'); const n = parseFloat(x); return isNaN(n) ? null : n; };
-  const achar = (rotulos, min, max, mil) => {
+  // "0.289" é decimal (laudo em inglês), não milhar
+  const NUM = '([1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
+  const num = x => { x = String(x); if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(x)) x = x.replace(/\./g, '').replace(',', '.'); else x = x.replace(',', '.'); const n = parseFloat(x); return isNaN(n) ? null : n; };
+  // conv: unidade do sistema internacional dos laudos em inglês (hematócrito em L/L, hemoglobina e CHCM em g/L)
+  const achar = (rotulos, min, max, mil, conv) => {
     for (const r of rotulos) {
       const re = new RegExp(r + '[^\\d\\n]{0,80}?' + NUM, 'gi'); let m;
-      while ((m = re.exec(t))) { let v = num(m[m.length - 1]); if (v == null) continue; if (mil === 'M' && v >= 1e5) v = v / 1e6; else if (mil === true && v >= 1000) v = v / 1000; if (v >= min && v <= max) return Math.round(v * 100) / 100; }
+      while ((m = re.exec(t))) { let v = num(m[m.length - 1]); if (v == null) continue; if (mil === 'M' && v >= 1e5) v = v / 1e6; else if (mil === true && v >= 1000) v = v / 1000; if (conv && !(v >= min && v <= max)) { const c = conv(v); if (c != null) v = c; } if (v >= min && v <= max) return Math.round(v * 100) / 100; }
     }
     return null;
   };
   const V = {
-    ht: achar(['hemat[óo]crito', 'ha?ematocrit', '\\bht\\b', '\\bhct\\b', 'volume globular(?!\\s*m[ée]dio)', '\\bvg\\b(?!m)', '\\bpcv\\b'], 0.5, 80),
-    hb: achar(['hemoglobina(?!\\s*corp)(?!\\s*glob)', '(?<!reticulocyte\\s{0,3})(?<!corpuscular\\s{0,3})ha?emoglobin(?!a)(?!\\s*conc)', '\\bhgb\\b', '\\bhb\\b(?!\\s*corp)'], 1, 26),
+    ht: achar(['hemat[óo]crito', 'ha?ematocrit', '\\bht\\b', '\\bhct\\b', 'volume globular(?!\\s*m[ée]dio)', '\\bvg\\b(?!m)', '\\bpcv\\b'], 0.5, 80, false, v => v > 0.02 && v < 0.9 && /\bL\/L\b/.test(t) ? v * 100 : null),
+    hb: achar(['hemoglobina(?!\\s*corp)(?!\\s*glob)', '(?<!reticulocyte\\s{0,3})(?<!corpuscular\\s{0,3})ha?emoglobin(?!a)(?!\\s*conc)', '\\bhgb\\b', '\\bhb\\b(?!\\s*corp)'], 1, 26, false, v => v >= 10 && v <= 260 && /\bg\/L\b/.test(t) ? v / 10 : null),
     vcm: achar(['\\bvcm\\b', '\\bv\\.\\s?c\\.\\s?m\\.?', '\\bvgm\\b', '\\bv\\.\\s?g\\.\\s?m\\.?', '\\bmcv\\b', 'volume corpuscular', 'volume globular m[ée]dio'], 30, 120),
-    chcm: achar(['\\bchcm\\b', '\\bc\\.\\s?h\\.\\s?c\\.\\s?m\\.?', '\\bchgm\\b', '\\bc\\.\\s?h\\.\\s?g\\.\\s?m\\.?', '\\bmchc\\b', 'concentra[çc][ãa]o de hemoglobina (?:corpuscular|globular)'], 15, 50),
+    chcm: achar(['\\bchcm\\b', '\\bc\\.\\s?h\\.\\s?c\\.\\s?m\\.?', '\\bchgm\\b', '\\bc\\.\\s?h\\.\\s?g\\.\\s?m\\.?', '\\bmchc\\b', 'concentra[çc][ãa]o de hemoglobina (?:corpuscular|globular)'], 15, 50, false, v => v >= 150 && v <= 500 && /\bg\/L\b/.test(t) ? v / 10 : null),
     hemacias: achar(['hem[áa]cias', 'eritr[óo]citos', '\\brbc\\b', 'red blood cells', 'erythrocytes'], 0.3, 15, 'M'),
     hcm: achar(['\\bhcm\\b', '\\bh\\.\\s?c\\.\\s?m\\.?', '\\bhgm\\b', '\\bmch\\b(?!c)', 'hemoglobina (?:corpuscular|globular) m[ée]dia'], 8, 40),
     rdw: achar(['\\brdw(?:-cv)?\\b', 'amplitude de distribui[çc][ãa]o'], 5, 40),
@@ -11327,6 +11329,8 @@ function pacienteDoTextoEN(t) {
       const sem = ate(l2, ROT), suf = sem.search(/\b(?:ss|ltda|me|eireli|s\/?a|epp)\b/i);
       if (suf > 0) { dono += ' ' + sem.slice(0, suf); cli += ' ' + sem.slice(suf); } else if (suf < 0 && /^[A-ZÀ-Ú\s]+$/.test(sem) && sem.split(/\s+/).length <= 4) dono += ' ' + sem;
     }
+    // a coluna da clínica colada no nome ("MARILEIDE A M da Silva Leite Clinica Veterin"): o responsável vem em maiúsculas; da primeira inicial solta ou palavra com minúscula em diante é a clínica
+    if (/[a-zà-ú]/.test(dono)) { const pw = dono.trim().split(/\s+/), k = pw.findIndex((x, i) => i > 0 && (/[a-zà-ú]/.test(x) || /^[A-ZÀ-Ú]\.?$/.test(x))); if (k > 0) { cli = pw.slice(k).join(' ') + ' ' + cli; dono = pw.slice(0, k).join(' '); } }
     P.responsavel = dono.replace(/\s+/g, ' ').trim();
     P.clinica = cli.replace(/\b(?:ss|ltda|me|eireli|s\/?a|epp)\b\.?/gi, '').replace(/\s+/g, ' ').trim();
   }
