@@ -2638,6 +2638,8 @@ async function lerArquivos(files) {
       if (rawF) { let o = null; try { o = JSON.parse(rawF); } catch (e) { /* ficha ilegível */ } if (o && o.dados) { processarItens(f.name, hash, null, exameDaFicha(o.dados)); continue; } }
       // laudo de tipagem feito no painel (A4 ou celular): os dados vêm do arquivo laudo-cvh.json que vai dentro do PDF
       { let d = null; try { const at = await doc.getAttachments(), lista = at instanceof Map ? [...at.values()] : Object.values(at || {}); const a = lista.find((x) => /laudo-cvh\.json$/i.test((x && x.filename) || "")) || (at && !(at instanceof Map) && at["laudo-cvh.json"]); const ent = at instanceof Map ? [...at.entries()].find(([, x]) => x === a) : null, cont = a && (a.content || (ent && doc.getAttachmentContent ? await doc.getAttachmentContent(ent[0]) : null)); if (cont) d = JSON.parse(new TextDecoder().decode(cont)); } catch (_) { d = null; }
+        if (d && (d.tipoLaudo === "fiv" || d.tipoLaudo === "coombs")) { const dt = d.detalhe || {}, ex = exameTesteDeLaudo({ id: d.codigo || hash.slice(0, 12), tipo: d.tipoLaudo, data: (d.exame || {}).data, fiv: dt.fiv, felv: dt.felv, res: dt.res, grau: dt.grau, kit: dt.nome || "", metodo: dt.metodo || dt.tipoTeste || "", cab: { nome: (d.paciente || {}).nome || "", especie: (d.paciente || {}).especie || "", raca: (d.paciente || {}).raca || "" } });
+          if (ex) { if (estado.exames.some((e) => e.chave === ex.chave || (e.fonte === "laudo" && e.data === ex.data && e.equip === ex.equip))) { mensagem("info", `${f.name} é o mesmo laudo já incluído e não entrou de novo.`); continue; } processarItens(f.name, hash, null, ex); continue; } }
         const t = d && (d.tipoLaudo === "tipagem" ? d.detalhe : d.tipoLaudo === "compat" ? (d.detalhe || {}).tipagem : null);
         if (t) { const ex = exameTipagemDeLaudo({ id: d.codigo || hash.slice(0, 12), data: (d.exame || {}).data, dea1: t.dea1, dal: t.dal, grupo: t.grupo || "", metodoGato: t.metodoGato || "", gato: /felin/i.test((d.paciente || {}).especie || ""), cab: { nome: (d.paciente || {}).nome || "", especie: (d.paciente || {}).especie || "", raca: (d.paciente || {}).raca || "", sexo: (d.paciente || {}).sexo || "", idade: (d.paciente || {}).idade || "", chip: (d.paciente || {}).microchip || "" } });
           if (ex) { if (estado.exames.some((e) => e.chave === ex.chave || (e.fonte === "laudo" && e.data === ex.data && JSON.stringify(e.tipagem) === JSON.stringify(ex.tipagem)))) { mensagem("info", `${f.name} é o mesmo laudo de tipagem já incluído e não entrou de novo.`); continue; }
@@ -2714,6 +2716,24 @@ async function imagemPocos(partes) {
 async function pocosDaFoto(url) {
   const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
   const r = acharPocosDal(im); return r ? imagemPocos(r.map((q) => Object.assign({ img: im }, q))) : null;
+}
+// laudo de teste rápido do CVH (FIV e FeLV, Coombs direto) pelos dados do laudo: do painel ou do arquivo laudo-cvh.json dentro do PDF
+const TIT_TESTE = { fiv: "Teste rápido FIV e FeLV", coombs: "Coombs direto" };
+function exameTesteDeLaudo(L) {
+  const iso = String(L.data || "").match(/^(\d{4})-(\d{2})-(\d{2})/), data = iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : normalizarData(L.data);
+  if (!dataValida(data)) return null;
+  const tit = TIT_TESTE[L.tipo], mt = [String(L.metodo || "").replace(/\s*\(?ALVEDIA LAB TEST\)?\.?$/i, "").trim(), L.kit].filter(Boolean).join(" · "), quali = [];
+  const q = (alvo, r) => { if (String(r || "").trim()) quali.push({ grupo: "Sorologias e testes rápidos", alvo, titulo: tit, res: resultadoQuali(r), lab: "CVH", metodo: mt, det: "" }); };
+  if (L.tipo === "fiv") { q("FIV", L.fiv); q("FeLV", L.felv); }
+  if (L.tipo === "coombs") q("Coombs direto", String(L.res || "") + (/^p/i.test(L.res || "") && L.grau ? " " + L.grau : ""));
+  if (!quali.length) return null;
+  return { lab: "CVH", equip: tit, fonte: "laudo", valores: {}, pct: {}, refs: {}, refsPct: {}, avisos: [], quali, fotos: [], data, hora: "", numero: "", chave: "TR" + L.id,
+    cab: Object.assign({ nome: estado.animal.nome || "", idade: "", especie: estado.animal.especie || "", sexo: estado.animal.sexo || "", raca: estado.animal.raca || "", chip: "", responsavel: "", vet: "", registro: "" }, L.cab || {}) };
+}
+async function fotoTesteLaudo(e, url) {
+  const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+  const foto = { titulo: e.equip, inteira: url, w: im.naturalWidth, h: im.naturalHeight, corte: { x: 0, y: 0, w: 1, h: 1 }, alinhado: true };
+  await aplicarCorte(foto); (e.fotos || (e.fotos = [])).push(foto);
 }
 // laudo de tipagem do CVH (DEA 1, DAL ou grupo felino) pelos dados do laudo: do painel ou do arquivo laudo-cvh.json dentro do PDF
 function exameTipagemDeLaudo(L) {
@@ -4222,6 +4242,20 @@ async function lerHistorico(doc, nome) {
         } catch (e) { /* ficha incompleta: segue com as outras */ }
       }
       if (n) mensagem("info", n > 1 ? `${n} fichas de doação da carteira entraram no histórico.` : "1 ficha de doação da carteira entrou no histórico.");
+      revisarExames(); aplicarCadastro(); atualizar();
+    }
+    // laudos de teste rápido do CVH salvos no painel (FIV e FeLV, Coombs direto): entram pelos dados do próprio laudo, com a foto do teste
+    if ((ctx.testesLaudo || []).length) {
+      let n = 0;
+      for (const L of ctx.testesLaudo) {
+        try {
+          const ex = exameTesteDeLaudo(L); if (!ex) continue;
+          if (estado.exames.some((e) => e.chave === ex.chave)) continue;
+          const e = processarItens(ex.equip + " de " + ex.data, "laudo-teste-" + L.id, null, ex); if (!e) continue; n++;
+          for (const fo of L.fotos || []) { try { const r = await ponte("lerPdf", fo.id); await fotoTesteLaudo(e, "data:image/jpeg;base64," + r.base64); } catch (_) { /* foto fora do Drive: segue sem ela */ } }
+        } catch (e) { /* laudo incompleto: segue com os outros */ }
+      }
+      if (n) mensagem("info", n > 1 ? `${n} laudos de teste rápido do painel entraram no histórico.` : "1 laudo de teste rápido do painel entrou no histórico.");
       revisarExames(); aplicarCadastro(); atualizar();
     }
     // laudos de tipagem do CVH salvos no painel: entram pelos dados do próprio laudo (resultado, cruzes, método e fotos)
