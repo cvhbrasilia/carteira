@@ -58,7 +58,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205002007';
+  var VERSAO = '20261205002137';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -489,7 +489,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205002007">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205002137">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Acompanhar pedido · CVH</title>
 <style>
@@ -538,7 +538,29 @@ const p2 = (n) => String(n).padStart(2, "0");
 const hora = (iso) => { if (!iso) return ""; const d = new Date(iso); return isNaN(d) ? "" : p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + " às " + p2(d.getHours()) + ":" + p2(d.getMinutes()); };
 const T = new URLSearchParams(location.search).get("p") || "";
 const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
+// e-mails para onde os laudos foram enviados, com a opção de avisar que o e-mail está errado
+let EM_ABERTO = false, EM_MSG = "";
+function emailsHtml(l) {
+  const E = l.emails || []; if (!E.length) return "";
+  const quem = (d) => (d === "clinica" ? "a clínica" : "o responsável");
+  return '<p style="margin:10px 0 0;font-size:14px;line-height:1.45;color:#6b5a52">Também enviado por e-mail para ' + E.map((e) => quem(e.destino) + " (" + esc(e.email) + ")").join(" e ") + ".</p>" +
+    (EM_MSG ? '<p style="margin:8px 0 0;font-weight:700;color:#5E7D4F">' + esc(EM_MSG) + "</p>" : "") +
+    (EM_ABERTO ? '<div id="emF" style="margin-top:10px;display:grid;gap:8px">' + (E.length > 1 ? '<select id="emD" style="padding:10px;border-radius:10px;border:1px solid #C6B098;font:inherit">' + E.map((e) => '<option value="' + e.destino + '">E-mail d' + (e.destino === "clinica" ? "a clínica" : "o responsável") + "</option>").join("") + "</select>" : '<input type="hidden" id="emD" value="' + E[0].destino + '">') +
+      '<input id="emA" type="email" placeholder="e-mail certo" autocomplete="email" style="padding:10px;border-radius:10px;border:1px solid #C6B098;font:inherit"><input id="emB" type="email" placeholder="repita o e-mail certo" autocomplete="off" style="padding:10px;border-radius:10px;border:1px solid #C6B098;font:inherit">' +
+      '<p id="emErr" style="margin:0;color:#A83D3D;font-weight:700"></p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" id="emX" style="padding:12px;border-radius:12px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;font-weight:700;font:inherit">Cancelar</button><button type="button" id="emOk" style="padding:12px;border-radius:12px;border:0;background:#A83D3D;color:#fff;font-weight:700;font:inherit">Enviar para o e-mail certo</button></div></div>'
+      : '<button type="button" id="emErrado" style="margin-top:8px;background:none;border:0;padding:0;color:#A83D3D;text-decoration:underline;font:inherit;font-size:14px">O e-mail está errado</button>');
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target; if (!t || !t.id) return;
+  if (t.id === "emErrado") { EM_ABERTO = true; EM_MSG = ""; abrir(); }
+  if (t.id === "emX") { EM_ABERTO = false; abrir(); }
+  if (t.id === "emOk") { const er = $("#emErr"); t.disabled = true;
+    try { const r = await srv("acompEmailErrado", T, $("#emD").value, $("#emA").value, $("#emB").value); EM_ABERTO = false; EM_MSG = "Enviamos os laudos para " + r.email + ". Abra esse e-mail e toque em confirmar para o CVH passar a usar o e-mail novo."; abrir(); }
+    catch (x) { t.disabled = false; if (er) er.textContent = x.message || x; } }
+});
 async function abrir() {
+  // formulário do e-mail aberto: a atualização automática espera
+  if (EM_ABERTO && document.getElementById("emF")) { setTimeout(abrir, 60000); return; }
   let r; try { r = await srv("acompDados", T); } catch (e) { const fim = /^Atendimento conclu/.test(String(e.message || e)); $("#app").innerHTML = '<h1>Pedido CVH</h1><div class="cx"><p class="' + (fim ? "" : "erro") + '"' + (fim ? ' style="font-weight:700;color:var(--vinho,#5F130F)"' : "") + '>' + esc(fim ? "Atendimento concluído ✓" : e.message || e) + "</p>" + (fim ? '<p style="margin:6px 0 0">Este link foi encerrado. Obrigado por acompanhar com o CVH.</p>' : "") + "</div>"; return; }
   const P = r.passos || [], ult = P.reduce((i, x, k) => (x.em || x.pulado ? k : i), -1), fim = r.fim != null ? r.fim : ["concluido", "entregue", "cancelado"].includes(r.etapa);
   const li = (x, k) => { const cls = x.k === "cancelado" ? "cancel" : x.em || x.pulado ? "feito" : !fim && k === ult + 1 ? "atual" : "";
@@ -548,7 +570,7 @@ async function abrir() {
     (r.uber ? '<div class="cx"><a style="display:block;text-align:center;text-decoration:none;background:#A83D3D;color:#fff;font-weight:700;border-radius:12px;padding:13px 10px" href="' + esc(r.uber) + '" target="_blank" rel="noopener">Acompanhar a corrida do Uber</a></div>' : "") +
     // laudos conferidos (PDF para celular e em A4); linha do tempo encerrada: só "Bolsa entregue" e o prazo de 72 horas, antes dos laudos
     (() => { const L = ((r.laudos || []).length ? '<div class="cx"><div class="pac" style="margin-bottom:8px">Laudos</div>' + r.laudos.map((l) => '<div style="margin:0 0 10px"><b style="display:block;margin-bottom:6px">' + esc(l.titulo) + '</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
-      [[l.cel, "PDF para celular", "#A83D3D", "#fff"], [l.a4, "PDF em A4", "#EEE5DB", "#5F130F"]].filter((x) => x[0]).map((x) => '<a style="display:block;text-align:center;text-decoration:none;background:' + x[2] + ";color:" + x[3] + ';font-weight:700;border-radius:12px;padding:12px 8px;border:1px solid #C6B098" href="' + esc(window.CVH_SERVIDOR.arquivo(x[0]) + "&ac=" + T) + '" target="_blank" rel="noopener">' + x[1] + "</a>").join("") + "</div></div>").join("") + "</div>" : ""), TL = (fim && r.fimEm && r.etapa !== "cancelado" ? '<div class="cx"><div class="pac" style="color:var(--vinho,#5F130F)">Bolsa entregue ✓<small>' + esc(hora(r.fimEm)) + "</small></div><p style=\"margin:10px 0 0;line-height:1.45\">" + (r.expirado ? "O prazo de 72 horas para baixar os arquivos terminou. Solicite uma cópia ao CVH." : "Este link fica disponível por 72 horas, até " + esc(hora(r.expira)) + ", para baixar os arquivos. Depois disso, solicite uma cópia ao CVH.") + "</p></div>"
+      [[l.cel, "PDF para celular", "#A83D3D", "#fff"], [l.a4, "PDF em A4", "#EEE5DB", "#5F130F"]].filter((x) => x[0]).map((x) => '<a style="display:block;text-align:center;text-decoration:none;background:' + x[2] + ";color:" + x[3] + ';font-weight:700;border-radius:12px;padding:12px 8px;border:1px solid #C6B098" href="' + esc(window.CVH_SERVIDOR.arquivo(x[0]) + "&ac=" + T) + '" target="_blank" rel="noopener">' + x[1] + "</a>").join("") + "</div>" + emailsHtml(l) + "</div>").join("") + "</div>" : ""), TL = (fim && r.fimEm && r.etapa !== "cancelado" ? '<div class="cx"><div class="pac" style="color:var(--vinho,#5F130F)">Bolsa entregue ✓<small>' + esc(hora(r.fimEm)) + "</small></div><p style=\"margin:10px 0 0;line-height:1.45\">" + (r.expirado ? "O prazo de 72 horas para baixar os arquivos terminou. Solicite uma cópia ao CVH." : "Este link fica disponível por 72 horas, até " + esc(hora(r.expira)) + ", para baixar os arquivos. Depois disso, solicite uma cópia ao CVH.") + "</p></div>"
       : '<div class="cx"><ul class="tl">' + P.map(li).join("") + "</ul></div>"); return fim ? TL + L : L + TL; })() +
     '<p class="rod">' + (fim ? "Pedido encerrado." : "Esta página se atualiza sozinha.") + " Dúvidas, fale com o CVH.</p>";
   if (!fim) setTimeout(abrir, 60000);
