@@ -503,7 +503,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261205135416">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261205142312">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1772,7 +1772,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205135416';
+  var VERSAO = '20261205142312';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -12075,10 +12075,22 @@ async function pcrPintarLista() {
 // de qual atendimento: os dados do pedido, do responsável e da bolsa já entram no termo
 async function pcrNovo(esp) {
   let L = []; try { L = (await api('fxAbertos', E.sessao)).filter(x => x.etapa); } catch (_) {}
-  abrirFolha('Termo sem conclusão de PCR · espécie ' + pcrEsp(esp), '<p class="nota">Escolha o atendimento. O termo abre com os dados do pedido, do responsável, do paciente e da bolsa, para conferir e completar.</p><div class="lista">' +
+  let R = []; try { R = E.rec && E.rec.length ? E.rec : (E.rec = await api('estReceptores', E.sessao)); } catch (_) {}
+  // receptores (cadastro de receptores) e animais do cadastro (doadores e outros), para puxar os dados do paciente e do responsável
+  const nasc = n => { try { return n ? idade(n) : ''; } catch (_) { return ''; } };
+  const C = R.map(r => { const d = r.dados || {}; return { k: 'r' + r.id, nome: d.nome || '', sub: ['receptor', d.responsavel, d.clinica].filter(Boolean).join(' · '), esp: /fel|gat/i.test(d.especie || '') ? 'gato' : 'cao',
+      dados: { paciente: d.nome || '', raca: d.raca || '', idade: d.idade || nasc(d.nascimento), peso: d.peso ? String(d.peso) : '', sexo: /^f/i.test(d.sexo || '') ? 'F' : /^m/i.test(d.sexo || '') ? 'M' : '', resp: d.responsavel || '', respTel: d.telefone || '', respEmail: d.email || '', endereco: d.endereco || '', vet: d.vet || d.veterinario || '', crmv: String(d.crmv || '').replace(/\D/g, ''), clinica: d.clinica || '' } }; })
+    .concat((E.d.animais || []).filter(a => a.ativo !== '0').map(a => { const r = (E.d.responsaveis || []).find(x => x.id === a.responsavelId) || {}; return { k: 'a' + a.id, nome: a.nome || '', sub: [a.doador === '1' ? 'doador' : 'animal do cadastro', r.nome].filter(Boolean).join(' · '), esp: /fel|gat/i.test(a.especie || '') ? 'gato' : 'cao',
+      dados: { paciente: a.nome || '', raca: a.raca || '', idade: nasc(a.nascimento), peso: (() => { try { return String(pesoAtual(a.id) || ''); } catch (_) { return ''; } })(), sexo: /^f/i.test(a.sexo || '') ? 'F' : /^m/i.test(a.sexo || '') ? 'M' : '', resp: r.nome || '', respTel: r.telefone || '', respEmail: r.email || '', endereco: [r.logradouro, r.numero, r.complemento, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ') } }; }));
+  const busca = q => { const t = semAc(q || '').trim(); if (t.length < 2) return ''; const M = C.filter(x => semAc(x.nome + ' ' + x.sub).includes(t)).slice(0, 30); return M.length ? M.map(x => '<button class="item" data-c="' + esc(x.k) + '"><div class="t"><b>' + esc(x.nome) + '</b><small>' + esc(x.sub) + '</small></div></button>').join('') : '<p class="vazio-p">Nenhum receptor ou animal encontrado.</p>'; };
+  abrirFolha('Termo sem conclusão de PCR · espécie ' + pcrEsp(esp), '<p class="nota">Escolha o atendimento, busque o receptor ou o animal no cadastro, ou preencha sem atendimento. O termo abre com os dados que já existem, para conferir e completar.</p>' +
+    '<h4 class="fx-g">Atendimentos abertos</h4><div class="lista">' +
     (L.length ? L.map(a => '<button class="item" data-at="' + esc(a.id) + '"><div class="t"><b>' + esc(a.paciente || a.id) + (a.teste ? ' · TESTE' : '') + '</b><small>' + esc(['atendimento ' + a.id, a.destino].filter(Boolean).join(' · ')) + '</small></div></button>').join('') : '<p class="vazio-p">Nenhum atendimento aberto.</p>') +
-    '</div><button class="btn sec2" id="pcrBranco" style="margin-top:10px">Preencher sem atendimento</button>', c => {
+    '</div><h4 class="fx-g">Receptor ou animal do cadastro</h4><div class="busca"><input id="pcrBusca" type="search" placeholder="Buscar pelo nome do animal ou do responsável"></div><div class="lista" id="pcrBuscaL"></div>' +
+    '<button class="btn sec2" id="pcrBranco" style="margin-top:10px">Preencher sem atendimento</button>', c => {
     $('#pcrBranco').onclick = () => pcrForm({ especie: esp, dados: {} });
+    $('#pcrBusca').oninput = () => { $('#pcrBuscaL').innerHTML = busca($('#pcrBusca').value); };
+    c.addEventListener('click', ev => { const b = ev.target.closest('[data-c]'); if (!b) return; const x = C.find(y => y.k === b.dataset.c); if (x) pcrForm({ especie: x.esp, dados: Object.assign({}, x.dados) }); });
     c.addEventListener('click', async ev => { const b = ev.target.closest('[data-at]'); if (!b) return; b.disabled = true; try { const pre = await api('pcrPrefill', E.sessao, b.dataset.at); pre.especie = esp || pre.especie; pcrForm(pre); } catch (e) { b.disabled = false; toast(e.message, 6000); } });
   });
 }
