@@ -3362,16 +3362,29 @@ function desenharFita(r, fonte, res) {
       const BR = [246, 244, 241];
       for (let v = 0; v < ho; v++) { const o = (v * wm + u) * 4; for (let c = 0; c < 3; c++) { let val = D[o + c] + (255 - D[o + c]) * claro; val += (255 - val) * bco; D[o + c] = val; } }
     } }
-  // membrana sem marcação clara (Plínio, 05/12/2026): coluna mais clara que a membrana em volta (faixa branca no controle ou em qualquer ponto) recebe a textura da membrana vizinha, espelhada dos dois lados
-  { const lum = (o) => D[o] * 0.3 + D[o + 1] * 0.59 + D[o + 2] * 0.11, L = new Float32Array(wm), v0 = Math.round(ho * 0.2), v1 = Math.round(ho * 0.8);
-    for (let u = 0; u < wm; u++) { let t = 0; for (let v = v0; v < v1; v++) t += lum((v * wm + u) * 4); L[u] = t / Math.max(1, v1 - v0); }
-    const jan = Math.max(8, Math.round(0.6 * g.U / s)), marc = new Uint8Array(wm);
-    for (let u = 0; u < wm; u++) { const a = Array.from(L.subarray(Math.max(0, u - jan), Math.min(wm, u + jan + 1))).sort((p1, p2) => p1 - p2); if (L[u] > a[a.length >> 1] + 6) for (let k = -5; k <= 5; k++) if (u + k >= 0 && u + k < wm) marc[u + k] = 1; }
-    if (marc.some(Boolean)) { const S = new Uint8ClampedArray(D), rf = (k) => { const p2 = 2 * (wm - 1); k = Math.abs(k) % p2; return k < wm ? k : p2 - k; };
+  // membrana sem marcação clara (Plínio, 05/12/2026): o trecho mais claro que a membrana (faixa branca antes do controle ou em qualquer ponto) recebe a textura de um trecho limpo da própria membrana,
+  // na cor da membrana dos dois lados; as linhas (controle e DEA 1) nunca são cobertas
+  { const lum = (o) => D[o] * 0.3 + D[o + 1] * 0.59 + D[o + 2] * 0.11, L = new Float32Array(wm), v0 = Math.round(ho * 0.2), v1 = Math.round(ho * 0.8), mediana = (A) => { const a = Array.from(A).sort((p1, p2) => p1 - p2); return a[a.length >> 1]; };
+    const colL = () => { for (let u = 0; u < wm; u++) { let t = 0; for (let v = v0; v < v1; v++) t += lum((v * wm + u) * 4); L[u] = t / Math.max(1, v1 - v0); } }; colL();
+    const jan = Math.max(8, Math.round(0.6 * g.U / s)), gm = mediana(L), med = new Float32Array(wm), marc = new Uint8Array(wm);
+    for (let u = 0; u < wm; u++) med[u] = mediana(L.subarray(Math.max(0, u - jan), Math.min(wm, u + jan + 1)));
+    for (let u = 0; u < wm; u++) if (L[u] > Math.max(med[u], gm) + 6) marc[u] = 1;
+    for (let mud = true; mud;) { mud = false; for (let u = 0; u < wm; u++) if (marc[u]) for (const w of [u - 1, u + 1]) if (w >= 0 && w < wm && !marc[w] && L[w] > gm + 2 && L[w] > med[w] - 3) { marc[w] = 1; mud = true; } }
+    if (marc.some(Boolean)) {
+      let b0 = 0, b1 = 0; for (let u = 0, s0 = -1; u <= wm; u++) { const ok = u < wm && !marc[u] && Math.abs(L[u] - gm) < 5; if (ok && s0 < 0) s0 = u; if (!ok && s0 >= 0) { if (u - s0 > b1 - b0) { b0 = s0; b1 = u; } s0 = -1; } }
+      const nB = Math.max(1, b1 - b0), S = new Uint8ClampedArray(D), media = (u) => { const m = [0, 0, 0]; for (let v = 0; v < ho; v++) for (let c = 0; c < 3; c++) m[c] += S[(v * wm + u) * 4 + c]; return m.map((q) => q / ho); };
       for (let u = 0; u < wm;) { if (!marc[u]) { u++; continue; } const a = u - 1; let b = u; while (b < wm && marc[b]) b++;
-        for (let w = u; w < b; w++) { const f = b - a <= 1 ? 0 : (w - a) / (b - a), cl = a >= 0 ? rf(a - (w - a)) : rf(b + (b - w)), cr = b < wm ? rf(b + (b - w)) : cl;
-          for (let v = 0; v < ho; v++) { const o = (v * wm + w) * 4, qa = (v * wm + cl) * 4, qb = (v * wm + cr) * 4; for (let c = 0; c < 3; c++) D[o + c] = S[qa + c] * (1 - f) + S[qb + c] * f; } }
-        u = b; } } }
+        const ml = a >= 0 ? media(a) : b < wm ? media(b) : null, mr = b < wm ? media(b) : ml; if (!ml) break;
+        for (let w = u; w < b; w++) { const f = b - a <= 1 ? 0 : (w - a) / (b - a), src = b0 + ((w - u) % nB), ms = media(src);
+          for (let v = 0; v < ho; v++) { const o = (v * wm + w) * 4, q = (v * wm + src) * 4; for (let c = 0; c < 3; c++) D[o + c] = S[q + c] - ms[c] + ml[c] * (1 - f) + mr[c] * f; } }
+        u = b; } }
+    // linha do controle bem marcada, como na foto da fita (Plínio, 05/12/2026): se ela saiu mais fraca que a do DEA 1, escurece só no lugar dela, com a textura da foto
+    colL(); const uCc = Math.round((g.sC - iniMem) / s), uTt = Math.round((sTp - iniMem) / s), r0 = Math.max(2, Math.round(0.15 * g.U / s));
+    const vale = (u0) => { let um = Math.max(0, Math.min(wm - 1, u0)); for (let u = Math.max(0, u0 - r0); u <= Math.min(wm - 1, u0 + r0); u++) if (L[u] < L[um]) um = u; const viz = mediana(L.subarray(Math.max(0, um - 3 * r0), Math.min(wm, um + 3 * r0 + 1))); return { u: um, prof: viz - L[um], base: viz }; };
+    const vc = vale(uCc), vt = vale(uTt), alvo = Math.max(28, vt.prof * 1.1);
+    if (vc.prof < vt.prof * 1.2 && vc.base > 0) { const sg = Math.max(1.5, 0.06 * g.U / s), k = Math.min(0.4, Math.max(0, (alvo - vc.prof) / vc.base) + 0.12);
+      for (let u = Math.max(0, vc.u - Math.ceil(3 * sg)); u <= Math.min(wm - 1, vc.u + Math.ceil(3 * sg)); u++) { const fat = 1 - k * Math.exp(-((u - vc.u) ** 2) / (2 * sg * sg));
+        for (let v = 0; v < ho; v++) { const o = (v * wm + u) * 4; D[o] *= fat; D[o + 1] *= fat * fat; D[o + 2] *= fat * fat; } } } }
   const mem = document.createElement("canvas"); mem.width = wm; mem.height = ho; mem.getContext("2d").putImageData(img, 0, 0);
   const xF = mg, yF = topo;
   x.save(); x.shadowColor = "rgba(60,40,30,0.30)"; x.shadowBlur = 7; x.shadowOffsetY = 3; x.fillStyle = "#ffffff"; x.fillRect(xF, yF, Lo, ho); x.restore();
