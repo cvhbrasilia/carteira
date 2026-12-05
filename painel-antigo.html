@@ -503,7 +503,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205204718">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205205124">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1772,7 +1772,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205204718';
+  var VERSAO = '20261205205124';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -9450,6 +9450,7 @@ async function laudosRecHome() {
   quadroNovidade('ldHome', Math.max(0, ...todos.map(tsL)), todos.length);
   box.innerHTML = '<div class="ped-cab"><b>Laudos de receptores</b><span>' + esc(partes.join(' · ')) + '</span></div>' + todos.map(linha).join('');
 }
+function ldrParTipagem(R, x) { const nk = v => semAc(String(v || '')).trim(); return (R.lista || []).find(y => y.id !== x.id && y.situacao === 'conferido' && /tipagem/i.test(y.titulo || '') && !/compatib/i.test(y.titulo || '') && nk(y.paciente) === nk(x.paciente) && nk(y.responsavel) === nk(x.responsavel)) || null; }
 async function ldrAbrir(id) {
   if (!E.ldr || !E.ldr.lista.some(x => x.id === id)) { try { E.ldr = await api('ldrListar', E.sessao); } catch (e) { return toast(e.message); } }
   const R = E.ldr, x = R.lista.find(y => y.id === id); if (!x) return toast('Este laudo não está mais na lista de conferência e envio.');
@@ -9463,12 +9464,16 @@ async function ldrAbrir(id) {
       : '<p class="nota">Aguardando a conferência de ' + esc(R.rtNome || 'o administrador') + '.</p>';
   } else if (x.situacao === 'arquivado') {
     h += '<p class="nota">Arquivado sem envio' + (x.arquivadoPor ? ' por ' + esc(x.arquivadoPor) : '') + '. O laudo continua em Laudos.</p>';
-  } else if (R.podeEnviar) {
+  } else if (R.podeEnviar && x.situacao === 'conferido' && /compatib/i.test(x.titulo || '') && ldrParTipagem(R, x)) {
+    // prova de compatibilidade e tipagem do mesmo paciente salvas em laudos separados: junta num laudo só antes de enviar
+    h += '<p class="nota">A tipagem sanguínea de ' + esc(x.paciente || 'este paciente') + ' está em outro laudo, também a enviar. Junte os dois para mandar um laudo só.</p><div class="fx-bts" style="grid-template-columns:1fr"><button class="btn" data-acao="ldr-juntar" data-id="' + esc(x.id) + '">Juntar com a tipagem num laudo só</button></div>';
+  }
+  if (['aguardando', 'arquivado'].includes(x.situacao)) {} else if (R.podeEnviar && !(x.situacao === 'conferido' && /compatib/i.test(x.titulo || '') && ldrParTipagem(R, x))) {
     h += '<h3 class="ld-h">' + (x.situacao === 'enviado' ? 'Enviar de novo' : 'Enviar ao responsável') + '</h3><p class="nota">O responsável recebe pelo WhatsApp um link com os dois PDFs, que vale por 72 horas, e o e-mail com os PDFs em anexo. A página do link mostra o e-mail e pede para confirmar se está certo.</p>' +
       '<div class="ld-g2">' + campo('ldTel', 'Telefone do responsável', inp('ldTel', x.telefone, 'type="tel" inputmode="tel" autocomplete="off"')) + campo('ldEmail', 'E-mail do responsável', inp('ldEmail', x.email, 'type="email" inputmode="email" autocapitalize="off" autocomplete="off"')) + '</div>' +
       (x.cliEmail ? '<label class="ld-ck"><input type="checkbox" id="ldCli"> Enviar também para a clínica ' + esc(x.cliNome) + ' (' + esc(x.cliEmail) + ')</label>' : x.clinica ? '<p class="nota">A clínica ' + esc(x.clinica) + ' não tem e-mail no cadastro de clínicas.</p>' : '') +
       (x.situacao === 'conferido' ? '<div class="fx-bts" style="grid-template-columns:' + (ed ? '1fr 1fr' : '1fr 1fr 1fr') + '">' + (ed ? '<button class="btn sec2" data-acao="laudo-corrigir" data-id="' + esc(x.id) + '">Corrigir</button>' : '') + '<button class="btn sec2" data-acao="ldr-apagar" data-id="' + esc(x.id) + '">Apagar</button><button class="btn sec2" data-acao="ldr-arquivar" data-id="' + esc(x.id) + '">Só arquivar</button><button class="btn" data-acao="ldr-enviar" data-id="' + esc(x.id) + '">Enviar</button></div>' : '<button class="btn" data-acao="ldr-enviar" data-id="' + esc(x.id) + '">Enviar</button>') + '<div id="ldRes"></div>';
-  } else h += '<p class="nota">Conferido. O envio ao responsável fica com quem tem o cadastro de receptores.</p>';
+  } else if (!R.podeEnviar) h += '<p class="nota">Conferido. O envio ao responsável fica com quem tem o cadastro de receptores.</p>';
   if ((x.envios || []).length) h += '<h3 class="ld-h">Envios</h3>' + x.envios.slice().reverse().map(v => '<p class="ld-env-i">' + esc(hm(v.em) + ' por ' + v.por) + '<small>' + esc([v.telefone ? 'WhatsApp ' + v.telefone : '', v.email ? 'e-mail ' + v.email : '', v.clinica ? 'clínica ' + v.clinica : ''].filter(Boolean).join(' · ')) + '</small></p>').join('');
   abrirFolha(x.situacao === 'aguardando' ? 'Laudo a conferir' : x.situacao === 'conferido' ? 'Laudo a enviar' : x.situacao === 'arquivado' ? 'Laudo arquivado' : 'Laudo enviado', h);
 }
@@ -11482,6 +11487,7 @@ async function salvarLaudoReceptor(o) {
   if (o.rascunhoId) { try { await api('laudoRascunhoApagar', E.sessao, o.rascunhoId); E.rascunhos = null; } catch (_) {} }
   // o laudo da IDEXX que deu origem fica como feito (senão volta a pedir o laudo)
   if (E.ponte && E.ponte.pdfLab && E.ponte.pdfLab.labId) { for (const lid of (o.labIds && o.labIds.length ? o.labIds : [E.ponte.pdfLab.labId])) { try { await api('laboratorioMarcar', E.sessao, lid, { situacao: 'feito', registroId: salvo.id }); } catch (_) {} } }
+  if (E.ldrJuntar && E.ldrJuntar.arquivar && o.comTipagem) { const ar = E.ldrJuntar.arquivar; E.ldrJuntar = null; try { await api('ldrArquivar', E.sessao, ar); } catch (_) {} }
   const FL = E.fxLaudo; if (FL && o.pedidoId === FL.id) {
     const teste = o.tipo === 'compat' ? 'prova' : o.tipo === 'tipagem' || o.tipo === 'coombs' ? o.tipo : FL.teste;
     await api('fxAtArquivo', E.sessao, FL.id, { b64: o.a4.b64, nome: o.a4.nome, mime: 'application/pdf', tipo: 'laudo' });
@@ -14151,6 +14157,18 @@ const ACOES = {
     if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmar: apagar'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Apagar'; } }, 5000); return; }
     b.disabled = true; try { await api('excluirRegistro', E.sessao, b.dataset.id); E.d.laudosReceptor = (E.d.laudosReceptor || []).filter(r => r.id !== b.dataset.id); fecharFolha(); toast('Laudo apagado. Ele fica na lixeira.'); laudosRecHome(); } catch (e) { b.disabled = false; toast(e.message, 6000); }
   },
+  // junta a tipagem no laudo da prova de compatibilidade: o laudo da prova abre com a tipagem dentro (as duas como estavam), confere e salva; o laudo separado da tipagem é arquivado
+  'ldr-juntar': async b => { const R = E.ldr, x = (R.lista || []).find(y => y.id === b.dataset.id), y = x && ldrParTipagem(R, x); if (!x || !y) return toast('Não achei o laudo da tipagem para juntar.', 5000);
+    const reg = id => (E.d.laudosReceptor || []).concat(E.d.registros || []).find(r => r.id === id), rp = reg(x.id), rt = reg(y.id), ep = rp && (rp.dados || {}).edicao, et = rt && (rt.dados || {}).edicao;
+    if (!ep || !ep.id || !et || !et.id) return toast('Um dos laudos é antigo e não pode ser reaberto. Envie os dois.', 7000);
+    b.disabled = true;
+    try { const [tp, tt] = await Promise.all([api('laudoEdicaoLer', E.sessao, ep.id), api('laudoEdicaoLer', E.sessao, et.id)]); const P = JSON.parse(tp.texto), T = JSON.parse(tt.texto);
+      if (!P.estado || P.estado.tipo !== 'compat' || !T.estado || !T.estado.t) throw new Error('Não consegui juntar estes laudos.');
+      P.estado.tip = T.estado.t; P.estado.fotos = Object.assign({}, T.estado.fotos || {}, P.estado.fotos || {}); P.graf = Object.assign({}, T.graf || {}, P.graf || {});
+      if (!P.estado.pedidoId && T.estado.pedidoId) P.estado.pedidoId = T.estado.pedidoId;
+      fecharFolha(); E.ldrJuntar = { arquivar: y.id }; const at = P.estado.pedidoId || ''; if (at) { E.fxVolta = at; E.fxLaudo = { id: at, teste: 'prova' }; }
+      E.laudoEdicao = { regId: x.id, texto: JSON.stringify(P) }; E.laudoReceptor = true; E.modulo = 'laudos'; abrirModulo('laudos', null);
+    } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'ldr-arquivar': async b => { b.disabled = true; try { await api('ldrArquivar', E.sessao, b.dataset.id); fecharFolha(); toast('Laudo arquivado, sem envio.'); laudosRecHome(); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'ldr-enviar': async b => {
     const tel = $('#ldTel').value.trim(), em = $('#ldEmail').value.trim(), cli = !!($('#ldCli') && $('#ldCli').checked);
