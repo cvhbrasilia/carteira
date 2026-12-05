@@ -404,7 +404,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261205022236">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261205023356">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1639,7 +1639,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205022236';
+  var VERSAO = '20261205023356';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -6778,8 +6778,39 @@ function telaOSvirtual(a) {
   raiz.innerHTML = '<main class="tela tela-media"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="os-lista">‹ Transfusão</button></div>' +
     '<header class="topo"><div class="t"><span>' + esc(a.numsol ? 'HemoPlusVet · solicitação ' + a.numsol : 'Registrado no estoque') + ' · ' + esc(st.txt) + '</span><b>' + esc(a.paciente || 'sem paciente') + '</b></div></header>' +
     '<section class="cartao"><h3>Receptor</h3><dl class="os-dl">' + [['Receptor', [P.especie, P.raca, P.peso ? P.peso + ' kg' : '', P.ht && P.ht !== '0' ? 'Ht ' + P.ht + '%' : ''].filter(Boolean).join(' · ')], ['Responsável', P.responsavel], ['Clínica', a.destino], ['Médico veterinário', [(a.vet || {}).nome, (a.vet || {}).crmv].filter(Boolean).join(' · ')], ['Indicação', a.indicacao]].filter(x => x[1]).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl><p class="nota">Feito fora da OS do painel. Os dados vêm do HemoPlusVet e do estoque.</p></section>' +
-    '<section class="cartao"><h3>Bolsas e linha do tempo</h3>' + bol + '</section></div></main>';
+    osHpCadastroCard(a) + '<section class="cartao"><h3>Bolsas e linha do tempo</h3>' + bol + '</section></div></main>';
+  osHpLigar(a);
 }
+// transfusão do HemoPlusVet: cadastro completo (o HemoPlusVet não traz CPF, e-mail nem endereço), toque para copiar, e os arquivos (hemograma etc.)
+function osHpRec(a) { const rid = (a.P || {}).receptorId || ''; return rid ? (E.rec || []).find(x => x.id === rid) || null : null; }
+function osHpCadastroCard(a) {
+  const U = a.unidades.filter(u => u.situacao === 'utilizada'); if (!U.length) return '';
+  const rid = (a.P || {}).receptorId || '';
+  if (rid && !osHpRec(a) && !E.osHpCarregando) { E.osHpCarregando = 1; api('estReceptores', E.sessao).then(L => { E.rec = L || []; }).catch(() => {}).then(() => { E.osHpCarregando = 0; if (E.osAberta === a.id) telaOSvirtual(a); }); }
+  const rc = osHpRec(a), d = (rc || {}).dados || {}, P = a.P || {}, cad = (((U[0].dados || {}).uso || {}).cadastro || {}).responsavel || {};
+  const Ed = d.enderecoDados || cad.endereco || {}, dg = String(d.cpf || cad.cpf || '').replace(/\D/g, '');
+  const cpfF = dg.length === 14 ? dg.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : dg.length === 11 ? dg.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : dg;
+  const cepF = String(Ed.cep || '').replace(/^(\d{5})(\d{3})$/, '$1-$2'), endF = [[Ed.rua, Ed.numero].filter(Boolean).join(', '), Ed.comp, Ed.bairro].filter(Boolean).join(' · '), locF = [Ed.cidade, Ed.uf].filter(Boolean).join('/');
+  const nascF = /^\d{4}-\d{2}-\d{2}$/.test(d.nascimento || '') ? br(d.nascimento) : '', V = a.vet || {};
+  const R = { nome: d.responsavel || P.responsavel || '', email: d.email || cad.email || '', tel: d.telefone || cad.telefone || '' };
+  const grupos = [['Dados do responsável', [['Nome completo', R.nome], [dg.length === 14 ? 'CNPJ' : 'CPF', cpfF], ['Endereço', endF], ['Localidade', locF], ['CEP', cepF], ['E-mail', R.email], ['Contato', R.tel]]],
+    ['Dados do receptor', [['Nome', d.nome || P.nome], ['Data de nascimento', nascF], ['Espécie', d.especie || P.especie], ['Sexo', d.sexo], ['Raça', d.raca || P.raca], ['Peso', (d.peso || P.peso) ? (d.peso || P.peso) + ' kg' : '']]],
+    ['Médico veterinário responsável', [['Nome', V.nome || d.veterinario], ['CRMV', V.crmv || d.crmv || '']]], ['Clínica', [['Nome', a.destino || d.clinica]]]];
+  const cadH = grupos.map(([g, L]) => '<h4 class="fx-g">' + g + '</h4><div class="fx-cad">' + L.map(([k, v]) => v ? '<button type="button" class="fx-d" data-acao="fx-copiar" data-v="' + esc(v) + '"><span>' + k + '</span><b>' + esc(v) + '</b><i>copiar</i></button>' : '<div class="fx-d falta"><span>' + k + '</span><b>falta</b></div>').join('') + '</div>').join('');
+  const arq = [].concat(...U.map(u => ((u.dados || {}).uso || {}).arquivos || []));
+  return '<section class="cartao fx-os"><h3>Cadastro e arquivos</h3><p class="nota" style="margin:0 0 4px">Toque num dado para copiar.</p>' + cadH +
+    '<div class="fx-bts"><button class="btn sec2" data-acao="oshp-cad">Completar o cadastro</button></div><div id="osHpCad"></div>' +
+    '<h4>Arquivos</h4>' + (arq.length ? arq.map(x => '<button type="button" class="fx-arq" data-acao="fx-ver-arq" data-id="' + esc(x.arquivo) + '" data-v="' + esc(x.nome) + '"><b>' + esc(x.nome) + '</b><small>' + esc(({ requisicao: 'requisição', hemograma: 'hemograma', laudo: 'laudo', outro: 'arquivo' }[x.tipo] || 'arquivo') + ' · ' + hmTx(x.em) + ' · ' + x.por) + '</small></button>').join('') : '<p class="nota">Nenhum arquivo ainda.</p>') +
+    '<label class="fx-drop" id="osHpDrop"><input type="file" id="osHpArq" accept="application/pdf,image/*" multiple hidden>Arraste, cole (Ctrl+V) ou toque para escolher PDFs e fotos</label></section>';
+}
+function osHpLigar(a) {
+  const drop = $('#osHpDrop'); if (!drop) return; const U = a.unidades.filter(u => u.situacao === 'utilizada');
+  const enviar = async files => { for (const f of files) { try { const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f); }); await api('osHpArquivo', E.sessao, U[0].id, { b64, nome: f.name || 'Arquivo colado', mime: f.type }); } catch (e) { toast(e.message, 6000); } } await osHpRecarregar(a.id); toast('Arquivo guardado.'); };
+  $('#osHpArq').onchange = e => enviar([...e.target.files]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); }; drop.ondragleave = () => drop.classList.remove('on'); drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); enviar([...e.dataTransfer.files]); };
+  document.onpaste = e => { if (!$('#osHpDrop')) return; const fs = [...(e.clipboardData || {}).files || []]; if (fs.length) { e.preventDefault(); enviar(fs); } };
+}
+async function osHpRecarregar(id) { try { E.rec = await api('estReceptores', E.sessao); } catch (_) {} await osRecarregar(id); }
 function telaOSver(id) {
   const a = osAtual(id); if (!a) return pintarOS(); E.osAberta = id; if (a.virtual) return telaOSvirtual(a);
   const D = a.dados || {}, p = D.pedido || {}, P = p.paciente || {}, V = p.vet || {}, R = p.responsavel || {}, EST = osEstado(a), fim = EST.fim;
@@ -13639,6 +13670,16 @@ const ACOES = {
   'fx-ver-arq': b => fxVerArquivo(b.dataset.id, b.dataset.v),
   // atendimento sem a busca da amostra pelo Uber ainda não tem o link de acompanhamento: gera aqui, para a mensagem da saída
   'fx-acomp': async b => { b.disabled = true; try { await api('estAtendimentoLink', E.sessao, E.fxAt); await telaFx(E.fxAt); toast('Link gerado.', 4000); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
+  'oshp-cad': () => { const box = $('#osHpCad'); if (box.innerHTML) { box.innerHTML = ''; return; } const a = osAtual(E.osAberta); if (!a) return;
+    const rc = osHpRec(a), d = (rc || {}).dados || {}, P = a.P || {}, U = a.unidades.filter(u => u.situacao === 'utilizada'), cad = (((U[0] || {}).dados || {}).uso || {}).cadastro || {}, R = cad.responsavel || {}, Ed = d.enderecoDados || R.endereco || {}, V = a.vet || {};
+    const f = (k, rot, v, ex) => campo('oc_' + k, rot, '<input id="oc_' + k + '" value="' + esc(v || '') + '"' + (ex || '') + '>');
+    box.innerHTML = '<div class="grade">' + f('pac_nome', 'Paciente', d.nome || P.nome) + f('pac_especie', 'Espécie', d.especie || P.especie) + f('pac_raca', 'Raça', d.raca || P.raca) + f('pac_sexo', 'Sexo', d.sexo) + f('pac_nascimento', 'Data de nascimento (dd/mm/aaaa)', /^\d{4}-\d{2}-\d{2}$/.test(d.nascimento || '') ? br(d.nascimento) : '') + f('pac_peso', 'Peso (kg)', d.peso || P.peso, ' inputmode="decimal"') +
+      f('responsavel', 'Responsável (nome completo)', d.responsavel || P.responsavel) + f('cpf', 'CPF ou CNPJ', d.cpf || R.cpf, ' inputmode="numeric"') + f('email', 'E-mail', d.email || R.email, ' type="email"') + f('telefone', 'WhatsApp', d.telefone || R.telefone, ' inputmode="tel"') +
+      f('end_cep', 'CEP', Ed.cep, ' inputmode="numeric"') + f('end_rua', 'Rua', Ed.rua) + f('end_numero', 'Número', Ed.numero) + f('end_comp', 'Complemento', Ed.comp) + f('end_bairro', 'Bairro', Ed.bairro) + f('end_cidade', 'Cidade', Ed.cidade) + f('end_uf', 'UF', Ed.uf) +
+      f('vet', 'Médico veterinário', V.nome || d.veterinario) + f('crmv', 'CRMV', V.crmv || d.crmv) + f('clinica', 'Clínica', a.destino || d.clinica) + '</div><button class="btn" data-acao="oshp-cad-salvar">Salvar o cadastro</button>'; },
+  'oshp-cad-salvar': async b => { const a = osAtual(E.osAberta); if (!a) return; const C = {}; document.querySelectorAll('[id^="oc_"]').forEach(i => { C[i.id.slice(3)] = i.value; }); b.disabled = true;
+    try { await api('osHpCadastro', E.sessao, a.unidades.filter(u => u.situacao === 'utilizada').map(u => u.id), C); await osHpRecarregar(a.id); toast('Cadastro salvo.'); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
+  'oshp-rec': async b => { try { if (!E.rec || !E.rec.find(x => x.id === b.dataset.v)) E.rec = await api('estReceptores', E.sessao); const rc = E.rec.find(x => x.id === b.dataset.v); if (!rc) throw new Error('Receptor não encontrado.'); const id = E.osAberta; E.recNovoCb = () => osHpRecarregar(id); formReceptor(rc); } catch (e) { toast(e.message, 6000); } },
   'fx-copiar': async b => toast(await copiar(b.dataset.v) ? 'Copiado.' : 'Não consegui copiar.'),
   'fx-seguir': async b => {
     if (!E.tx.fxPre) return toast('Toque numa bolsa para pré-selecionar antes de seguir.', 5000);
@@ -14179,8 +14220,8 @@ const ACOES = {
     } catch (e) { toast(e.message, 7000); } b.disabled = false; },
   'fn-nibo-baixados': async b => { b.disabled = true; try { await api('finNiboMarcar', E.sessao, [], (E.fnNbBaixar || []).map(x => x.id)); fecharFolha(); toast('Marcado. Eles não aparecem mais nesta lista.'); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fin-marcar': b => { const eq = ((E.fin || {}).equipe || []); E.finMarcaLista = !!(b && b.dataset.id); if (E.finMarcaLista) E.finMarcarId = b.dataset.id; else E.finMarcarId = E.finAberta; if (!eq.length) return toast('Ninguém com acesso ao financeiro.', 5000);
-    abrirFolha('Marcar para conferir', '<p class="nota">Quem vai conferir recebe um aviso, e a cobrança aparece com a marca na lista.</p><div class="fx-bts" style="flex-wrap:wrap">' + eq.map(p => '<button class="btn sec2" data-acao="fin-marcar-ok" data-v="' + esc(p.id) + '">' + esc(String(p.nome).split(' ')[0]) + '</button>').join('') + '</div>' + campo('fMarcaObs', 'Recado (opcional)', '<textarea id="fMarcaObs" rows="2" maxlength="300" placeholder="Ex.: conferir o valor do transporte"></textarea>', 'larga')); },
-  'fin-marcar-ok': async b => { b.disabled = true; try { const id = E.finMarcarId || E.finAberta; await api('finCobrancaAcao', E.sessao, id, 'marcar', { para: b.dataset.v, obs: vl('fMarcaObs') }); fecharFolha(); await telaFin(); if (!E.finMarcaLista) telaFinVer(id); toast('Marcado. A pessoa recebe o aviso.'); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
+    abrirFolha('Marcar para conferir', '<p class="nota">Quem vai conferir recebe um aviso no expediente dele, e a cobrança aparece com a marca na lista.</p><div class="fx-bts" style="flex-wrap:wrap">' + eq.map(p => '<button class="btn sec2" data-acao="fin-marcar-ok" data-v="' + esc(p.id) + '">' + esc(String(p.nome).split(' ')[0]) + '</button>').join('') + '</div>' + campo('fMarcaObs', 'Recado (opcional)', '<textarea id="fMarcaObs" rows="2" maxlength="300" placeholder="Ex.: conferir o valor do transporte"></textarea>', 'larga')); },
+  'fin-marcar-ok': async b => { b.disabled = true; try { const id = E.finMarcarId || E.finAberta; await api('finCobrancaAcao', E.sessao, id, 'marcar', { para: b.dataset.v, obs: vl('fMarcaObs') }); fecharFolha(); await telaFin(); if (!E.finMarcaLista) telaFinVer(id); toast('Marcado. O aviso chega no expediente da pessoa.'); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fin-desmarcar': async b => { b.disabled = true; try { const lista = !!b.dataset.id, id = b.dataset.id || E.finAberta; await api('finCobrancaAcao', E.sessao, id, 'desmarcar', {}); await telaFin(); if (!lista) telaFinVer(id); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fin-xls': async b => { const r = finXls(b.dataset.v); if (!r) return; b.disabled = true;
     try { await entregarDados(r.nome, xlsxBytes(r.linhas), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); if (r.cob.length) await api('finCobrancaAcao', E.sessao, r.cob[0], 'exportada', { ids: r.cob }); if (r.desp.length) await api('finDespesaAcao', E.sessao, r.desp[0], 'exportada', { ids: r.desp }); } catch (e) { toast(e.message, 6000); } b.disabled = false; },
