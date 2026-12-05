@@ -58,7 +58,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261205142312';
+  var VERSAO = '20261205160535';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -588,7 +588,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205142312">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261205160535">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -641,6 +641,9 @@ input[type=url]{width:100%;padding:12px;border:1px solid var(--areia2);border-ra
 const $ = (q) => document.querySelector(q), esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const R$ = (v) => "R$ " + (+v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const K = new URLSearchParams(location.search).get("o") || "";
+// link mandado ao médico veterinário: ele repassa ao responsável (link com r=1) ou diz que a clínica vai pagar
+const PARA_RESP = new URLSearchParams(location.search).get("r") === "1";
+const modoVet = () => !!O && !!O.destinatario && O.destinatario !== "responsavel" && !PARA_RESP;
 // prévia do CVH (?previa=1): mostra exatamente o que o responsável vê, mas nada do que se toca é registrado
 const PREVIA = /[?&]previa=1/.test(location.search);
 const srv = (fn, ...a) => PREVIA && fn !== "fxOrcVer" ? Promise.reject(new Error("Esta é só a prévia do CVH. Nada é registrado.")) : window.CVH_SERVIDOR.chamar(fn, a);
@@ -700,7 +703,8 @@ function pintarOrcamento() {
     (descValor() > 0 ? '<p style="font-size:13.5px;color:var(--tinta2);margin:6px 0 0">No Pix, com desconto de ' + R$(descValor()) + ', fica ' + R$(pixValor(total())) + ".</p>" : "") + "</div>" +
     cxClinica() +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
-    '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar"' + (termoPendente() ? " disabled" : "") + ">" + (termoPendente() ? "Aguardando o termo" : "Aceitar o orçamento") + "</button></div>" +
+    (modoVet() ? '<div class="bts"><button class="btn sec" data-a="enviarResp">Enviar ao responsável para pagar</button><button class="btn" data-a="aceitarCli"' + (termoPendente() ? " disabled" : "") + ">" + (termoPendente() ? "Aguardando o termo" : "A clínica vai pagar") + '</button></div><div class="bts" style="grid-template-columns:1fr"><button class="btn sec" data-a="recusar">Não vou seguir</button></div>' :
+    '<div class="bts"><button class="btn sec" data-a="recusar">Não vou seguir</button><button class="btn" data-a="aceitar"' + (termoPendente() ? " disabled" : "") + ">" + (termoPendente() ? "Aguardando o termo" : "Aceitar o orçamento") + "</button></div>") +
     '<p class="rod">Dúvidas, fale com o CVH pelo WhatsApp.</p>';
 }
 // transporte calculado pela equipe do CVH pela clínica que já conhece: o responsável confirma que a transfusão vai ser mesmo lá
@@ -764,15 +768,19 @@ const semAcO = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/
 const sexoDe = (x) => /^f/i.test(String(x || "").trim()) ? "Fêmea" : /^m/i.test(String(x || "").trim()) ? "Macho" : "";
 const espDe = (x) => /fel|gat/i.test(x || "") ? "Felina" : /can|c[aã]o|cachor/i.test(x || "") ? "Canina" : "";
 function pintarCadastro() {
+  // a clínica paga: CNPJ e e-mail vêm do cadastro da clínica no CVH, quando já existem
+  if (O.pagaCli && !O.preCli) { O.preCli = true; if (O.clinicaCnpj) O.cadastro.cpf = cpfFmt(O.clinicaCnpj); if (O.clinicaEmail) O.cadastro.email = O.clinicaEmail; }
   const c = O.cadastro, f = (k, rot, tipo) => '<div><label for="c_' + k + '">' + rot + '</label><input type="' + (tipo || "text") + '" id="c_' + k + '" value="' + esc(c[k] || "") + '"' + (k === "cpf" ? ' inputmode="numeric" maxlength="18"' : k === "email" ? ' inputmode="email" autocomplete="email" autocapitalize="off"' : k === "cep" ? ' inputmode="numeric" maxlength="9" autocomplete="postal-code"' : k === "uf" ? ' maxlength="2" autocapitalize="characters"' : k === "telefone" ? ' inputmode="tel"' : "") + "></div>";
   return topo() + '<div class="cx"><h2>Dados para o atendimento</h2><p style="font-size:14px;margin:0;color:var(--tinta2)">O que veio do exame já está preenchido. Confira e complete.</p>' +
     f("paciente", "Paciente") + '<label>Espécie</label><input type="hidden" id="c_especie" value="' + esc(espDe(c.especie)) + '"><div class="opc2">' + ["Canina", "Felina"].map((e) => '<button type="button" data-a="esp" data-v="' + e + '" class="' + (espDe(c.especie) === e ? "on" : "") + '">' + e + "</button>").join("") + "</div>" +
     '<div class="g2"><div><label for="c_raca">Raça</label><input id="c_raca" list="dlRacas" autocomplete="off" value="' + esc(c.raca || "") + '"><datalist id="dlRacas">' + (espDe(c.especie) === "Felina" ? RACAS_GATO : RACAS_CAO).map((x) => '<option value="' + esc(x) + '">').join("") + "</datalist></div>" + f("peso", "Peso (kg)") + "</div>" +
     '<label>Sexo</label><input type="hidden" id="c_sexo" value="' + esc(sexoDe(c.sexo)) + '"><div class="opc2">' + ["Macho", "Fêmea"].map((e) => '<button type="button" data-a="sexo" data-v="' + e + '" class="' + (sexoDe(c.sexo) === e ? "on" : "") + '">' + e + "</button>").join("") + "</div>" +
     '<div><label for="c_nascimento">Data de nascimento do paciente</label><input type="date" id="c_nascimento" max="' + new Date().toISOString().slice(0, 10) + '" value="' + esc(c.nascimento || "") + '"></div>' +
+    (O.pagaCli ? f("responsavel", "Nome <b>COMPLETO</b> do responsável") + f("telefone", "WhatsApp do responsável", "tel") +
+      '<label style="margin-top:14px">Quem vai pagar: a clínica</label>' + f("cpf", "CNPJ da clínica") + '<div class="cpfok" id="cpfMsg"></div>' + f("email", "E-mail da clínica", "email") :
     f("responsavel", "Nome <b>COMPLETO</b> do responsável") + '<div class="g2">' + f("cpf", "CPF ou CNPJ do responsável") + f("telefone", "WhatsApp", "tel") + '</div><div class="cpfok" id="cpfMsg"></div>' + f("email", "E-mail do responsável", "email") +
     // endereço do responsável (obrigatório): o CEP preenche rua, bairro, cidade e UF
-    '<label style="margin-top:14px">Endereço do responsável</label><div class="g2">' + f("cep", "CEP") + f("numero", "Número") + '</div><div class="cpfok" id="cepMsg"></div>' + f("rua", "Rua") + f("comp", "Complemento (opcional)") + '<div class="g2" style="grid-template-columns:1fr 1fr 70px">' + f("bairro", "Bairro") + f("cidade", "Cidade") + f("uf", "UF") + '</div>' +
+    '<label style="margin-top:14px">Endereço do responsável</label><div class="g2">' + f("cep", "CEP") + f("numero", "Número") + '</div><div class="cpfok" id="cepMsg"></div>' + f("rua", "Rua") + f("comp", "Complemento (opcional)") + '<div class="g2" style="grid-template-columns:1fr 1fr 70px">' + f("bairro", "Bairro") + f("cidade", "Cidade") + f("uf", "UF") + '</div>') +
     f("vet", "Médico veterinário que acompanha") + f("crmv", "CRMV") + '<label class="ck"><input type="checkbox" id="c_crmvNaoSei"' + (c.crmvNaoSei ? " checked" : "") + "> Não sei o CRMV</label></div>" +
     '<div class="cx"><h2>Onde vai ser a transfusão?</h2><p style="font-size:14px;margin:0 0 4px">A clínica do exame nem sempre é a da transfusão. Confirme ou corrija.</p>' + f("clinica", "Clínica") + (O.clinicaEndereco ? '<p id="cliEnd" style="font-size:14px;margin:4px 0 0;color:var(--tinta2)"' + (String(c.clinica || "").trim().toLowerCase() === String(O.clinica || "").trim().toLowerCase() ? "" : " hidden") + '>' + esc(O.clinicaEndereco) + "</p>" : "") +
     '<label class="ck"><input type="checkbox" id="c_clinicaConfirmada"' + (c.clinicaConfirmada ? " checked" : "") + "> Confirmo que a transfusão será nesta clínica</label></div>" +
@@ -826,6 +834,7 @@ function atencao() {
     cpf: !docOk(dig("cpf")), telefone: dig("telefone").length < 10, vet: !v("vet"),
     crmv: !dig("crmv") && !($("#c_crmvNaoSei") || {}).checked, clinica: !v("clinica"),
     cep: dig("cep").length !== 8, rua: !v("rua"), numero: !v("numero"), bairro: !v("bairro"), cidade: !v("cidade"), uf: v("uf").length !== 2,
+    ...(O.pagaCli ? { cpf: dig("cpf").length !== 14 || !docOk(dig("cpf")) } : {}),
   };
   for (const k in falta) {
     const e = $("#c_" + k); if (!e) continue;
@@ -852,8 +861,11 @@ document.addEventListener("click", async (e) => {
   if (a === "add") { M.add(b.dataset.v); return pintar(); }
   if (a === "cli-sim") { O.cadastro.clinica = O.transporte.clinica; O.cadastro.clinicaConfirmada = true; return pintar(); }
   if (a === "cli-nao") { TX.clinica = ""; erro = ""; tela = "taxa"; return pintar(); }
-  if (a === "aceitar" && cliPergunta() && !O.cadastro.clinicaConfirmada) { erro = "Confirme a clínica da transfusão, logo acima."; pintar(); const c = $("#cxCli"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
-  if (a === "aceitar") { if (trFalta()) { if (trCalc()) { erro = "Aguarde o valor do transporte. Ele aparece aqui assim que o CVH calcular."; return pintar(); } erro = "Antes de aceitar, calcule a taxa de transporte."; tela = "taxa"; return pintar(); } tela = "cadastro"; return pintar(); }
+  if (a === "enviarResp") { const u = location.origin + location.pathname + "?o=" + encodeURIComponent(K) + "&r=1", msg = "Olá! Segue o orçamento da transfusão" + (O.paciente ? " de " + O.paciente : "") + ", do CVH - Centro Veterinário de Hemoterapia. Confira e responda pelo link.\n\n" + u;
+    if (navigator.share) { try { await navigator.share({ text: msg }); return; } catch (_) { return; } } location.href = "https://wa.me/?text=" + encodeURIComponent(msg); return; }
+  { const a2 = a === "aceitarCli" ? "aceitar" : a; if (a2 === "aceitar") O.pagaCli = a === "aceitarCli" || (modoVet() && O.pagaCli); }
+  if ((a === "aceitar" || a === "aceitarCli") && cliPergunta() && !O.cadastro.clinicaConfirmada) { erro = "Confirme a clínica da transfusão, logo acima."; pintar(); const c = $("#cxCli"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  if (a === "aceitar" || a === "aceitarCli") { if (trFalta()) { if (trCalc()) { erro = "Aguarde o valor do transporte. Ele aparece aqui assim que o CVH calcular."; return pintar(); } erro = "Antes de aceitar, calcule a taxa de transporte."; tela = "taxa"; return pintar(); } tela = "cadastro"; return pintar(); }
   if (a === "taxa") { if (!TX.clinica) TX.clinica = O.clinica || ""; tela = "taxa"; return pintar(); }
   if (a === "tx-modo") { lerTaxa(); TX.modo = b.dataset.v; return pintar(); }
   if (a === "tx-enviar") { lerTaxa();
@@ -876,13 +888,17 @@ document.addEventListener("click", async (e) => {
     if (!c.clinicaConfirmada) { erro = "Confirme a clínica onde será a transfusão."; return pintar(); }
     if (!espDe(c.especie) || !sexoDe(c.sexo) || !c.raca) { erro = "Preencha a espécie, o sexo e a raça do paciente."; return pintar(); }
     if (!nascOk(c.nascimento)) { erro = "Preencha a data de nascimento do paciente."; return pintar(); }
+    if (O.pagaCli) { const cn = String(c.cpf || "").replace(/\D/g, ""); if (cn.length !== 14 || !docOk(cn)) { erro = "Preencha o CNPJ da clínica. Confira os números."; return pintar(); } if (!emailOk(c.email)) { erro = "Preencha o e-mail da clínica."; return pintar(); } }
+    else {
     if (!String(c.cpf || "").replace(/\D/g, "")) { erro = "Preencha o CPF ou o CNPJ do responsável."; return pintar(); }
     if (!docOk(c.cpf)) { erro = "O CPF ou o CNPJ não confere. Confira os números."; return pintar(); }
     if (!emailOk(c.email)) { erro = "Preencha o e-mail do responsável."; return pintar(); }
+    }
     if (String(c.responsavel || "").trim().split(/\s+/).length < 2) { erro = "Preencha o nome completo do responsável."; return pintar(); }
-    if (String(c.cep || "").replace(/\D/g, "").length !== 8) { erro = "Preencha o CEP do endereço do responsável."; return pintar(); }
-    if (!c.rua || !c.numero || !c.bairro || !c.cidade || String(c.uf || "").length !== 2) { erro = "Complete o endereço do responsável (rua, número, bairro, cidade e UF)."; return pintar(); }
-    b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "aceitar", marcados: [...M], cadastro: c }); O.resposta.aceitoEm = new Date().toISOString(); O.resposta.total = r.total; O.resposta.marcados = [...M]; tela = "pagamento"; } catch (x) { erro = x.message; b.disabled = false; }
+    if (!O.pagaCli && String(c.cep || "").replace(/\D/g, "").length !== 8) { erro = "Preencha o CEP do endereço do responsável."; return pintar(); }
+    if (!O.pagaCli && (!c.rua || !c.numero || !c.bairro || !c.cidade || String(c.uf || "").length !== 2)) { erro = "Complete o endereço do responsável (rua, número, bairro, cidade e UF)."; return pintar(); }
+    if (O.pagaCli && !String(c.telefone || "").replace(/\D/g, "")) { erro = "Preencha o WhatsApp do responsável."; return pintar(); }
+    b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "aceitar", marcados: [...M], cadastro: Object.assign({}, c, { pagador: O.pagaCli ? "clinica" : "responsavel" }) }); O.resposta.aceitoEm = new Date().toISOString(); O.resposta.total = r.total; O.resposta.marcados = [...M]; tela = "pagamento"; } catch (x) { erro = x.message; b.disabled = false; }
     return pintar();
   }
   if (a === "pix" || a === "credito") { b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "pagamento", forma: a }); O.resposta.pagamento = { forma: a, valor: r.pagamento.valor }; if (r.pagamento.linkBanco) O.linkBanco = r.pagamento.linkBanco; tela = "pago"; } catch (x) { erro = x.message; } return pintar(); }
