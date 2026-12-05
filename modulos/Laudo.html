@@ -3251,8 +3251,10 @@ function lerFitaDea(fonte, inteira) {
   const jan = Math.round(L * 0.035), longe = (() => { const a2 = []; for (let j = esp0 - Math.round(L * 0.12); j <= esp0 + Math.round(L * 0.12); j++) if (j > c + lado && j < L && Math.abs(j - esp0) > Math.round(L * 0.05)) a2.push(d[j]); a2.sort((p, q) => p - q); return a2.length ? a2[Math.floor(a2.length / 2)] : 0; })();
   let fundoDea = 1e9, picoDea = -1e9; for (let j = esp0 - jan; j <= esp0 + jan; j++) if (j > 0 && j < L) { const v = med(j - 2, j + 2); fundoDea = Math.min(fundoDea, v); picoDea = Math.max(picoDea, v); }
   // só é o branco do negativo se não houver linha no lugar do DEA 1 (na fita positiva a linha sobe acima da membrana e o vão ao lado dela é mais claro)
-  const brancoNeg = fundoDea - longe < -0.06 * d[c] && picoDea - longe < 0.08 * d[c];
-  const razao = brancoNeg ? 0 : Math.max(0, prom(t)) / d[c], fx = DEA_FAIXAS.find((f) => razao < f[0]);
+  // linha forte achada fora do lugar padrão (fita colada mais longe no cartão): é linha, o claro no lugar padrão não vira negativo (MAGGIE, 05/12/2026)
+  const rz0 = Math.max(0, prom(t)) / d[c], linhaForte = rz0 >= 0.45 || (rz0 >= 0.3 && Math.abs(t - esp0) > jan);
+  const brancoNeg = !linhaForte && fundoDea - longe < -0.06 * d[c] && picoDea - longe < 0.08 * d[c];
+  const razao = brancoNeg ? 0 : rz0, fx = DEA_FAIXAS.find((f) => razao < f[0]);
   const fita = geometriaFita(achado, c, fx[1] !== "Negativo" ? t : null);
   return { ok: true, razao, res: fx[1], grau: fx[2], pc: c / L, pt: t / L, fita };
 
@@ -3317,7 +3319,8 @@ function desenharFita(r, fonte, res) {
   }
   // textura para completar: depois do DEA 1 ou entre o começo da membrana e o controle
   const tA = [g.sT + 0.4 * g.U, real1], tB = [real0, g.sC - 0.4 * g.U];
-  const texD = tA[1] - tA[0] >= 0.35 * g.U ? tA : tB, texE = tB[1] - tB[0] >= 0.3 * g.U ? tB : texD;
+  // foto real e só a cor expandida até o limite (Plínio, 05/12/2026): o que falta de cada lado repete a cor da borda da foto daquele lado
+  const texD = [Math.max(tA[0], real1 - 0.3 * g.U), real1], texE = [real0, Math.max(real0 + s, Math.min(g.sC - 0.15 * g.U, real0 + 0.3 * g.U))];
   // perfil vertical da membrana lisa (mediana de cada linha), usado para completar sem repetir manchas nem bordas
   const perfil = (t) => { const P2 = []; for (let v = 0; v < ho; v++) { const off = (v + 0.5 - ho / 2) * esp / ho, cols = [[], [], []]; for (let sv = t[0]; sv <= t[1]; sv += Math.max(s, (t[1] - t[0]) / 40)) { const [X, Y] = ponto(sv, off); amostra(X, Y, tmp); for (let c = 0; c < 3; c++) cols[c].push(tmp[c]); } P2.push(cols.map((c) => { c.sort((p, q) => p - q); return c[Math.floor(c.length / 2)] || 200; })); } return P2; };
   const pD = perfil(texD), pE = perfil(texE);
@@ -3343,7 +3346,7 @@ function desenharFita(r, fonte, res) {
     if (gn) { gM[0] /= gn; gM[1] /= gn; gM[2] /= gn; }
     const refl = (k) => { const p2 = larg * 2, m2 = ((k % p2) + p2) % p2; return m2 < larg ? m2 : p2 - 1 - m2; };
     // (a membrana antes do controle não é mais pintada de branco: fica como na foto, regra fixa do Plínio de 02/12/2026)
-    if (uA < wm && gn) { const wC1 = Math.max(3, Math.round(0.12 * g.U / s)), lumi = (a, b, c) => a * 0.3 + b * 0.59 + c * 0.11;
+    if (false && uA < wm && gn) { const wC1 = Math.max(3, Math.round(0.12 * g.U / s)), lumi = (a, b, c) => a * 0.3 + b * 0.59 + c * 0.11;
       // a foto não tingiu antes do controle? (média do trecho real logo antes da linha mais clara que o rosa clarinho)
       const uR0 = Math.max(0, Math.round((real0 - iniMem) / s)), tg = gM.map((c) => c + (255 - c) * 0.55); let lr = 0, nr = 0;
       // coluna mais clara do trecho real antes do controle: se ela não tingiu, o trecho todo até o começo da membrana fica rosa clarinho
@@ -3362,29 +3365,6 @@ function desenharFita(r, fonte, res) {
       const BR = [246, 244, 241];
       for (let v = 0; v < ho; v++) { const o = (v * wm + u) * 4; for (let c = 0; c < 3; c++) { let val = D[o + c] + (255 - D[o + c]) * claro; val += (255 - val) * bco; D[o + c] = val; } }
     } }
-  // membrana sem marcação clara (Plínio, 05/12/2026): o trecho mais claro que a membrana (faixa branca antes do controle ou em qualquer ponto) recebe a textura de um trecho limpo da própria membrana,
-  // na cor da membrana dos dois lados; as linhas (controle e DEA 1) nunca são cobertas
-  { const lum = (o) => D[o] * 0.3 + D[o + 1] * 0.59 + D[o + 2] * 0.11, L = new Float32Array(wm), v0 = Math.round(ho * 0.2), v1 = Math.round(ho * 0.8), mediana = (A) => { const a = Array.from(A).sort((p1, p2) => p1 - p2); return a[a.length >> 1]; };
-    const colL = () => { for (let u = 0; u < wm; u++) { let t = 0; for (let v = v0; v < v1; v++) t += lum((v * wm + u) * 4); L[u] = t / Math.max(1, v1 - v0); } }; colL();
-    const jan = Math.max(8, Math.round(0.6 * g.U / s)), gm = mediana(L), med = new Float32Array(wm), marc = new Uint8Array(wm);
-    for (let u = 0; u < wm; u++) med[u] = mediana(L.subarray(Math.max(0, u - jan), Math.min(wm, u + jan + 1)));
-    for (let u = 0; u < wm; u++) if (L[u] > Math.max(med[u], gm) + 6) marc[u] = 1;
-    for (let mud = true; mud;) { mud = false; for (let u = 0; u < wm; u++) if (marc[u]) for (const w of [u - 1, u + 1]) if (w >= 0 && w < wm && !marc[w] && L[w] > gm + 2 && L[w] > med[w] - 3) { marc[w] = 1; mud = true; } }
-    if (marc.some(Boolean)) {
-      let b0 = 0, b1 = 0; for (let u = 0, s0 = -1; u <= wm; u++) { const ok = u < wm && !marc[u] && Math.abs(L[u] - gm) < 5; if (ok && s0 < 0) s0 = u; if (!ok && s0 >= 0) { if (u - s0 > b1 - b0) { b0 = s0; b1 = u; } s0 = -1; } }
-      const nB = Math.max(1, b1 - b0), S = new Uint8ClampedArray(D), media = (u) => { const m = [0, 0, 0]; for (let v = 0; v < ho; v++) for (let c = 0; c < 3; c++) m[c] += S[(v * wm + u) * 4 + c]; return m.map((q) => q / ho); };
-      for (let u = 0; u < wm;) { if (!marc[u]) { u++; continue; } const a = u - 1; let b = u; while (b < wm && marc[b]) b++;
-        const ml = a >= 0 ? media(a) : b < wm ? media(b) : null, mr = b < wm ? media(b) : ml; if (!ml) break;
-        for (let w = u; w < b; w++) { const f = b - a <= 1 ? 0 : (w - a) / (b - a), src = b0 + ((w - u) % nB), ms = media(src);
-          for (let v = 0; v < ho; v++) { const o = (v * wm + w) * 4, q = (v * wm + src) * 4; for (let c = 0; c < 3; c++) D[o + c] = S[q + c] - ms[c] + ml[c] * (1 - f) + mr[c] * f; } }
-        u = b; } }
-    // linha do controle bem marcada, como na foto da fita (Plínio, 05/12/2026): se ela saiu mais fraca que a do DEA 1, escurece só no lugar dela, com a textura da foto
-    colL(); const uCc = Math.round((g.sC - iniMem) / s), uTt = Math.round((sTp - iniMem) / s), r0 = Math.max(2, Math.round(0.15 * g.U / s));
-    const vale = (u0) => { let um = Math.max(0, Math.min(wm - 1, u0)); for (let u = Math.max(0, u0 - r0); u <= Math.min(wm - 1, u0 + r0); u++) if (L[u] < L[um]) um = u; const viz = mediana(L.subarray(Math.max(0, um - 3 * r0), Math.min(wm, um + 3 * r0 + 1))); return { u: um, prof: viz - L[um], base: viz }; };
-    const vc = vale(uCc), vt = vale(uTt), alvo = Math.max(28, vt.prof * 1.1);
-    if (vc.prof < vt.prof * 1.2 && vc.base > 0) { const sg = Math.max(1.5, 0.06 * g.U / s), k = Math.min(0.4, Math.max(0, (alvo - vc.prof) / vc.base) + 0.12);
-      for (let u = Math.max(0, vc.u - Math.ceil(3 * sg)); u <= Math.min(wm - 1, vc.u + Math.ceil(3 * sg)); u++) { const fat = 1 - k * Math.exp(-((u - vc.u) ** 2) / (2 * sg * sg));
-        for (let v = 0; v < ho; v++) { const o = (v * wm + u) * 4; D[o] *= fat; D[o + 1] *= fat * fat; D[o + 2] *= fat * fat; } } } }
   const mem = document.createElement("canvas"); mem.width = wm; mem.height = ho; mem.getContext("2d").putImageData(img, 0, 0);
   const xF = mg, yF = topo;
   x.save(); x.shadowColor = "rgba(60,40,30,0.30)"; x.shadowBlur = 7; x.shadowOffsetY = 3; x.fillStyle = "#ffffff"; x.fillRect(xF, yF, Lo, ho); x.restore();
