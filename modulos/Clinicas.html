@@ -172,6 +172,7 @@ function formVet(v) {
   v = v || { ativo: true, clinicas: [] }; S.vEd = v.id || null; S.vCl = (v.clinicas || []).slice(); S.qc = "";
   const campo = (id, rot, val, tipo) => '<label>' + rot + '</label><input type="' + (tipo || "text") + '" id="' + id + '" value="' + esc(val || "") + '">';
   abrirGaveta(v.id ? v.nome : "Novo médico veterinário", (S.D.pode ? "" : '<p class="nota">Seu usuário só consulta o cadastro.</p>') + campo("vNome", "Nome e sobrenome", v.nome) + campo("vCrmv", "CRMV", v.crmv) + campo("vTel", "Telefone", v.telefone, "tel") + campo("vEmail", "E-mail", v.email, "email") +
+    (v.id ? contratoVetHtml(v) : "") +
     '<label>Observação</label><textarea id="vObs" rows="3" style="width:100%">' + esc(v.obs || "") + "</textarea>" +
     '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="vAtivo"' + (v.ativo !== false ? " checked" : "") + "> Ativo</label>" +
     (S.D.pode ? '<div class="bts" style="margin-top:12px;display:grid;grid-template-columns:' + (v.id ? "1fr 1fr" : "1fr") + ';gap:8px"><button class="btn" data-a="vetSalvar">Salvar</button>' + (v.id ? '<button class="btn sec" data-a="vetExcluir">Excluir</button>' : "") + "</div>" : ""));
@@ -184,6 +185,15 @@ function pintarCls() {
   el.innerHTML = (marc.length ? marc.map((c) => '<div class="lin" style="display:flex;align-items:center;gap:8px"><div class="t" style="flex:1"><b>' + esc(c.nome) + "</b><small>" + esc(c.bairro || "") + "</small></div>" + (S.D.pode ? '<button class="btn sec peq" data-a="clTirar" data-v="' + esc(c.id) + '">Tirar</button>' : "") + "</div>").join("") : '<p class="nota">Nenhuma clínica marcada.</p>') +
     (S.D.pode ? '<input type="text" enterkeyhint="search" id="vBuscaCl" placeholder="Acrescentar clínica: digite o nome" value="' + esc(S.qc) + '" style="width:100%;margin-top:6px">' + out.map((c) => '<div class="lin" data-a="clPor" data-v="' + esc(c.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(c.nome) + "</b><small>" + esc(c.bairro || "") + "</small></div></div>").join("") + (q && !out.length ? '<p class="nota">Nenhuma clínica com esse nome. Cadastre a clínica na aba Clínicas.</p>' : "") : "");
   const b = $("#vBuscaCl"); if (b) b.oninput = () => { S.qc = b.value; const pos = b.selectionStart; pintarCls(); const n = $("#vBuscaCl"); n.focus(); n.setSelectionRange(pos, pos); };
+}
+// contrato fixo da câmara portátil com o médico veterinário: vale 12 meses; a clínica entra só quando ele pede só para a clínica dele
+function contratoVetHtml(v) {
+  const C = v.contrato_camara || {}, hj = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10), vale = C.assinado && C.ate && C.ate >= hj, br = (d) => String(d || "").slice(0, 10).split("-").reverse().join("/");
+  return '<label>Contrato da câmara portátil</label><div class="cx" style="margin:4px 0 8px;padding:10px">' +
+    (vale ? '<p class="nota" style="margin:0 0 8px"><b>Assinado em ' + br(C.assinado.em) + ", válido até " + br(C.ate) + "</b>" + (C.clinicaNome ? " · só na clínica " + esc(C.clinicaNome) : " · em qualquer clínica") + ". Com o contrato, ele não precisa assinar o termo de cada reserva.</p>"
+      : '<p class="nota" style="margin:0 0 8px">' + (C.assinado ? "Contrato vencido em " + br(C.ate) + ". " : C.token ? "Link enviado, ainda sem assinatura. " : "Sem contrato. ") + "Assinado uma vez, vale 12 meses para todas as reservas dele.</p>") +
+    '<label style="margin-top:0">Clínica do contrato (opcional)</label><select id="vCtCli"><option value="">Qualquer clínica (médico veterinário volante)</option>' + (S.D.clinicas || []).filter((c) => c.ativo).map((c) => '<option value="' + esc(c.id) + '"' + (c.id === C.clinicaId ? " selected" : "") + ">" + esc(c.nome) + "</option>").join("") + "</select>" +
+    (S.D.pode ? '<div class="bts" style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn sec" type="button" data-a="ctCopiar" data-v="' + esc(v.id) + '">Copiar o link</button><button class="btn" type="button" data-a="ctZap" data-v="' + esc(v.id) + '">Enviar pelo WhatsApp</button></div>' : "") + "</div>";
 }
 function form(c) {
   mapaLido = "";
@@ -275,6 +285,11 @@ document.addEventListener("click", async (ev) => {
   if (a === "aba") { S.aba = v; return pintar(); }
   if (a === "vetNovo") return formVet(null);
   if (a === "vetAbrir") return formVet((S.D.vets || []).find((x) => x.id === v));
+  if (a === "ctCopiar" || a === "ctZap") { const V = (S.D.vets || []).find((x) => x.id === v); b.disabled = true;
+    try { const r = await trp("camContratoLink", v, ($("#vCtCli") || {}).value || ""), url = new URL("termo-camara.html?cc=" + r.token, (await ponte("origem")) || location.href).href;
+      const msg = "Olá, " + String((V || {}).nome || "").split(" ").slice(0, 2).join(" ") + "! Segue o contrato de uso da câmara portátil do CVH. Assinado uma vez, ele vale por 12 meses para as suas reservas e você não precisa assinar o termo de cada uma:\n\n" + url;
+      if (a === "ctZap") window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank"); else { try { await navigator.clipboard.writeText(msg); toast("Mensagem com o link copiada."); } catch (_) { toast(url, 8000); } } }
+    catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } return; }
   if (a === "clTirar") { S.vCl = S.vCl.filter((x) => x !== v); return pintarCls(); }
   if (a === "clPor") { if (!S.vCl.includes(v)) S.vCl.push(v); S.qc = ""; return pintarCls(); }
   if (a === "vetSalvar") { b.disabled = true; try { await trp("cliVetSalvar", { id: S.vEd || undefined, nome: $("#vNome").value, crmv: $("#vCrmv").value, telefone: $("#vTel").value, email: $("#vEmail").value, obs: $("#vObs").value, ativo: $("#vAtivo").checked }); fecharGaveta(); toast("Médico veterinário salvo."); await carregar(); } catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } return; }
