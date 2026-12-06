@@ -178,6 +178,7 @@ const resDe = (id) => (S.D.reservas || []).find((r) => r.id === id);
 const paradaDe = (id) => (S.D.paradas || []).find((p) => p.id === id);
 const motoristaNome = (tk) => { const m = (S.D.motoristas || []).find((x) => x.token === tk); return m ? m.nome + (m.veiculo === "utilitario" ? " (Utilitário CVH)" : " (moto)") : ""; };
 const ativas = () => (S.D.reservas || []).filter((r) => !["cancelada"].includes(r.situacao));
+const pacN = (r) => ((r.dados || {}).teste ? "TESTE · " : "") + ((r.paciente || {}).nome || "");
 
 // toque num aviso: abre a reserva de que ele fala
 (async () => { try { const c = await ponte("contexto"), it = String((c && c.item) || ""); if (/^res:/.test(it)) { S.aberta = it.slice(4); if (S.D) abrirReserva(S.aberta); } } catch (_) {} })();
@@ -199,7 +200,7 @@ function pintar() {
 function evCal(r, d) {
   const ini = Date.parse(r.inicio), fim = fimVis(r), d0 = new Date(d + "T00:00:00").getTime(), d1 = d0 + 864e5, ab = (r.dados || {});
   const marca = [ini >= d0 && ini < d1 ? (ab.entregaAberta ? "entrega a combinar" : "entrega " + hm(r.inicio)) : "", fim >= d0 && fim < d1 && r.situacao !== "entregue" ? (ab.retiradaAberta ? "retirada a combinar" : (r.situacao === "devolvida" ? "devolvida " : "retirada ") + hm(r.fim)) : "", r.situacao === "entregue" ? "fora do CVH" : ""].filter(Boolean).join(" · ");
-  return '<button class="ev ' + camCor(r.camara_id) + " " + esc(r.situacao) + (travada(r) ? " trav" : "") + '" data-a="abrir" data-v="' + esc(r.id) + '"><b>' + esc((r.camara_id ? camNome(r.camara_id).replace("Câmara ", "C") : "A definir") + " · " + ((r.paciente || {}).nome || "")) + "</b>" + (marca ? "<small>" + esc(marca) + "</small>" : "") + "</button>";
+  return '<button class="ev ' + camCor(r.camara_id) + " " + esc(r.situacao) + (travada(r) ? " trav" : "") + '" data-a="abrir" data-v="' + esc(r.id) + '"><b>' + esc((r.camara_id ? camNome(r.camara_id).replace("Câmara ", "C") : "A definir") + " · " + pacN(r)) + "</b>" + (marca ? "<small>" + esc(marca) + "</small>" : "") + "</button>";
 }
 function resDoDia(d) { const d0 = new Date(d + "T00:00:00").getTime(), d1 = d0 + 864e5; return ativas().filter((r) => Date.parse(r.inicio) < d1 && fimVis(r) >= d0).sort((a, b) => String(a.camara_id || "z").localeCompare(String(b.camara_id || "z")) || a.inicio.localeCompare(b.inicio)); }
 function legendaCal() { return '<div class="leg">' + (S.D.camaras || []).filter((c) => c.ativo).map((c) => '<span class="ev ' + camCor(c.id) + '"><b>' + esc(c.nome) + "</b></span>").join("") + '<span class="ev pre" style="background:#fff;color:#5F130F"><b>Pré-reserva</b></span></div>'; }
@@ -216,13 +217,13 @@ function telaCal() {
   const sel = S.diaCal && S.diaCal.slice(0, 7) === m0.slice(0, 7) ? S.diaCal : (hoje.slice(0, 7) === m0.slice(0, 7) ? hoje : m0), Ls = resDoDia(sel);
   return '<div class="cx">' + vis + '<div class="cal-nav"><button class="btn sec peq" data-a="mes" data-v="' + ant + '">‹</button><b>' + MES[dt.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " de " + dt.getFullYear() + '</b><button class="btn sec peq" data-a="mes" data-v="' + prox + '">›</button></div>' + legendaCal() +
     '<div class="mes">' + SEM.map((x) => '<span class="mh">' + x + "</span>").join("") + [...Array(nSem * 7).keys()].map((i) => { const d = somaDias(ini, i), L = resDoDia(d);
-      return '<div class="md' + (d.slice(0, 7) !== m0.slice(0, 7) ? " fora" : "") + (d === hoje ? " hoje" : "") + (d === sel ? " sel" : "") + '" data-a="dia" data-v="' + d + '" role="button"><i>' + +d.slice(8) + "</i>" + L.map((r) => '<span class="mc ' + camCor(r.camara_id) + " " + esc(r.situacao) + '"><b>' + esc(r.camara_id ? camNome(r.camara_id).replace("Câmara ", "C") : "C?") + '</b><em> ' + esc((r.paciente || {}).nome || "") + "</em></span>").join("") + "</div>"; }).join("") + "</div>" +
+      return '<div class="md' + (d.slice(0, 7) !== m0.slice(0, 7) ? " fora" : "") + (d === hoje ? " hoje" : "") + (d === sel ? " sel" : "") + '" data-a="dia" data-v="' + d + '" role="button"><i>' + +d.slice(8) + "</i>" + L.map((r) => '<span class="mc ' + camCor(r.camara_id) + " " + esc(r.situacao) + '"><b>' + esc(r.camara_id ? camNome(r.camara_id).replace("Câmara ", "C") : "C?") + '</b><em> ' + esc(pacN(r)) + "</em></span>").join("") + "</div>"; }).join("") + "</div>" +
     '<h2 style="margin-top:14px">' + esc(sel.split("-").reverse().join("/")) + "</h2>" + (Ls.length ? Ls.map((r) => evCal(r, sel)).join("") : '<p class="nota">As câmaras estão livres neste dia.</p>') + "</div>";
 }
 function telaLista() {
   const R = (S.D.reservas || []).slice().sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
   return '<div class="cx"><h2>Reservas</h2>' + (R.length ? R.map((r) => { const t = r.termo || {}, tr = r.transporte || {};
-    return '<div class="lin" data-a="abrir" data-v="' + esc(r.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc((r.paciente || {}).nome || "") + " · " + esc(camNome(r.camara_id)) + "</b><small>" + esc(r.clinica) + " · " + esc((r.vet || {}).nome || "") + " · " + esc((r.dados || {}).entregaAberta ? "entrega a combinar" : dataHora(r.inicio)) + " até " + esc((r.dados || {}).retiradaAberta ? "retirada a combinar" : dataHora(r.fim)) + ((r.dados || {}).aConfirmar ? " · disponibilidade a confirmar" : "") + (r.unidade_id ? " · bolsa " + esc(r.unidade_id) : "") + "</small></div>" +
+    return '<div class="lin" data-a="abrir" data-v="' + esc(r.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + esc(pacN(r)) + " · " + esc(camNome(r.camara_id)) + "</b><small>" + esc(r.clinica) + " · " + esc((r.vet || {}).nome || "") + " · " + esc((r.dados || {}).entregaAberta ? "entrega a combinar" : dataHora(r.inicio)) + " até " + esc((r.dados || {}).retiradaAberta ? "retirada a combinar" : dataHora(r.fim)) + ((r.dados || {}).aConfirmar ? " · disponibilidade a confirmar" : "") + (r.unidade_id ? " · bolsa " + esc(r.unidade_id) : "") + "</small></div>" +
       '<div style="text-align:right">' + (travada(r) ? '<span class="chip al">bloqueada</span> ' : "") + '<span class="chip ' + SIT[r.situacao][1] + '">' + SIT[r.situacao][0] + "</span><br><small>" + (t.vet && t.responsavel ? "termo assinado" + (t.vet.contrato ? " (médico veterinário pelo contrato)" : "") : "termo pendente") + (r.situacao === "agendada" && !(tr.ida || {}).paradaId ? " · sem transporte" : "") + "</small></div></div>"; }).join("") : '<p class="vazio">Nenhuma reserva ainda.</p>') + "</div>";
 }
 function telaCfg() {
