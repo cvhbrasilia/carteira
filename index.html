@@ -505,7 +505,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261206122824">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261206134034">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1797,7 +1797,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261206122824';
+  var VERSAO = '20261206134034';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -12122,8 +12122,8 @@ const TERMOS_TIPOS = [
   { k: 'entrega1', t: 'Termo de entrega de hemocomponente', d: 'Entrega da bolsa à clínica ou ao médico veterinário responsável pela transfusão' },
   { k: 'entrega2', t: 'Termo de entrega de hemocomponente (segundo modelo)', d: 'Segundo modelo de entrega de hemocomponente' },
   { k: 'manual', t: 'Manual de transfusão para médicos veterinários', d: 'Orientações do CVH para a transfusão, com PDF em A4 e para celular. Só para médicos veterinários, nunca para o responsável', pronto: true },
-  { k: 'camara', t: 'Termo da câmara portátil', d: 'Aluguel da câmara portátil com a bolsa de CH reservada. Vai por link para o médico veterinário e o responsável assinarem quando a câmara é reservada', pronto: true },
-  { k: 'contrato', t: 'Contrato da câmara com o médico veterinário', d: 'Assinado uma vez pelo médico veterinário e válido por 12 meses para todas as reservas dele, sem o termo de cada uma. O responsável continua assinando a ciência de cada reserva', pronto: true },
+  { k: 'camara', t: 'Câmara portátil · individual por reserva', d: 'Duas vias por reserva: a de guarda, para o médico veterinário, e a de contratação e ciência, para o responsável. Com termo anual vigente, vai só a via do responsável', pronto: true },
+  { k: 'contrato', t: 'Câmara portátil · contrato anual', d: 'Termo anual de guarda e uso, assinado uma vez pelo médico veterinário e válido por 12 meses para as reservas dele. O responsável continua assinando a via de cada reserva', pronto: true },
   { k: 'pcrcao', t: 'Termo de consentimento para transfusão sem conclusão de PCR · espécie canina', d: 'Bolsa canina liberada em urgência antes do resultado do PCR do doador. Assinam o responsável, o médico veterinário requisitante e o CVH', pronto: true },
   { k: 'pcrgato', t: 'Termo de consentimento para transfusão sem conclusão de PCR · espécie felina', d: 'Bolsa felina liberada em urgência antes do resultado do PCR do doador. Assinam o responsável, o médico veterinário requisitante e o CVH', pronto: true },
   { k: 'responsabilidade', t: 'Termo de responsabilidade', d: 'Envio de bolsa sem os testes pré-transfusionais. Vai sozinho para o responsável e o médico veterinário assinarem quando o orçamento segue sem a tipagem e a prova de compatibilidade', pronto: true }
@@ -12379,11 +12379,17 @@ async function termoCamaraEscolher() {
       } catch (e) { b.disabled = false; toast(e.message, 6000); } });
   });
 }
-async function termoCamaraEnviar(r) {
-  const tk = await api('camTermoLink', E.sessao, r.id), url = new URL('termo-camara.html?tc=' + tk, location.href).href, t = r.termo || {}, pac = (r.paciente || {}).nome || 'o paciente';
-  termoEnviarFolha('Termo da câmara · ' + pac, 'O mesmo link serve para os dois. Cada um assina a sua parte.', [
-    { rot: 'Médico veterinário', feito: t.vet && t.vet.em ? 'Já assinado por ' + t.vet.nome + '.' : '', msg: 'Olá! Segue o termo da câmara portátil do CVH para ' + pac + '. Falta a sua assinatura, pelo link:\n\n' + url },
-    { rot: 'Responsável', feito: t.responsavel && t.responsavel.em ? 'Já assinado por ' + t.responsavel.nome + '.' : '', msg: 'Olá! Segue o termo da câmara portátil do CVH para ' + pac + '. Falta a sua assinatura, pelo link:\n\n' + url }]);
+async function termoCamaraEnviar(r, modo) {
+  const x = await api('camEnvio', E.sessao, r.id, modo || ''), vn = (r.vet || {}).nome || 'o médico veterinário';
+  if (x.precisaEscolher) return abrirFolha('Enviar termos', '<p class="nota">' + esc(vn) + ' não tem termo anual vigente' + (x.contrato.pendente ? ' (há um termo anual aguardando a assinatura dele)' : '') + '. Escolha como ele assina esta reserva.</p><div class="fx-bts"><button class="btn sec2" id="enInd">Individual por reserva</button><button class="btn" id="enAn">Contrato anual</button></div>', () => {
+    $('#enInd').onclick = async () => { try { await termoCamaraEnviar(r, 'individual'); } catch (e) { toast(e.message, 6000); } };
+    $('#enAn').onclick = async () => { try { await termoCamaraEnviar(r, 'anual'); } catch (e) { toast(e.message, 6000); } }; });
+  const pac = x.paciente || 'o paciente', url = q => new URL('termo-camara.html?' + q, location.href).href;
+  const M = x.envios.map(e => e.papel === 'contrato' ? { rot: 'Médico veterinário · termo anual', msg: 'Olá! Segue o termo anual de guarda e uso da câmara portátil do CVH. Assinado uma vez, ele vale por 12 meses para as suas reservas:\n\n' + url('cc=' + e.cc) }
+    : e.papel === 'vet' ? { rot: 'Médico veterinário · via de guarda', msg: 'Olá! Segue o termo individual de guarda e uso da câmara portátil do CVH para ' + pac + '. Leia e assine pelo link:\n\n' + url('tc=' + x.token + '&p=vet') }
+    : { rot: 'Responsável · via de contratação', msg: 'Olá! Este é o termo de contratação e ciência do CVH sobre a câmara e a bolsa reservadas para ' + pac + '. Leia os valores e as condições e assine pelo link:\n\n' + url('tc=' + x.token + '&p=resp') });
+  termoEnviarFolha('Termos da câmara · ' + pac, x.modo === 'contrato' ? vn + ' tem termo anual vigente' + (x.contratoAte ? ' até ' + br(x.contratoAte) : '') + '. Vai só a via do responsável.' : x.modo === 'anual' ? 'O termo anual vai para o médico veterinário e a via da reserva para o responsável, ao mesmo tempo.' : 'A via de guarda vai para o médico veterinário e a via de contratação para o responsável, ao mesmo tempo.',
+    M.length ? M : [{ rot: 'Assinaturas', feito: 'Todas as assinaturas desta reserva já foram feitas.', msg: '' }]);
 }
 // reserva nova da câmara feita pelos Termos (os mesmos campos do módulo Câmaras); depois de salva, o termo vai por link
 async function termoCamaraNova() {
@@ -12588,7 +12594,10 @@ function termoModelo() {
 }
 // modelo do termo da câmara portátil (o texto que está valendo no módulo Câmaras), com os campos da reserva em branco
 async function termoCamaraModelo(qual) {
-  let txt = ''; try { const d = await api('camDados', E.sessao, hoje(), hoje()); txt = ((d || {}).cfg || {})[qual === 'contrato' ? 'contrato' : 'termo'] || ''; } catch (e) { return toast(e.message, 6000); }
+  let txt = '', cfg = {}; try { const d = await api('camDados', E.sessao, hoje(), hoje()); cfg = (d || {}).cfg || {}; txt = cfg[qual === 'contrato' ? 'contrato' : 'termo'] || ''; } catch (e) { return toast(e.message, 6000); }
+  if (qual !== 'contrato') { const via = (t, n) => '<h3 style="margin-top:16px">' + n + '</h3>' + String(t || '').split('\n').filter(l => l.trim()).map(l => /^\d+\.\s/.test(l) ? '<p style="margin:12px 0 4px;font-weight:700;color:#5F130F">' + esc(l) + '</p>' : '<p style="margin:6px 0;text-align:justify">' + esc(l) + '</p>').join('');
+    const j = document.createElement('div'); j.className = 'jn-av'; j.innerHTML = '<div class="jn-c" role="dialog" aria-modal="true" style="max-width:720px;max-height:88vh;overflow:auto;text-align:left;font-size:15px;line-height:1.5"><h3>Câmara portátil · individual por reserva</h3><p class="nota">Os campos entre chaves saem com os dados da reserva, da bolsa, dos testes e do orçamento. Os textos se ajustam no módulo Câmaras.</p>' + via(cfg.termoVet, 'Via do médico veterinário') + via(cfg.termoResp, 'Via do responsável') + '<button class="btn">Fechar</button></div>';
+    document.body.appendChild(j); j.querySelector('button.btn').onclick = () => j.remove(); j.onclick = e => { if (e.target === j) j.remove(); }; return; }
   if (qual === 'contrato') { const j = document.createElement('div'); j.className = 'jn-av'; j.innerHTML = '<div class="jn-c" role="dialog" aria-modal="true" style="max-width:720px;max-height:88vh;overflow:auto;text-align:left;font-size:15px;line-height:1.5"><h3>Contrato da câmara com o médico veterinário</h3><p class="nota">Os campos entre chaves saem com os dados do médico veterinário e da clínica. O texto se ajusta no módulo Câmaras.</p>' + String(txt).split('\n').map(l => '<p style="margin:6px 0;text-align:justify">' + esc(l) + '</p>').join('') + '<button class="btn">Fechar</button></div>'; document.body.appendChild(j); j.querySelector('button.btn').onclick = () => j.remove(); j.onclick = e => { if (e.target === j) j.remove(); }; return; }
   // os dados da reserva em quadros (como no PDF); o resto do texto como está no módulo Câmaras
   const partes = String(txt).split('\n\n'), cab = (partes[0] || '').split('\n'), campo = r => '<div style="background:#F7F1EA;border-radius:8px;padding:6px 10px"><small style="display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#8a6a52">' + r + '</small><b>&nbsp;</b></div>';

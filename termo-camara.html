@@ -57,7 +57,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261206122824';
+  var VERSAO = '20261206134034';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -590,7 +590,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206122824">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206134034">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo da câmara · CVH</title>
 <style>
@@ -610,6 +610,14 @@ input{width:100%;border:1px solid var(--areia2);border-radius:12px;padding:12px;
 canvas{width:100%;height:160px;border:1px dashed #C6B098;border-radius:12px;touch-action:none;background:#fff;display:block}
 .esc{display:flex;gap:8px}.esc button{flex:1;border:1px solid var(--areia2);background:#fff;border-radius:12px;padding:12px;font:inherit;font-weight:700;color:var(--vinho)}.esc button.on{background:var(--verm-bt,#A83D3D);color:#fff;border-color:var(--verm-bt,#A83D3D)}
 small{color:var(--tinta2)}
+/* documentos novos (06/12/2026): cabeçalho em campos "Rótulo: valor" (3 colunas), corpo justificado */
+.dtit{font-weight:800;color:var(--vinho);font-size:15px;line-height:1.3;margin:0 0 2px}.dtit2{color:var(--tinta2);font-size:13px;margin:0 0 10px}
+.dcab{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 12px}.dcab>div{background:#F7F1EA;border-radius:8px;padding:6px 9px;min-width:0;overflow-wrap:anywhere}
+.dcab small{display:block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#8a6a52}.dcab b{font-size:13.5px;font-weight:600;white-space:pre-wrap}
+.dcab .lg{grid-column:1/-1}.dcab .sb{grid-column:1/-1;background:none;padding:6px 0 0;font-weight:800;color:var(--vinho);font-size:13.5px}
+@media(max-width:520px){.dcab{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dcorpo p{margin:7px 0;text-align:justify;font-size:14.5px}.dcorpo h3{margin:14px 0 4px;font-size:14.5px;color:var(--vinho)}
+.dest-c{background:#FBF0E2;border-color:#C49A6C}.dcorpo .dest{background:#FBF0E2;border-left:3px solid #C49A6C;border-radius:8px;padding:2px 12px;margin:8px 0}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -635,14 +643,42 @@ const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
 let quem = "", tracos = 0;
 const dataBr = (d) => String(d || "").split("-").reverse().join("/");
 // contrato fixo da câmara com o médico veterinário: ele assina uma vez e vale 12 meses para as reservas dele
+function docHtml(doc, destaque) {
+  if (!doc) return "";
+  const D = doc, secDest = destaque || [];
+  let h = (D.titulo || []).map((t, i) => '<p class="' + (i ? "dtit2" : "dtit") + '">' + esc(t) + "</p>").join("");
+  if ((D.cab || []).length) h += '<div class="dcab">' + D.cab.map((c) => c.sub ? '<div class="sb">' + esc(c.sub) + "</div>" : '<div' + (c.larga ? ' class="lg"' : "") + "><small>" + esc(c.rot) + "</small><b>" + esc(c.val) + "</b></div>").join("") + "</div>";
+  // cada item numerado num bloco; os itens em destaque (via do responsável) ficam num quadro só
+  const blocos = []; let atual = { n: "", h: "" };
+  String(D.corpo || "").split(/\n/).filter((l) => l.trim()).forEach((l) => { const m = /^(\d+)\.\s/.exec(l); if (m) { blocos.push(atual); atual = { n: m[1], h: "<h3>" + esc(l) + "</h3>" }; } else atual.h += "<p>" + esc(l) + "</p>"; });
+  blocos.push(atual);
+  h += '<div class="dcorpo">' + blocos.map((b) => secDest.includes(b.n) ? '<div class="dest">' + b.h + "</div>" : b.h).join("") + "</div>";
+  return h;
+}
 async function abrirContrato() {
   let r; try { r = await srv("camContratoDados", CC); } catch (e) { $("#app").innerHTML = '<h1>Contrato CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
-  let h = '<h1>Contrato de uso da câmara portátil</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia · ' + esc(r.vet.nome) + (r.clinica ? " · " + esc(r.clinica) : "") + "</div>";
-  h += '<div class="cx"><div class="termo">' + esc(r.texto) + "</div></div>";
+  let h = '<h1>Termo anual da câmara portátil</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia · ' + esc(r.vet.nome) + (r.clinica ? " · " + esc(r.clinica) : "") + "</div>";
+  h += '<div class="cx">' + (r.doc && (r.doc.cab || []).length ? docHtml(r.doc) : '<div class="termo">' + esc(r.texto) + "</div>") + "</div>";
   if (r.assinado) h += '<div class="cx"><p class="ok">Contrato assinado por ' + esc(r.assinado.nome) + " em " + esc(hora(r.assinado.em)) + ", válido até " + esc(dataBr(r.ate)) + ". Obrigado.</p></div>";
   else h += '<div class="cx"><h2>Assinar agora</h2><label>Nome completo</label><input id="aNome" value="' + esc(r.vet.nome || "") + '"><label>CRMV</label><input id="aDoc" value="' + esc(r.vet.crmv || "") + '">' +
     '<label>Assinatura com o dedo</label><canvas id="aCv" width="900" height="300"></canvas><button class="btn sec" id="aLimpar">Limpar</button><button class="btn" id="aOk">Li e concordo · assinar</button><p id="aSt"></p></div>';
   $("#app").innerHTML = h; ligarAssinatura(async (dados) => { await srv("camContratoAssinar", CC, dados); abrirContrato(); window.scrollTo(0, 0); });
+}
+const PAPEL = new URLSearchParams(location.search).get("p") || "";
+// via individual (p=vet ou p=resp): só o documento e a assinatura daquela pessoa
+async function abrirVia() {
+  let r; try { r = await srv("camTermoDados", T, PAPEL); } catch (e) { $("#app").innerHTML = '<h1>Termo CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
+  const k = PAPEL === "vet" ? "vet" : "responsavel", A = (r.assinaturas || {})[k], quemTx = PAPEL === "vet" ? "médico veterinário" : "responsável pelo animal";
+  let h = '<h1>' + (PAPEL === "vet" ? "Termo de guarda e uso da câmara" : "Termo de contratação e ciência") + '</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia · reserva ' + esc(r.id) + "</div>";
+  if (r.situacao === "cancelada") h += '<div class="cx"><p class="erro">Esta reserva foi cancelada.</p></div>';
+  if (PAPEL === "resp" && !A) h += '<div class="cx dest-c"><h2>Antes de assinar</h2><p>Os valores, as condições para a devolução da bolsa e os critérios de estorno estão destacados no termo abaixo (itens 2, 3 e 4).</p></div>';
+  h += '<div class="cx">' + docHtml(r.doc, PAPEL === "resp" && !A ? ["2", "3", "4"] : []) + "</div>";
+  if (PAPEL === "vet" && r.porContrato && A) h += '<div class="cx"><p class="ok">Coberto pelo termo anual assinado por ' + esc(A.nome) + (r.contratoAte ? ", válido até " + esc(dataBr(r.contratoAte)) : "") + ".</p></div>";
+  else if (A) h += '<div class="cx"><p class="ok">Assinado por ' + esc(A.nome) + " em " + esc(hora(A.em)) + ". Obrigado.</p></div>";
+  else if (r.situacao !== "cancelada") h += '<div class="cx"><h2>Assinar agora · ' + quemTx + '</h2><label>Nome completo</label><input id="aNome" value="' + esc(PAPEL === "vet" ? r.vet.nome || "" : r.responsavel || "") + '"><label>' + (PAPEL === "vet" ? "CRMV" : "CPF") + '</label><input id="aDoc" ' + (PAPEL === "vet" ? 'value="' + esc(r.vet.crmv || "") + '"' : 'inputmode="numeric"') + '>' +
+    '<label>Assinatura com o dedo</label><canvas id="aCv" width="900" height="300"></canvas><button class="btn sec" id="aLimpar">Limpar</button><button class="btn" id="aOk">Li e concordo · assinar</button><p id="aSt"></p></div>';
+  $("#app").innerHTML = h;
+  ligarAssinatura(async (dados) => { await srv("camTermoAssinar", T, k, dados); abrirVia(); window.scrollTo(0, 0); });
 }
 async function abrir() {
   let r; try { r = await srv("camTermoDados", T); } catch (e) { $("#app").innerHTML = '<h1>Termo CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
@@ -678,5 +714,5 @@ function ligarAssinatura(enviar) {
     catch (e) { $("#aOk").disabled = false; st.className = "erro"; st.textContent = e.message || String(e); }
   };
 }
-if (CC) abrirContrato(); else abrir();
+if (CC) abrirContrato(); else if (PAPEL) abrirVia(); else abrir();
 </script></body></html>
