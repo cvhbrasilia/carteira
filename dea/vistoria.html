@@ -59,7 +59,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261206143738';
+  var VERSAO = '20261206145143';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -592,7 +592,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206143738">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206145143">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · DEA+</title>
 <style>
@@ -645,10 +645,21 @@ canvas.ass{width:100%;height:160px;border:1px dashed #D8B1D3;border-radius:12px;
 .dcab .lg{grid-column:1/-1}.dcab .sb{grid-column:1/-1;background:none;padding:6px 0 0;font-weight:800;color:var(--vinho);font-size:13.5px}
 @media(max-width:520px){.dcab{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .dcorpo p{margin:7px 0;text-align:justify;font-size:14.5px}.dcorpo h3{margin:14px 0 4px;font-size:14.5px;color:var(--vinho)}
+/* assinatura em tela cheia: o resto da tela fica bloqueado; deitada quando o celular está em pé */
+.assBox{display:flex;align-items:center;justify-content:center;width:100%;min-height:96px;border:1.5px dashed #D8B1D3;border-radius:12px;background:#fff;color:var(--tinta2);font:inherit;font-weight:700}
+.assBox img{max-height:70px;max-width:70%}
+#assT{position:fixed;inset:0;z-index:50;background:#F3E3F2;display:none;touch-action:none;overscroll-behavior:none}
+#assT.on{display:block}
+#assT .gira{position:absolute;left:0;top:0;display:flex;flex-direction:column;background:#F3E3F2}
+#assT .gira.deitar{transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+#assT .cab{padding:10px 16px 0;color:var(--vinho);font-weight:800}#assT .cab small{display:block;font-weight:500;color:var(--tinta2)}
+#assT canvas{flex:1;min-height:0;margin:8px 16px;background:#fff;border-radius:14px;border:1.5px solid #D8B1D3;touch-action:none;display:block}
+#assT .pe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 16px calc(12px + env(safe-area-inset-bottom))}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2B202B;color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;z-index:40;max-width:92vw}
 </style>
 </head><body>
 <div class="wrap" id="app"><p>Abrindo a vistoria…</p></div>
+<div id="assT"><div class="gira"><div class="cab">Assinatura de quem confere<small>Assine dentro do quadro.</small></div><canvas id="assCv"></canvas><div class="pe"><button class="btn sec" id="assVoltar">Voltar</button><button class="btn sec" id="assLimpar">Limpar</button><button class="btn" id="assOk">Assinar</button></div></div></div>
 <div id="tela"><div class="topo"><b id="tlT">Marcar avaria</b><button class="btn sec" style="width:auto;padding:8px 14px" id="tlX">Fechar</button></div><div class="area"><div class="cv"><img id="tlImg" alt=""><canvas id="tlCv"></canvas></div></div>
   <div class="base"><p class="nota" style="margin:0 0 6px">Desenhe com o dedo em volta da avaria.</p><input id="tlNota" placeholder="Observação curta, por exemplo, risco na lateral direita" maxlength="200">
     <label style="margin-top:8px" class="btn sec" id="tlDetBt">Foto de detalhe (opcional)<input type="file" accept="image/*" capture="environment" id="tlDet" hidden></label>
@@ -717,7 +728,7 @@ function pintar() {
     "<label>" + (FASE === "entrega" ? "Recebida por" : "Entregue ao CVH por") + '</label><input id="rcNome" value="' + esc(rc.nome || "") + '" maxlength="100"><label>Função</label><select id="rcFun">' + ["", "Médico veterinário", "Auxiliar veterinário", "Recepção", "Outra"].map((x) => '<option value="' + esc(x) + '"' + (rc.funcao === x ? " selected" : "") + ">" + (x || "Escolha") + "</option>").join("") + "</select></div>";
   // ciência
   h += '<div class="cx"><h2>Confirmação de quem ' + (FASE === "entrega" ? "recebe" : "entrega a câmara") + "</h2>" + (V.ciencia ? '<p class="ok">Confirmado por ' + esc(V.ciencia.nome) + " em " + esc(hora(V.ciencia.em)) + ".</p>" :
-    '<p class="nota">Passe o celular para quem ' + (FASE === "entrega" ? "recebe" : "entrega") + ' a câmara conferir as fotos e o registro acima.</p><label>Nome de quem confere</label><input id="cNome" value="' + esc(rc.nome || "") + '"><label>Assinatura com o dedo</label><canvas class="ass" id="cCv" width="900" height="300"></canvas><div class="bts"><button class="btn sec" data-a="limparAss">Limpar</button><button class="btn" data-a="ciencia">Confirmo o registro</button></div>') + "</div>";
+    '<p class="nota">Passe o celular para quem ' + (FASE === "entrega" ? "recebe" : "entrega") + ' a câmara conferir as fotos e o registro acima.</p><label>Nome completo de quem confere</label><input id="cNome" value="' + esc(rc.nome || "") + '"><label>Assinatura</label>' + caixaAss() + '<div class="bts um"><button class="btn" data-a="ciencia">Confirmo o registro</button></div>') + "</div>";
   h += '<div class="cx"><p id="fimSt" class="erro" style="margin:0 0 6px"></p>' + (V.ciencia ? '<div class="bts um"><button class="btn" data-a="concluir">Concluir a vistoria</button></div>' : '<div class="bts um"><button class="btn sec" data-a="concluirSem">Concluir sem a confirmação de quem ' + (FASE === "entrega" ? "recebe" : "entrega") + "</button></div>") + "</div>";
   $("#app").innerHTML = h; ligarAss(); ligarCampos();
 }
@@ -726,7 +737,7 @@ function pintarFeita(h) {
   h += '<div class="cx"><p class="ok">' + (FASE === "entrega" ? "Entrega registrada" : "Recolhimento registrado") + " em " + esc(hora(V.concluida)) + ".</p><p>" + (V.ciencia ? "Confirmado por " + esc(V.ciencia.nome) + " em " + esc(hora(V.ciencia.em)) + "." : "Somente registro da equipe do CVH.") + "</p>" + (FASE === "retirada" ? "<p>Recolhida · aguardando conferência no CVH.</p>" : "") + "</div>";
   if (V.doc) h += '<div class="cx">' + docHtml(V.doc) + (V.avarias === "marcadas" ? V.marcas.map((m) => '<div class="marca">' + miniFoto(V.fotosUrl[m.foto], [m]) + "<div><b>" + esc(nomeF(m.foto)) + "</b><br><small>" + esc(m.nota || "") + "</small></div></div>").join("") : "") + "</div>";
   h += '<div class="cx"><h2>Fotos da vistoria</h2><div class="fotos">' + (S.D.fotos || []).map((f) => f.k).filter((k) => V.fotosUrl[k]).map((k) => '<a class="ft tem" href="' + esc(V.fotosUrl[k]) + '" target="_blank" rel="noopener"><img src="' + esc(V.fotosUrl[k]) + '" alt=""><span>' + esc(nomeF(k)) + "</span></a>").join("") + "</div></div>";
-  if (!V.ciencia) h += '<div class="cx"><h2>Confirmação de quem ' + (FASE === "entrega" ? "recebeu" : "entregou a câmara") + '</h2><label>Nome</label><input id="cNome" value="' + esc((V.recebedor || {}).nome || "") + '"><label>Assinatura com o dedo</label><canvas class="ass" id="cCv" width="900" height="300"></canvas><div class="bts"><button class="btn sec" data-a="limparAss">Limpar</button><button class="btn" data-a="ciencia">Confirmo o registro</button></div></div>';
+  if (!V.ciencia) h += '<div class="cx"><h2>Confirmação de quem ' + (FASE === "entrega" ? "recebeu" : "entregou a câmara") + '</h2><label>Nome completo</label><input id="cNome" value="' + esc((V.recebedor || {}).nome || "") + '"><label>Assinatura</label>' + caixaAss() + '<div class="bts um"><button class="btn" data-a="ciencia">Confirmo o registro</button></div></div>';
   $("#app").innerHTML = h; ligarAss();
 }
 function docHtml(D) {
@@ -744,14 +755,36 @@ function ligarCampos() {
   const cn = $("#cNome"); if (cn) cn.oninput = () => { cn.dataset.mexeu = "1"; };
   const eo = $("#embObs"); if (eo) eo.oninput = () => { S.V.emb.obs = eo.value; salvarDepois(); };
 }
-let tracos = 0;
-function ligarAss() {
-  const cv = $("#cCv"); if (!cv) return; tracos = 0; const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.lineWidth = 4; cx.lineCap = "round"; cx.strokeStyle = "#2B202B"; let des = false;
-  const pos = (e) => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
-  cv.onpointerdown = (e) => { des = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); cx.beginPath(); cx.moveTo(x, y); };
-  cv.onpointermove = (e) => { if (!des) return; const [x, y] = pos(e); cx.lineTo(x, y); cx.stroke(); tracos++; };
+// assinatura: abre em tela cheia (deitada com o celular em pé), traço fino, e guarda só o recorte da assinatura, pequeno
+const ASS = { png: "", tracos: [] };
+function caixaAss() { return '<button class="assBox" data-a="abrirAss">' + (ASS.png ? '<img src="data:image/png;base64,' + ASS.png + '" alt="Assinatura">' : "Toque para assinar") + "</button>"; }
+function ligarAss() {}
+function abrirAss() {
+  const T = $("#assT"), G = T.querySelector(".gira"), cv = $("#assCv"), deitar = innerHeight > innerWidth, W = deitar ? innerHeight : innerWidth, H = deitar ? innerWidth : innerHeight;
+  G.classList.toggle("deitar", deitar); G.style.width = W + "px"; G.style.height = H + "px"; T.classList.add("on"); document.body.style.overflow = "hidden";
+  const dpr = Math.min(2, devicePixelRatio || 1), r = cv.getBoundingClientRect(), cw = deitar ? r.height : r.width, ch = deitar ? r.width : r.height;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); ASS.tracos = []; desenharAss();
+  // posição no quadro, desfazendo a rotação da tela
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return deitar ? [(e.clientY - b.top) / b.height, (b.right - e.clientX) / b.width] : [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+  let des = false;
+  cv.onpointerdown = (e) => { e.preventDefault(); des = true; cv.setPointerCapture(e.pointerId); ASS.tracos.push([pos(e)]); desenharAss(); };
+  cv.onpointermove = (e) => { if (!des) return; e.preventDefault(); ASS.tracos[ASS.tracos.length - 1].push(pos(e)); desenharAss(); };
   cv.onpointerup = cv.onpointercancel = () => { des = false; };
 }
+function desenharAss() { const cv = $("#assCv"), c = cv.getContext("2d"); c.clearRect(0, 0, cv.width, cv.height); c.strokeStyle = "#1f2a44"; c.lineWidth = Math.max(1.6, cv.width / 520); c.lineCap = "round"; c.lineJoin = "round";
+  ASS.tracos.forEach((t) => { c.beginPath(); t.forEach((p, i) => i ? c.lineTo(p[0] * cv.width, p[1] * cv.height) : c.moveTo(p[0] * cv.width, p[1] * cv.height)); if (t.length === 1) c.lineTo(t[0][0] * cv.width + 1, t[0][1] * cv.height); c.stroke(); }); }
+function fecharAss() { $("#assT").classList.remove("on"); document.body.style.overflow = ""; }
+$("#assVoltar").onclick = fecharAss;
+$("#assLimpar").onclick = () => { ASS.tracos = []; desenharAss(); };
+$("#assOk").onclick = () => {
+  const n = ASS.tracos.reduce((a, t) => a + t.length, 0); if (n < 8) return toast("Assine dentro do quadro.");
+  // recorta a área assinada e reduz: a assinatura fica pequena no documento
+  const P = ASS.tracos.flat(), x0 = Math.min(...P.map((p) => p[0])), x1 = Math.max(...P.map((p) => p[0])), y0 = Math.min(...P.map((p) => p[1])), y1 = Math.max(...P.map((p) => p[1]));
+  const src = $("#assCv"), sw = src.width, sh = src.height, m = 12, bx = Math.max(0, x0 * sw - m), by = Math.max(0, y0 * sh - m), bw = Math.min(sw, x1 * sw + m) - bx, bh = Math.min(sh, y1 * sh + m) - by;
+  const k = Math.min(1, 420 / bw, 140 / bh), out = document.createElement("canvas"); out.width = Math.max(1, Math.round(bw * k)); out.height = Math.max(1, Math.round(bh * k));
+  const g = out.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(src, bx, by, bw, bh, 0, 0, out.width, out.height);
+  ASS.png = out.toDataURL("image/png").split(",")[1]; fecharAss(); document.querySelectorAll(".assBox").forEach((b) => { b.outerHTML = caixaAss(); });
+};
 // foto do celular reduzida para o envio (lado maior de 1600 px)
 async function comprimir(file) {
   const bm = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bm.width, bm.height)), c = document.createElement("canvas"); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
@@ -804,9 +837,9 @@ document.addEventListener("click", async (e) => {
   if (a === "corrigir") { S.corrigir = true; return pintar(); }
   if (a === "confTemp") return salvarTemp(S.lido, false);
   if (a === "manTemp") return salvarTemp($("#tpMan").value, true);
-  if (a === "limparAss") return ligarAss();
-  if (a === "ciencia") { const n = ($("#cNome").value || "").trim(); if (!n) return toast("Escreva o nome de quem confere."); if (tracos < 8) return toast("Assine no quadro.");
-    b.disabled = true; try { await salvarJa(); await srv("camVistoriaCiencia", TK, FASE, { nome: n, funcao: (V.recebedor || {}).funcao || "", assinatura: $("#cCv").toDataURL("image/png").split(",")[1] }); toast("Confirmação registrada."); await carregar(); } catch (x) { b.disabled = false; toast(x.message, 6000); } return; }
+  if (a === "abrirAss") return abrirAss();
+  if (a === "ciencia") { const n = ($("#cNome").value || "").trim(); if (!n) return toast("Escreva o nome de quem confere."); if (!ASS.png) return toast("Toque em Assinatura e assine.");
+    b.disabled = true; try { await salvarJa(); await srv("camVistoriaCiencia", TK, FASE, { nome: n, funcao: (V.recebedor || {}).funcao || "", assinatura: ASS.png }); toast("Confirmação registrada."); await carregar(); } catch (x) { b.disabled = false; toast(x.message, 6000); } return; }
   if (a === "concluir" || a === "concluirSem") { const st = $("#fimSt"); b.disabled = true; st.textContent = "";
     try { await salvarJa({ concluir: true, semCiencia: a === "concluirSem" }); toast(FASE === "entrega" ? "Entrega registrada." : "Recolhimento registrado."); await carregar(); window.scrollTo(0, 0); } catch (x) { b.disabled = false; st.textContent = x.message || String(x); st.scrollIntoView({ block: "center" }); } return; }
 });
