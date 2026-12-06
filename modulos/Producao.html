@@ -90,7 +90,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 #gvC{overflow:auto;padding:0 16px 30px}
 .toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--tinta);color:#fff;padding:8px 14px;border-radius:12px;font-size:13px;z-index:40;width:max-content;max-width:min(94vw,620px);line-height:1.35;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .vazio{color:var(--tinta2);font-size:14px;padding:6px 0}
-@media (min-width:1000px){.duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}}
+@media (min-width:1000px){.duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}.duas>:only-child{grid-column:1/-1}}
 #camE{position:fixed;inset:0;background:#000;z-index:40;display:none;flex-direction:column}
 #camE.on{display:flex}
 #camE video{flex:1;width:100%;object-fit:cover;min-height:0}
@@ -160,6 +160,8 @@ function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classLi
 (() => { let y0 = null; const g = $("#gaveta"); g.addEventListener("touchstart", (e) => { y0 = $("#gvC").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true }); g.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) fecharGaveta(); y0 = null; }, { passive: true }); })();
 
 /* ── estado ── */
+// painel próprio da DEA+: sem Intensivet
+const SEM_INT = window.CVH_MARCA === "DEA+";
 const S = { aba: ESTACAO ? "eint" : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"].includes(CTX.aba) ? CTX.aba : "hoje", at: [], rem: [], eq: [], ap: [], sel: {}, prod: [], uni: [], ev: [], P: null, admin: !!CTX.admin, f: { comp: "", dea: "", dal: "", sit: "ativas" }, prodAberta: null, uniAberta: null };
 const DOA = (CTX.doacoes || []).filter((d) => d.numero);
 const ANI = Object.fromEntries((CTX.animais || []).map((a) => [a.id, a]));
@@ -395,7 +397,7 @@ function kpis() {
   const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && !["utilizada", "descartada"].includes(u.situacao)), disp = cvh.filter((u) => u.situacao === "disponivel"), noInt = S.uni.filter((u) => u.local === "Intensivet" && ["disponivel", "reservada", "quarentena"].includes(u.situacao)).length;
   const k = (n, t, a, v, c) => '<button class="kpi" data-a="' + a + '" data-v="' + (v || "") + '">' + (c ? '<span class="co kco ' + c + '">' + c + "</span>" : "") + "<b>" + n + "</b><span>" + t + "</span></button>";
   return '<div class="kpis">' + k(disp.filter((u) => u.componente === "CH").length, "CH disponíveis no CVH", "filtro", "CH", "CH") + k(disp.filter((u) => u.componente === "PFC").length, "PFC disponíveis no CVH", "filtro", "PFC", "PFC") + k(disp.filter((u) => u.componente === "CRIO").length, "CRIO disponíveis no CVH", "filtro", "CRIO", "CRIO") + k(disp.filter((u) => u.componente === "CP").length, "CP disponíveis no CVH", "filtro", "CP", "CP") +
-    k(cvh.filter((u) => u.situacao === "reservada").length, "Reservadas", "filtro", "reservada") + k(cvh.filter((u) => u.situacao === "quarentena").length, "Aguardando liberação", "filtro", "quarentena") + k(noInt, "Na Intensivet", "aba", "int") + "</div>" + liberadasRecentes();
+    k(cvh.filter((u) => u.situacao === "reservada").length, "Reservadas", "filtro", "reservada") + k(cvh.filter((u) => u.situacao === "quarentena").length, "Aguardando liberação", "filtro", "quarentena") + (SEM_INT ? "" : k(noInt, "Na Intensivet", "aba", "int")) + "</div>" + liberadasRecentes();
 }
 // bolsas liberadas nas últimas 24 h continuam à vista (etiquetas, embalagem e envio), mesmo fora do saldo
 function liberadasRecentes() {
@@ -878,7 +880,7 @@ function filtroTipos(L) {
 function telaHojeLista(P, cvh, intv, caminho, ab, filtro) {
   return '<div class="cx"><h2>Resolver hoje</h2>' + (P.length ? P.map((x) => '<div class="lin clic" data-a="' + x.a + '" data-v="' + esc(x.v) + '"><div class="t"><b>' + esc(x.t) + "</b><small>" + esc(x.s) + '</small></div><button class="btn peq ' + (x.n === 0 ? "" : "sec") + '" data-a="' + x.a + '" data-v="' + esc(x.v) + '">Abrir</button></div>').join("") : '<p class="vazio">' + (ab ? "Nada pendente com " + esc(ab) + "." : "Nada pendente agora.") + '</p>') + "</div>" +
     (filtro || "") + '<div class="duas"><div class="cx"><h2>Bolsas disponíveis no CVH · ' + cvh.length + "</h2>" + (cvh.length ? porComponente(cvh) : '<p class="vazio">Nenhuma bolsa disponível.</p>') + "</div>" +
-    '<div class="cx"><h2>Bolsas na Intensivet · ' + intv.length + "</h2>" + (intv.length ? porComponente(intv) : '<p class="vazio">Nenhuma bolsa na Intensivet.</p>') + (caminho.length ? '<div class="grupo-t">Em trânsito · ' + caminho.length + "</div>" + listaAninhada(caminho) : "") + "</div></div>";
+    (SEM_INT ? "" : '<div class="cx"><h2>Bolsas na Intensivet · ' + intv.length + "</h2>" + (intv.length ? porComponente(intv) : '<p class="vazio">Nenhuma bolsa na Intensivet.</p>') + (caminho.length ? '<div class="grupo-t">Em trânsito · ' + caminho.length + "</div>" + listaAninhada(caminho) : "") + "</div>") + "</div>";
 }
 // fracionamento: escolher a bolsa, fracionar pela pesagem e imprimir as etiquetas novas
 function telaFrac() {
@@ -1226,9 +1228,9 @@ function pintar() {
     return;
   }
   const abas = PROD ? aba("hoje", "Para fazer hoje", nP) + aba("prod", "Coletas") + aba("ch", "CH") + '<button data-a="fwNovo" data-v="ler">Fracionar</button>' + aba("frac", "Fracionamento") + aba("hist", "Histórico")
-    : aba("hoje", "Resolver hoje", nP) + aba("estoque", "Bolsas") + '<button data-a="fwNovo" data-v="ler">Fracionar</button>' + aba("rem", "Remessas", S.rem.filter((r) => ["preparo", "transito", "entregue", "recebida"].includes(r.situacao)).length) + aba("desc", "Descartes", S.uni.filter((u) => u.situacao === "descartada" && ((u.dados || {}).descarte || {}).automatico).length) + aba("int", "Intensivet", S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || "")).length) + aba("conf", "Conferência") + aba("rel", "Relatórios") + aba("hist", "Histórico");
-  const ok = PROD ? ["hoje", "prod", "ch", "frac", "hist"] : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba)) S.aba = "hoje";
-  $("#app").innerHTML = '<div class="topo"><h1>' + (PROD ? "Produção<small>Bancada: coletas, fracionamento, CRIO, congelamento e etiquetas</small>" : "Estoque<small>Bolsas prontas, liberação, validades, remessas e Intensivet</small>") + '</h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div>' + kpis() + '<nav class="abas">' + abas + "</nav>" +
+    : aba("hoje", "Resolver hoje", nP) + aba("estoque", "Bolsas") + '<button data-a="fwNovo" data-v="ler">Fracionar</button>' + aba("rem", "Remessas", S.rem.filter((r) => ["preparo", "transito", "entregue", "recebida"].includes(r.situacao)).length) + aba("desc", "Descartes", S.uni.filter((u) => u.situacao === "descartada" && ((u.dados || {}).descarte || {}).automatico).length) + (SEM_INT ? "" : aba("int", "Intensivet", S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || "")).length)) + aba("conf", "Conferência") + aba("rel", "Relatórios") + aba("hist", "Histórico");
+  const ok = PROD ? ["hoje", "prod", "ch", "frac", "hist"] : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba) || (SEM_INT && S.aba === "int")) S.aba = "hoje";
+  $("#app").innerHTML = '<div class="topo"><h1>' + (PROD ? "Produção<small>Bancada: coletas, fracionamento, CRIO, congelamento e etiquetas</small>" : (SEM_INT ? "Estoque<small>Bolsas prontas, liberação, validades e remessas</small>" : "Estoque<small>Bolsas prontas, liberação, validades, remessas e Intensivet</small>")) + '</h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div>' + kpis() + '<nav class="abas">' + abas + "</nav>" +
     ({ hoje: PROD ? telaHojeProd : telaHoje, prod: telaProd, ch: telaCHProd, estoque: telaEstoque, frac: telaFrac, rem: telaRemessas, desc: telaDescartes, int: telaIntensivet, conf: telaConf, rel: telaRel, hist: telaHist }[S.aba] || telaHoje)();
 }
 

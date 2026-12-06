@@ -807,7 +807,7 @@ function telaCfg() {
   const contas = listaC.length ? '<div class="cx"><h2>Contas separadas</h2>' + listaC.map((x) => '<div class="lin"><div class="t"><b>' + esc(String(x.conta).toUpperCase()) + "</b><small>" + x.motoboys + (x.motoboys === 1 ? " motoboy" : " motoboys") + '</small></div><button class="btn peq perigo" data-a="contaApagar" data-v="' + esc(x.conta) + '">Apagar tudo desta conta</button></div>').join("") + "<p><small>Apaga os motoboys, destinos, paradas, expedientes, abastecimentos, fotos e avisos da conta. Os usuários da conta continuam em Ajustes e usuários.</small></p></div>" : "";
   // CVH: abinha Motoboy e Fiorino, cada uma com a sua configuração
   const cvh = S.D.conta === "cvh", fio = cvh && S.cfgV === "fio", cv = fio ? c.fio : c;
-  const abinha = cvh ? '<div class="filtros cfgv">' + [["moto", "Motoboy"], ["fio", "Fiorino"]].map(([k, t]) => '<button class="' + ((fio ? "fio" : "moto") === k ? "on" : "") + '" data-a="cfgV" data-v="' + k + '">' + t + "</button>").join("") + "</div>" : "";
+  const abinha = cvh && !SEM_FIO ? '<div class="filtros cfgv">' + [["moto", "Motoboy"], ["fio", "Fiorino"]].map(([k, t]) => '<button class="' + ((fio ? "fio" : "moto") === k ? "on" : "") + '" data-a="cfgV" data-v="' + k + '">' + t + "</button>").join("") + "</div>" : "";
   return contas + '<div class="cx">' + abinha + '<h2>Tipos de serviço' + (cvh ? (fio ? " da Fiorino" : " dos motoboys") : "") + '</h2>' + cv.tipos.concat([{ id: "", nome: "", foto: false }]).map((t) => '<div class="lin" data-tipo><input type="hidden" class="tI" value="' + esc(t.id) + '"><input type="text" class="tN" value="' + esc(t.nome) + '" placeholder="Novo tipo" style="flex:1"><label style="display:flex;gap:6px;white-space:nowrap;color:var(--tinta)"><input type="checkbox" class="tF"' + (t.foto ? " checked" : "") + "> foto obrigatória</label></div>").join("") +
     '<h2 style="margin-top:14px">Conferência da quilometragem</h2><div class="grade"><div><label>Aviso quando um trecho passar de (km)</label><input type="text" inputmode="decimal" id="cMax" value="' + esc(cv.kmMaxTrecho) + '"></div><div><label>Aviso de velocidade média acima de (km/h)</label><input type="text" inputmode="decimal" id="cVel" value="' + esc(cv.velMax) + '"></div></div>' +
     '<h2 style="margin-top:14px">Foto do hodômetro</h2>' + MOMENTOS_KM.map(([m, nome]) => { const v = (cv.fotoKm || {})[m] || (m === "chegada" && cv.fotoKmChegada ? "obrig" : ["iniciar", "finalizar"].includes(m) ? "obrig" : "opc"); return '<div class="lin"><div class="t"><b>' + nome + '</b></div><div class="filtros" style="margin:0;flex-wrap:nowrap" data-fkm="' + m + '">' + [["obrig", "Obrigatória"], ["opc", "Opcional"]].map(([k, t]) => '<button class="' + (v === k ? "on" : "") + '" data-a="fkm" data-v="' + k + '"' + (ad ? "" : " disabled") + ">" + t + "</button>").join("") + "</div></div>"; }).join("") +
@@ -815,7 +815,9 @@ function telaCfg() {
     (fio ? "" : trajCfgHtml(c.trajeto || {}, ad)) +
     '<label style="display:flex;gap:8px;color:var(--tinta);font-weight:600;margin-top:10px" style="display:flex;gap:8px;color:var(--tinta);font-weight:600"><input type="checkbox" id="cFotoAbast"' + (cv.fotoAbastecimento !== false ? " checked" : "") + "> Exigir foto do comprovante no abastecimento</label>" + (ad ? '<div class="bts" style="margin-top:12px"><button class="btn" data-a="cfgSalvar">Salvar</button></div>' : "<p class=\"nota\">Só o administrador altera.</p>") + "</div>";
 }
-const ABAS_CVH = [["moto", "Motoboys"], ["fio", "Fiorino"], ["uber", "Uber"], ["ped", "Pedidos do CVH"], ["dest", "Clínicas e destinos"], ["rel", "Relatórios"], ["cfg", "Configurações"]];
+// painel próprio da DEA+ (outro projeto): não tem Fiorino
+const SEM_FIO = window.CVH_MARCA === "DEA+";
+const ABAS_CVH = [["moto", "Motoboys"]].concat(SEM_FIO ? [] : [["fio", "Fiorino"]]).concat([ ["uber", "Uber"], ["ped", "Pedidos do CVH"], ["dest", "Clínicas e destinos"], ["rel", "Relatórios"], ["cfg", "Configurações"]]);
 const ABAS = [["hoje", "Rotas do dia"], ["ped", "Pedidos do CVH"], ["par", "Paradas"], ["reg", "Registros das rotas"], ["dest", "Clínicas e destinos"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["rel", "Relatórios"], ["moto", "Motoboys"], ["fio", "Fiorino"], ["cfg", "Configurações"]];
 function pintar() {
   if (!S.D) return;
@@ -826,11 +828,12 @@ function pintar() {
   // CVH: rotas do dia, paradas, registros e quilometragem ficam dentro da aba Motoboys (ou Fiorino)
   if (!ext && ["hoje", "par", "reg", "km"].includes(S.aba)) { S.motoV = S.aba; S.aba = "moto"; }
   if (ext && S.aba === "uber") S.aba = "hoje";
+  if (SEM_FIO && S.aba === "fio") S.aba = "moto";
   S.vf = null;
   // administrador do CVH: escolhe a conta que está vendo (CVH ou uma conta separada, como a DEA)
   const cts = [...new Set((S.D.contas || []).map((x) => x.conta))];
   const verConta = cts.length ? '<div class="filtros" style="margin:6px 0 0">' + ["cvh"].concat(cts).map((k) => '<button class="' + (S.D.conta === k ? "on" : "") + '" data-a="contaVer" data-v="' + esc(k) + '">' + esc(k.toUpperCase()) + "</button>").join("") + "</div>" : "";
-  $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + (ext ? ABAS.filter(([k]) => k !== "ped" && k !== "fio") : ABAS_CVH).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
+  $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : SEM_FIO ? "Motoboy, rotas, pedidos, doadores, serviços gerais e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + (ext ? ABAS.filter(([k]) => k !== "ped" && k !== "fio") : ABAS_CVH).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
     (S.fuelTipo = null, { hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, uber: telaUber, cfg: telaCfg }[S.aba] || telaHoje)();
   tiqueRelogios();
 }
