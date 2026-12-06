@@ -16,7 +16,10 @@ button{font:inherit;cursor:pointer}
 .btn.sec{background:#fff;color:var(--vinho);border:1px solid var(--areia2)}
 .btn.peq{padding:6px 10px;font-size:13px}
 .btn:disabled{opacity:.5}
-.periodo{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 12px}
+/* período (Plínio, 05/12/2026): Tudo, Hoje, Semana, Mês e Personalizar, iguais e numa linha; se não couber, Personalizar vai em cima */
+.periodo{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-items:center;margin:4px 0 12px}.periodo>button{width:100%;text-align:center;white-space:nowrap}
+.periodo>select,.periodo>.per-p{grid-column:1/-1}.per-p{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end}.per-p label{font-size:12px;color:var(--tinta2);display:block}.per-p input{width:100%;box-sizing:border-box;min-width:0;-webkit-appearance:none;appearance:none;border:1px solid var(--areia2);border-radius:10px;padding:6px 8px;font:inherit;font-size:14px;background:#fff}.per-p .so{grid-column:1/-1}
+@media(max-width:440px){.periodo{grid-template-columns:repeat(4,minmax(0,1fr))}.periodo>button[data-v=pers]{order:-1;grid-column:1/-1}}
 .periodo button{border:1px solid var(--areia2);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;color:var(--tinta2)}
 .periodo button.on{background:var(--verm-bt,#A83D3D);border-color:var(--verm-bt,#A83D3D);color:#fff}
 .periodo select{border:1px solid var(--areia2);border-radius:999px;padding:5px 10px;font:inherit;font-size:13px;background:#fff;color:var(--tinta2)}
@@ -311,8 +314,11 @@ function noPeriodo(d) {
   if (S.periodo === "tudo") return true;
   if (S.periodo === "hoje") return d === hojeISO();
   if (S.periodo === "mes") return d.slice(0, 7) === (S.mes || hojeISO().slice(0, 7));
-  const n = S.periodo === "3m" ? 3 : 12, h = new Date(); h.setDate(1); h.setMonth(h.getMonth() - n + 1);
-  return d >= h.toISOString().slice(0, 7) + "-01";
+  // semana: os últimos 7 dias, hoje incluso
+  if (S.periodo === "semana") { const h = new Date(hojeISO() + "T12:00:00"); h.setDate(h.getDate() - 6); return d >= h.toISOString().slice(0, 10) && d <= hojeISO(); }
+  // personalizar: um dia só ou um período (de, até)
+  if (S.periodo === "pers") { const P = S.pers || {}; if (P.modo === "dia") return !P.de || d === P.de; return (!P.de || d >= P.de) && (!P.ate || d <= P.ate); }
+  return true;
 }
 const regsP = () => S.regs.filter((r) => noPeriodo(r.data));
 const meses = () => [...new Set(S.regs.map((r) => r.data.slice(0, 7)))].sort();
@@ -429,9 +435,11 @@ function pintar() {
   const ms = meses();
   $("#app").innerHTML = `<div class="topo"><h1>Controle de qualidade<small>Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
     <div class="bts">${CEL ? '<button class="btn sec" data-a="novo">Lançar à mão</button>' : '<button class="btn sec" data-a="novo">Lançar à mão</button>' + (S.admin ? '<button class="btn sec" data-a="params">Parâmetros</button>' : "") + '<button class="btn sec" data-a="imprimir">Imprimir</button>'}</div></div>
-    <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["mes", "Mês"], ["3m", "Últimos 3 meses"], ["12m", "Últimos 12 meses"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
-    ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}</div>
+    <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"], ["pers", "Personalizar"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
+    ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}${S.periodo === "pers" ? (() => { const P = S.pers = S.pers || { modo: "dia", de: hojeISO(), ate: "" }; return `<div class="per-p"><button data-a="perModo" data-v="dia" class="${P.modo === "dia" ? "on" : ""}">Um dia</button><button data-a="perModo" data-v="periodo" class="${P.modo === "periodo" ? "on" : ""}">Período</button>` +
+      (P.modo === "dia" ? `<div class="so"><label for="perDe">Dia</label><input type="date" id="perDe" value="${P.de || ""}"></div>` : `<div><label for="perDe">De</label><input type="date" id="perDe" value="${P.de || ""}"></div><div><label for="perAte">Até</label><input type="date" id="perAte" value="${P.ate || ""}"></div>`) + "</div>"; })() : ""}</div>
     <nav class="abas">${ABAS.filter(([k]) => !CEL || ABAS_CEL.includes(k)).map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
+  { const de = $("#perDe"), ate = $("#perAte"); if (de) de.onchange = () => { S.pers.de = de.value; if (S.pers.ate && S.pers.ate < de.value) { S.pers.ate = de.value; if (ate) ate.value = de.value; } pintarAba(); }; if (ate) ate.onchange = () => { S.pers.ate = ate.value; if (S.pers.de && ate.value < S.pers.de) { S.pers.de = ate.value; de.value = ate.value; } pintarAba(); }; }
   const sm = $("#selMes"); if (sm) { if (!S.mes) S.mes = sm.value; sm.onchange = () => { S.mes = sm.value; pintarAba(); }; }
   if (CEL && !ABAS_CEL.includes(S.aba)) S.aba = "falta";
   pintarAba();
@@ -1264,6 +1272,7 @@ document.addEventListener("click", (ev) => {
     g.querySelector(".fl-in").value = v; return; }
   if (a === "flFoto") { FL_FOTO = v; let c = $("#flCam"); if (!c) { document.body.insertAdjacentHTML("beforeend", '<input type="file" id="flCam" accept="image/*" capture="environment" hidden>'); c = $("#flCam"); c.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; flPesoFoto(f); }); } c.click(); return; }
   else if (a === "per") { S.periodo = v; pintar(); }
+  else if (a === "perModo") { S.pers = Object.assign(S.pers || {}, { modo: v }); if (v === "periodo" && !S.pers.ate) S.pers.ate = hojeISO(); pintar(); }
   else if (a === "exp" || a === "cel") explicar(b.dataset.item, b.dataset.mes);
   else if (a === "bolsa") abrirBolsa(v);
   else if (a === "salvar") salvarReg(v);
