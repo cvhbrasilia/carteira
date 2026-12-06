@@ -506,7 +506,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206141718">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261206143734">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1799,7 +1799,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261206141718';
+  var VERSAO = '20261206143734';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -10934,7 +10934,7 @@ async function telaFx(id) {
   const temCam = !!(CR || TP.length);
   const camIda = CR ? ((CR.transporte || {}).ida || {}) : {}, camMot = (R.motoristas || []).find(m => m.token === camIda.motoboy);
   const camPronta = CR && ['agendada', 'entregue'].includes(CR.situacao) && camIda.paradaId && E.fxCamEd !== a.id;
-  const camSit = CR ? [CR.camara_id ? (CR.camara_nome || CR.camara_id) : 'Câmara a definir', { pre: 'pré-reserva (orçamento ainda não aceito)', agendada: 'reservada', entregue: 'na clínica', devolvida: 'devolvida' }[CR.situacao] || CR.situacao].join(' · ') : '';
+  const camSit = CR ? [CR.camara_id ? (CR.camara_nome || CR.camara_id) : 'Câmara a definir', { pre: 'pré-reserva (orçamento ainda não aceito)', agendada: 'reservada', entregue: 'na clínica', recolhida: 'recolhida, aguardando conferência no CVH', devolvida: 'devolvida' }[CR.situacao] || CR.situacao].join(' · ') : '';
   const camAvisos = CR ? [CD.entregaAberta ? 'Entrega a combinar' : '', CD.retiradaAberta ? 'Retirada a combinar' : '', CD.aConfirmar ? 'Disponibilidade a confirmar' : ''].filter(Boolean) : [];
   const ESC = E.fxCamEsc && E.fxCamEsc.id === a.id ? E.fxCamEsc.v : CR ? (CR.camara_id || '') : '';
   const tg = (k, t) => '<button class="btn ' + (TP.includes(k) ? '' : 'sec2') + '" data-acao="fx-cam-tipo" data-v="' + k + '">' + (TP.includes(k) ? '✓ ' : '') + t + '</button>';
@@ -12383,13 +12383,16 @@ function termoEnviarFolha(titulo, nota, msgs) {
   });
 }
 async function termoCamaraEscolher() {
-  let d; try { d = await api('camDados', E.sessao, hoje(), hoje()); } catch (e) { return toast(e.message, 6000); }
+  let d; try { d = await api('camDados', E.sessao, somaDiasIso(hoje(), -180), hoje()); } catch (e) { return toast(e.message, 6000); }
   const R = (d.reservas || []).filter(r => ['agendada', 'entregue'].includes(r.situacao)), cams = d.camaras || [];
   const ok = t => t && t.em ? 'assinado' : 'falta assinar';
   abrirFolha('Termo da câmara portátil', '<p class="nota">Escolha a reserva ou faça uma nova aqui. O termo sai com os dados da reserva e vai por link para o médico veterinário e o responsável assinarem.</p><div class="fx-bts"><button class="btn" id="tcNova">Nova reserva com o termo</button></div><div class="lista">' +
     (R.length ? R.map(r => { const t = r.termo || {}; return '<button class="item" data-id="' + esc(r.id) + '"><div class="t"><b>' + esc((r.paciente || {}).nome || r.id) + ' · ' + esc(((cams.find(c => c.id === r.camara_id) || {}).nome) || '') + '</b><small>' + esc([r.clinica, (r.inicio ? new Date(r.inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''), 'médico veterinário ' + ok(t.vet), 'responsável ' + ok(t.responsavel)].filter(Boolean).join(' · ')) + '</small></div></button>'; }).join('') : '<p class="vazio-p">Nenhuma reserva agendada ou com a câmara entregue.</p>') + '</div>', c => {
+    const VI = (d.reservas || []).filter(r => (((r.dados || {}).vistorias || {}).entrega || {}).concluida);
+    if (VI.length) c.insertAdjacentHTML('beforeend', '<h3 style="margin-top:16px">Termos de vistoria da entrega</h3><div class="lista">' + VI.map(r => { const V = r.dados.vistorias.entrega; return '<button class="item" data-vist="' + esc(r.id) + '"><div class="t"><b>' + esc((r.paciente || {}).nome || r.id) + ' · ' + esc(r.clinica || '') + '</b><small>' + esc(new Date(V.concluida).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + (V.ciencia ? 'confirmado por ' + V.ciencia.nome : 'somente registro da equipe')) + '</small></div></button>'; }).join('') + '</div>');
     $('#tcNova').onclick = () => termoCamaraNova();
-    c.addEventListener('click', async ev => { const b = ev.target.closest('[data-id]'); if (!b) return; const r = R.find(x => x.id === b.dataset.id); b.disabled = true;
+    c.addEventListener('click', async ev => { const bv = ev.target.closest('[data-vist]'); if (bv) { try { const x = await api('camVistoriaLink', E.sessao, bv.dataset.vist); window.open(new URL('vistoria.html?vc=' + x.token + '&f=entrega', location.href).href, '_blank'); } catch (e) { toast(e.message, 6000); } return; }
+      const b = ev.target.closest('[data-id]'); if (!b) return; const r = R.find(x => x.id === b.dataset.id); b.disabled = true;
       try { await termoCamaraEnviar(r);
       } catch (e) { b.disabled = false; toast(e.message, 6000); } });
   });
@@ -12404,7 +12407,7 @@ function camTermosBloco(CR) {
 function camDocHtml(doc) {
   if (!doc) return '';
   let h = (doc.titulo || []).map((t, i) => '<p style="text-align:center;margin:' + (i ? '0 0 6px' : '4px 0 2px') + ';font-weight:' + (i ? 600 : 800) + ';color:#5F130F">' + esc(t) + '</p>').join('');
-  if ((doc.cab || []).length) h += '<div class="ct-cab">' + doc.cab.map(c => c.sub ? '<div class="sb">' + esc(c.sub) + '</div>' : '<div' + (c.larga ? ' class="lg"' : '') + '><small>' + esc(c.rot) + '</small><b>' + esc(c.val) + '</b></div>').join('') + '</div>';
+  if ((doc.cab || []).length) h += '<div class="ct-cab">' + doc.cab.map(c => c.sub && c.sub.length > 60 ? '<div class="lg" style="background:none;padding:2px 0;text-align:justify">' + esc(c.sub) + '</div>' : c.sub ? '<div class="sb">' + esc(c.sub) + '</div>' : '<div' + (c.larga ? ' class="lg"' : '') + '><small>' + esc(c.rot) + '</small><b>' + esc(c.val) + '</b></div>').join('') + '</div>';
   return h + String(doc.corpo || '').split(/\n/).filter(l => l.trim()).map(l => /^\d+\.\s/.test(l) ? '<p style="margin:12px 0 4px;font-weight:700;color:#5F130F">' + esc(l) + '</p>' : '<p style="margin:6px 0;text-align:justify">' + esc(l) + '</p>').join('');
 }
 async function camConferirTermos(id) {
