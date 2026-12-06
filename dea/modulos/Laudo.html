@@ -2851,7 +2851,12 @@ function textoPlasma(s) {
   if (!p.length) return s.normal ? "Normal" : "";
   const j = p.length > 1 ? p.slice(0, -1).join(", ") + " e " + p[p.length - 1] : p[0]; return j.charAt(0).toUpperCase() + j.slice(1);
 }
-function plasmaAtualizar(t) { const s = plasmaSel(t); t.plasmaManual = true; t.plasma = textoPlasma(s); s._de = t.plasma; }
+function plasmaAtualizar(t) { const s = plasmaSel(t); t.plasmaManual = true; t.plasma = textoPlasma(s); s._de = t.plasma; espelharPlasma(t); }
+// prova e tipagem no mesmo laudo têm uma amostra só: o aspecto do plasma vale para as duas partes (antes uma parte podia ficar com a leitura pela cor e a outra com a do Gemini)
+function estadosPlasma() { return [estado.t, estado.tip, subGuardado && subGuardado[0], subBase && subBase[0]].filter((x, i, L) => x && L.indexOf(x) === i); }
+function espelharPlasma(de) { estadosPlasma().forEach((x) => { if (x === de) return; x.plasma = de.plasma; x.plasmaManual = !!de.plasmaManual; x.plasmaIA = de.plasmaIA || ""; x.plasmaSel = null; }); }
+function definirPlasma(v, ia, manual) { estadosPlasma().forEach((x) => { x.plasma = v; x.plasmaIA = ia || ""; if (manual) x.plasmaManual = true; x.plasmaSel = null; }); }
+const plasmaTravado = () => estadosPlasma().some((x) => x.plasmaManual);
 function formPlasma(t) {
   const s = plasmaSel(t), nada = !PLASMA_TIPOS.some(([k]) => s[k]) && !String(s.outros || "").trim();
   return `<label>Plasma</label><p class="nota">Marque tudo o que houver, como na ficha de doação.</p>${segm('data-a="plg" data-c="normal"', nada && s.normal ? "Normal" : "", ["Normal"])}
@@ -3632,9 +3637,9 @@ function plasmaPorCor(c) {
   if (am >= 120) return "Intensamente ictérico"; if (am >= 80) return "Moderadamente ictérico"; if (am >= 48) return "Discretamente ictérico"; return "Normal";
 }
 async function lerPlasma(fonte) {
-  if (!CTX.temGemini || estado.t.plasmaManual) return;
+  if (!CTX.temGemini || plasmaTravado()) return;
   const st = $("#st");
-  try { const a = jpegDe(fonte, 1400), d = await ponte("ia", "plasmaTubo", a.mime, a.b64); if (estado.t.plasmaManual || !d || (!d.ictericia && !d.hemolise && !d.lipemia)) return; const v = PLASMA_IA(d); estado.t.plasma = v; estado.t.plasmaIA = d.cor || ""; st.className = "st"; st.textContent = "Plasma avaliado como " + v.toLowerCase() + ". Mude se discordar."; mudou(true); }
+  try { const a = jpegDe(fonte, 1400), d = await ponte("ia", "plasmaTubo", a.mime, a.b64); if (plasmaTravado() || !d || (!d.ictericia && !d.hemolise && !d.lipemia)) return; const v = PLASMA_IA(d); definirPlasma(v, d.cor || ""); st.className = "st"; st.textContent = "Plasma avaliado como " + v.toLowerCase() + ". Mude se discordar."; mudou(true); }
   catch (e) { /* sem o Gemini fica a leitura pela cor */ }
 }
 function blocoImagensCompat(x, w, cel) {
@@ -3679,7 +3684,7 @@ function usarCorte(inteira) {
     // sem achar o plasma pela cor, a foto vai como foi recortada (não perde a foto)
     if (!a) { AMOSTRA_IMG.tubo = null; AMOSTRA_IMG.cache.tuboCh = ""; estado.fotos.tubo = { url: out.toDataURL("image/jpeg", 0.88), w: out.width, h: out.height }; st.className = "st"; st.textContent = "Foto do tubo incluída como foi recortada. Não consegui separar o plasma pela cor, então marque o aspecto do plasma à mão."; mudou(true); return; }
     AMOSTRA_IMG.tubo = a; AMOSTRA_IMG.cache.tuboCh = ""; st.className = "st"; st.textContent = "";
-    if (!estado.t.plasmaManual) { estado.t.plasma = plasmaPorCor(a.cor); estado.t.plasmaIA = "pela cor medida na foto"; st.textContent = "Plasma avaliado como " + estado.t.plasma.toLowerCase() + " pela cor da foto. Mude se discordar."; }
+    if (!plasmaTravado()) { definirPlasma(plasmaPorCor(a.cor), "pela cor medida na foto"); st.textContent = "Plasma avaliado como " + estado.t.plasma.toLowerCase() + " pela cor da foto. Mude se discordar."; }
     imagensAmostra(); mudou(true); lerPlasma(out); return;
   }
   if (/^gel\d+$/.test(CORTE.alvo)) {
@@ -4043,7 +4048,7 @@ function mudou(refazerForm) { sairSub(); if (salvo) { salvo = null; $("#salvo").
 function ligar() {
   document.addEventListener("input", (ev) => {
     const t = ev.target; t._inp = Date.now();
-    if (t.dataset.comtip) { const antes = tituloPadrao(); estado.tip = t.checked ? comTip0() : null; kitsNoLaudo(); if (estado.exame.titulo === antes) estado.exame.titulo = tituloPadrao(); return mudou(true); }
+    if (t.dataset.comtip) { const antes = tituloPadrao(); estado.tip = t.checked ? comTip0() : null; if (estado.tip && estado.t.plasma) espelharPlasma(estado.t); kitsNoLaudo(); if (estado.exame.titulo === antes) estado.exame.titulo = tituloPadrao(); return mudou(true); }
     if (t.dataset.comxm) { if (estado.tipo !== "tipagem") return; const antes = tituloPadrao(); estado.tip = estado.t; estado.tipo = "compat"; estado.t = novaCompat(); kitsNoLaudo(); if (estado.exame.titulo === antes) estado.exame.titulo = tituloPadrao(); return mudou(true); }
     if (t.closest && t.closest('[data-sub="tip"]')) entrarSub();
     if (t.dataset.x === "clinica") sugerirClinica(t.value);
@@ -4158,7 +4163,7 @@ function ligar() {
     if (a === "corte-inteira") usarCorte(true);
     if (a === "corte-cancelar") $("#corte").hidden = true;
     if (a === "plg") { const s0 = plasmaSel(estado.t), c = b.dataset.c; if (c === "normal") { PLASMA_TIPOS.forEach(([k]) => (s0[k] = "")); s0.outros = ""; s0.normal = true; } else { s0[c] = b.dataset.v === "Não" ? "" : b.dataset.v; s0.normal = false; } plasmaAtualizar(estado.t); mudou(true); }
-    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; kitsNoLaudo(); mudou(true); }
+    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; if (c === "plasma") espelharPlasma(estado.t); kitsNoLaudo(); mudou(true); }
     if (a === "ts") { setCaminho(estado.t, b.dataset.c, b.dataset.v); if (b.dataset.c === "dea1.res" && FITA_DEA.r) { try { estado.fotos.dea = desenharFita(FITA_DEA.r, FITA_DEA.fonte, b.dataset.v); } catch (_) {} } kitsNoLaudo(); mudou(true); }
     if (a === "pv") { const P = estado.t.provas[+b.dataset.i]; P[b.dataset.c] = b.dataset.v;
       if (b.dataset.c === "htDe" && b.dataset.v === "Bolsa" && !String(P.ht || "").trim() && P.doador && !estado.t.doadorExterno) { try { const m = await ponte("htBolsas"); const h = m[String(P.doador).trim()]; if (h) P.ht = String(h).replace(".", ","); } catch (_) {} }
@@ -4235,7 +4240,7 @@ function aplicarPedido(p) {
     if (tp.dea1) { tp.dea1.on = !!R["dea 1"]; if (R["dea 1"]) tp.dea1.res = R["dea 1"]; } if (tp.dal) { tp.dal.on = !!R.dal; if (R.dal) tp.dal.res = R.dal; }
     const g = ["ab", "a", "b"].find((k) => R[k] === "Positivo"); if (g) tp.grupo = g.toUpperCase(); }
   // tipagem pedida junto com a prova de compatibilidade (atendimento): o laudo já começa com as duas e sai um laudo só
-  if (k === "tipagem" && p.comProva && !SUB) { estado.tip = estado.t; estado.tipo = "compat"; estado.t = novaCompat(); kitsNoLaudo(); if (p.htReceptor && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = p.htReceptor; }
+  if (k === "tipagem" && p.comProva && !SUB) { estado.tip = estado.t; estado.tipo = "compat"; estado.t = novaCompat(); if (estado.tip.plasma) espelharPlasma(estado.tip); kitsNoLaudo(); if (p.htReceptor && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = p.htReceptor; }
   estado.exame.titulo = tituloPadrao();
 }
 /* leitor de código de barras (USB ou Bluetooth): digita o código e um Enter em poucos milissegundos; o painel bipa e preenche */
@@ -4423,7 +4428,7 @@ if (CTX.edicao && CTX.edicao.texto) {
     if (CTX.edicao.regId) { estado.regId = CTX.edicao.regId; estado.rascunhoId = ""; const mud = atualizarDoCadastro(); avisoAbertura = "Laudo salvo reaberto para correção." + (mud.length ? " Atualizei pelo cadastro: " + mud.join(", ") + "." : "") + (/"antigo":true/.test(CTX.edicao.texto.slice(0, 60)) ? (estado.tipo === "idexx" ? " Como ele é de antes da correção de laudos, os gráficos da IDEXX precisam ser lidos de novo do PDF original." : " Como ele é de antes da correção de laudos, as fotos precisam ser anexadas de novo.") : "") + " Ao salvar, ele substitui o anterior."; }
     else { estado.rascunhoId = CTX.edicao.id || ""; estado.regId = ""; avisoAbertura = "Laudo em edição reaberto."; }
     // laudo de tipagem do atendimento reaberto para acrescentar a prova de compatibilidade: vira um laudo só, com as duas
-    if (CTX.edicao.comProva && estado.tipo === "tipagem" && !SUB) { estado.tip = estado.t; estado.tipo = "compat"; estado.t = novaCompat(); kitsNoLaudo(); estado.exame.titulo = tituloPadrao(); avisoAbertura = "Laudo da tipagem reaberto para acrescentar a prova de compatibilidade. Ao salvar, sai um laudo só, com as duas."; }
+    if (CTX.edicao.comProva && estado.tipo === "tipagem" && !SUB) { estado.tip = estado.t; estado.tipo = "compat"; estado.t = novaCompat(); if (estado.tip.plasma) espelharPlasma(estado.tip); kitsNoLaudo(); estado.exame.titulo = tituloPadrao(); avisoAbertura = "Laudo da tipagem reaberto para acrescentar a prova de compatibilidade. Ao salvar, sai um laudo só, com as duas."; }
   } catch (e) { avisoAbertura = e.message || String(e); if (CTX.tipo && TIPOS[CTX.tipo]) iniciarTipo(CTX.tipo); }
 } else if (CTX.pedido && CTX.pedido.id) aplicarPedido(CTX.pedido);
 else if (CTX.tipo && TIPOS[CTX.tipo]) iniciarTipo(CTX.tipo);
