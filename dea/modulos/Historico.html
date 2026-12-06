@@ -4805,6 +4805,90 @@ window.CVH_TERMO_PCR = {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
 
+// Assinatura em tela cheia (Plínio, 06/12/2026: "essa assinatura em todos os termos, requisição, tudo que tiver assinatura").
+// Qualquer quadro de assinatura marcado com data-ass="Título" abre, ao toque, o quadro grande (deitado no celular em pé,
+// sem grifar a tela). Ao confirmar, o traço é passado para o quadro original como se tivesse sido desenhado nele,
+// e cada tela segue com a própria lógica (salvar, conferir se assinou, limpar).
+(function () {
+  if (window.CVHAss) return;
+  var css = '#cvhAss{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;z-index:2147483000;background:#F3E3F2;display:none;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;font-family:inherit}' +
+    '#cvhAss.on{display:block}#cvhAss .gira{position:absolute;left:0;top:0;display:flex;flex-direction:column;background:#F3E3F2}#cvhAss .gira.deitar{transform-origin:0 0}' +
+    '#cvhAss .cab{padding:10px 16px 0;color:#7E287F;font-weight:800;font-size:17px}#cvhAss .cab small{display:block;font-weight:500;color:#6B526A;font-size:13px}' +
+    '#cvhAss canvas{flex:1;min-height:0;margin:8px 16px;background:#fff;border-radius:14px;border:1.5px solid #D8B1D3;touch-action:none;display:block;width:auto;height:auto}' +
+    '#cvhAss .pe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 16px calc(12px + env(safe-area-inset-bottom))}' +
+    '#cvhAss .pe button{font:inherit;font-weight:700;font-size:15px;border-radius:12px;padding:12px 8px;border:1.5px solid #D8B1D3;background:#F5ECF4;color:#7E287F;margin:0;width:100%}' +
+    '#cvhAss .pe button.ok{background:#7E287F;border-color:#7E287F;color:#fff}' +
+    'body.cvh-ass-aberta{overflow:hidden;-webkit-user-select:none;user-select:none}' +
+    'canvas[data-ass]{cursor:pointer;touch-action:manipulation}';
+  var T, G, cv, titulo, traços = [], deitar = false, alvo = null, repassando = false;
+  function montar() {
+    if (T) return;
+    var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    T = document.createElement('div'); T.id = 'cvhAss';
+    T.innerHTML = '<div class="gira"><div class="cab"><span></span><small>Assine dentro do quadro.</small></div><canvas></canvas><div class="pe"><button type="button" data-k="voltar">Voltar</button><button type="button" data-k="limpar">Limpar</button><button type="button" class="ok" data-k="ok">Assinar</button></div></div>';
+    document.body.appendChild(T); G = T.querySelector('.gira'); cv = T.querySelector('canvas'); titulo = T.querySelector('.cab span');
+    var des = false;
+    var pos = function (e) { var b = cv.getBoundingClientRect(); return deitar ? [(e.clientY - b.top) / b.height, (b.right - e.clientX) / b.width] : [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+    cv.addEventListener('pointerdown', function (e) { e.preventDefault(); des = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} traços.push([pos(e)]); desenhar(); });
+    cv.addEventListener('pointermove', function (e) { if (!des) return; e.preventDefault(); var t = traços[traços.length - 1], p = pos(e), u = t[t.length - 1]; if (Math.abs(p[0] - u[0]) + Math.abs(p[1] - u[1]) > 0.0015) { t.push(p); desenhar(); } });
+    cv.addEventListener('pointerup', function () { des = false; }); cv.addEventListener('pointercancel', function () { des = false; });
+    ['touchstart', 'touchmove'].forEach(function (k) { T.addEventListener(k, function (e) { e.preventDefault(); }, { passive: false }); });
+    T.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var k = b.dataset.k;
+      if (k === 'voltar') fechar();
+      else if (k === 'limpar') { traços = []; desenhar(); }
+      else if (k === 'ok') { var n = traços.reduce(function (a, t) { return a + t.length; }, 0); if (n < 8) { aviso('Assine dentro do quadro.'); return; } var a = alvo; fechar(); repassar(a, traços); } });
+    addEventListener('resize', function () { if (T.classList.contains('on')) layout(); });
+  }
+  function aviso(t) { if (typeof window.toast === 'function') window.toast(t); else alert(t); }
+  function layout() {
+    var vw = T.clientWidth || innerWidth, vh = T.clientHeight || innerHeight; deitar = vh > vw;
+    var W = deitar ? vh : vw, H = deitar ? vw : vh; G.classList.toggle('deitar', deitar); G.style.transform = deitar ? 'translateX(' + vw + 'px) rotate(90deg)' : ''; G.style.width = W + 'px'; G.style.height = H + 'px';
+    var dpr = Math.min(2, devicePixelRatio || 1), r = cv.getBoundingClientRect(), cw = deitar ? r.height : r.width, ch = deitar ? r.width : r.height;
+    cv.width = Math.max(1, Math.round(cw * dpr)); cv.height = Math.max(1, Math.round(ch * dpr)); desenhar();
+  }
+  function desenhar() { var c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); c.strokeStyle = '#1f2a44'; c.lineWidth = Math.max(1.6, cv.width / 520); c.lineCap = 'round'; c.lineJoin = 'round';
+    traços.forEach(function (t) { c.beginPath(); t.forEach(function (p, i) { if (i) c.lineTo(p[0] * cv.width, p[1] * cv.height); else c.moveTo(p[0] * cv.width, p[1] * cv.height); }); if (t.length === 1) c.lineTo(t[0][0] * cv.width + 1, t[0][1] * cv.height); c.stroke(); }); }
+  function abrir(canvas) {
+    montar(); alvo = canvas; traços = [];
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // teclado fechado: o quadro ocupa a tela toda
+    titulo.textContent = canvas.getAttribute('data-ass') || 'Assinatura';
+    T.classList.add('on'); document.body.classList.add('cvh-ass-aberta'); try { getSelection().removeAllRanges(); } catch (_) {}
+    layout(); setTimeout(layout, 350); setTimeout(layout, 800);
+  }
+  function fechar() { T.classList.remove('on'); document.body.classList.remove('cvh-ass-aberta'); }
+  // o traço vai para o quadro da tela como toques de verdade: a tela desenha, guarda e confere do jeito dela
+  function repassar(c, L) {
+    if (!c) return;
+    var limpar = c.getAttribute('data-ass-limpar'); if (limpar) { var bl = document.querySelector(limpar); if (bl) bl.click(); }
+    c.scrollIntoView({ block: 'center' });
+    setTimeout(function () {
+      var r = c.getBoundingClientRect(), wa = cv.width / Math.max(1, cv.height), wb = r.width / Math.max(1, r.height), m = 0.06;
+      var w = r.width * (1 - 2 * m), h = r.height * (1 - 2 * m); if (wa > wb) h = w / wa; else w = h * wa;
+      var x0 = r.left + (r.width - w) / 2, y0 = r.top + (r.height - h) / 2;
+      var cap = c.setPointerCapture, rel = c.releasePointerCapture; c.setPointerCapture = function () {}; c.releasePointerCapture = function () {};
+      repassando = true;
+      try {
+        L.forEach(function (t, k) {
+          var id = 900 + k, ev = function (tipo, p, alvoEv) { var o = { bubbles: true, cancelable: true, clientX: x0 + p[0] * w, clientY: y0 + p[1] * h, pointerId: id, pointerType: 'touch', isPrimary: true, buttons: tipo === 'pointerup' ? 0 : 1, button: 0 };
+            (alvoEv || c).dispatchEvent(window.PointerEvent ? new PointerEvent(tipo, o) : new MouseEvent(tipo, o)); };
+          ev('pointerdown', t[0]); for (var i = 1; i < t.length; i++) ev('pointermove', t[i]); if (t.length === 1) ev('pointermove', [t[0][0] + 0.002, t[0][1]]);
+          ev('pointerup', t[t.length - 1]); ev('pointerup', t[t.length - 1], window);
+        });
+      } finally { repassando = false; c.setPointerCapture = cap; c.releasePointerCapture = rel; }
+      c.dispatchEvent(new Event('change', { bubbles: true })); c.dispatchEvent(new CustomEvent('cvh-assinado', { bubbles: true }));
+    }, 60);
+  }
+  // toque num quadro marcado abre o quadro grande; o desenho direto no quadro pequeno fica desligado
+  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (k) {
+    document.addEventListener(k, function (e) { if (repassando) return; var c = e.target && e.target.closest && e.target.closest('canvas[data-ass]'); if (!c) return;
+      e.preventDefault(); e.stopImmediatePropagation(); if (k === 'pointerdown' || (k === 'touchstart' && !window.PointerEvent)) abrir(c); }, { capture: true, passive: false });
+  });
+  ['pointermove', 'pointerup', 'mousemove', 'mouseup', 'touchmove', 'touchend'].forEach(function (k) {
+    document.addEventListener(k, function (e) { if (repassando) return; var c = e.target && e.target.closest && e.target.closest('canvas[data-ass]'); if (c) { e.stopImmediatePropagation(); } }, { capture: true, passive: false });
+  });
+  window.CVHAss = { abrir: abrir };
+})();
+
 </script>
 </body>
 </html>
