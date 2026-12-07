@@ -4172,10 +4172,13 @@ async function lerHistorico(doc, nome) {
         fechar();
         $("#status-dl").textContent = (res && res.atualizado ? `Histórico atualizado na carteira de ${nome} e no Drive.` : `Histórico salvo na carteira de ${nome} e no Drive.`) + (res && res.sexo ? ` Sexo corrigido no cadastro: ${res.sexo}.` : "");
         sujo = false;
+        for (const id of [...PEND_FEITO]) { try { await ponte("conferirMarcar", id, "feito"); PEND_FEITO.delete(id); } catch (e) {} }
       } catch (e) { st.textContent = "Não foi possível salvar. " + (e && e.message ? e.message : ""); bt.disabled = nao.disabled = false; }
     };
   }
 
+  // laudos do Gmail que entraram nesta tela e ainda não foram salvos na carteira
+  const PEND_FEITO = new Set();
   // tocar no exame da lista: abre o PDF dentro do painel (guardado no painel, ou o enviado nesta tela)
   window.CVH_ABRIR_PDF = async (ex) => {
     try {
@@ -4213,7 +4216,8 @@ async function lerHistorico(doc, nome) {
         const antes = estado.exames.length;
         await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })]);
         { const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; }); }
-        await ponte("conferirMarcar", x.id, "feito");
+        // só sai da lista do servidor quando o histórico for salvo na carteira: fechar a tela antes não perde o laudo
+        PEND_FEITO.add(x.id);
         mensagem("info", estado.exames.length > antes ? `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} entrou no histórico. Confira na lista e na prévia.` : `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} já estava no histórico (repetido).`);
         tira(); revisarExames(); atualizar(); sujo = true;
       }
