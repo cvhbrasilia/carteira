@@ -72,6 +72,10 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 @media (max-width:520px){.grade{grid-template-columns:1fr}}
 .peso{display:flex;gap:8px;align-items:stretch}.peso input{flex:1;min-width:0}.peso .btn{flex:none;padding:0 14px}
 .calc{background:#FFFBF5;border:1px dashed var(--bege);border-radius:12px;padding:12px;margin:10px 0}
+.tproc{background:#F1F7F2;border:1px solid #CFE3D4;border-radius:12px;padding:10px 12px;margin:0 0 12px}.tproc b{display:flex;justify-content:space-between;gap:8px;color:#2F5D3A;font-size:14px}.tproc .tp-t{font-variant-numeric:tabular-nums;font-size:18px}
+.tproc small{display:block;color:#5d6b60;margin-top:2px}.tp-bar{position:relative;height:8px;border-radius:99px;background:#e3ebe5;margin-top:8px;overflow:hidden}.tp-bar i{position:absolute;left:0;top:0;bottom:0;background:#4F9A63;border-radius:99px}.tp-bar em{position:absolute;left:75%;top:0;bottom:0;width:2px;background:#AE66A9}
+.tproc.t6{background:#FBE4FA;border-color:#E8A8E6}.tproc.t6 b{color:#8A5A12}.tproc.t6 .tp-bar i{background:#AE66A9}
+.tproc.t8{background:#FBE7FA;border-color:#E9B3E7}.tproc.t8 b{color:#7E287F}.tproc.t8 .tp-bar i{background:#7E287F}
 .calc b.big{font-size:26px;color:var(--vinho)}
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:6px 0 12px}
 .dl dt{color:var(--tinta2)}.dl dd{margin:0;font-weight:600}
@@ -297,15 +301,31 @@ function abrirProducao(coleta) {
       '<label' + (gt ? ' hidden' : '') + '><input type="checkbox" id="pSemCP"' + (D.semCP || gt ? " checked" : "") + '> Não houve CP nesta coleta</label><label><input type="checkbox" id="pCong"' + ((D.reaberta || []).length && S.uni.some((u) => u.coleta === coleta && u.componente === "PFC" && (u.dados || {}).congelamento) ? "" : " checked") + '> Iniciar o congelamento do PFC agora (conferência amanhã)</label>' +
       '<button class="btn grande" data-a="pConcluir" style="margin-top:12px">Concluir a produção e guardar as bolsas</button>';
   } else { const us = S.uni.filter((u) => u.coleta === coleta); corpo = '<p class="nota">Produção concluída. As bolsas estão no estoque.</p>' + us.map((u) => linhaUnidade(u)).join("") + (us.length ? escolherEtiqueta(us.map((u) => u.id)) : "") + '<div id="pReab" style="margin-top:14px"><button class="btn sec" data-a="pReabrir">Reabrir a produção para correção</button></div>'; if (us.length) setTimeout(() => previaEtiqueta(us[0].id), 50); }
-  abrirGaveta("Produção da coleta " + coleta, passos + cab + corpo + qcColetaHtml(coleta, D) + '<div id="qcIdexx"></div>');
+  abrirGaveta("Produção da coleta " + coleta, passos + tempoProcHtml(coleta, D, et) + cab + corpo + qcColetaHtml(coleta, D) + '<div id="qcIdexx"></div>');
   // lembrete da amostra para o micro-hematócrito e a IDEXX em cada etapa: ST, CH sem SAG e, ao pesar o CH com SAG, CH com SAG
   if (et === "peso_st") lembrarAmostra(coleta, "ST");
   if ((et === "ch_sem_sag" || et === "ch_com_sag") && !(D.reaberta || []).length) { lembrarAmostra(coleta, "CHS"); const pf = $("#pPesoFinal"), sa = $("#pSagAd"); let tCh = 0; const chSag = () => { clearTimeout(tCh); tCh = setTimeout(() => lembrarAmostra(coleta, "CH"), 900); }; if (pf) pf.addEventListener("input", chSag); if (sa) sa.addEventListener("input", chSag); }
   // o aviso do CH com SAG espera o fim da digitação, para não aparecer por cima do toque em "Salvar"
   ponte("qcDaColeta", coleta).then((L) => { const el = $("#qcIdexx"); if (!el || S.prodAberta !== coleta) return; el.innerHTML = '<h2 style="margin-top:14px">Laudos IDEXX desta coleta</h2>' + (L.length ? L.sort((a, b) => String(a.em).localeCompare(String(b.em))).map((x) => '<div class="lin"><div class="t"><b>' + esc(x.etapa) + " · " + esc(x.nome) + "</b><small>" + esc(hora(x.em)) + (x.resumo.length ? " · " + esc(x.resumo.slice(0, 4).map((r) => (r.nome || r.k || "") + " " + (r.valor ?? r.v ?? "")).join(", ")) : "") + "</small></div>" + (x.url ? '<a class="btn sec peq" href="' + esc(x.url) + '" target="_blank" rel="noopener">PDF</a>' : "") + "</div>").join("") : '<p class="nota">Nenhum laudo IDEXX chegou ainda com o número ' + esc(coleta) + '. Eles aparecem aqui sozinhos quando chegam, mesmo depois de concluída a produção.</p>'); }).catch(() => {});
 }
+// tempo de processamento (Plínio, 07/12/2026): conta da coleta (fim da doação na ficha; sem ele, o início) até o PFC no congelador.
+// Ideal até 6 h (crio); limite de 8 h para o plasma fresco congelado
+function horaColeta(coleta) { const d = doacao(coleta) || {}, h = /^\d{1,2}:\d{2}$/.test(d.doaFim || "") ? d.doaFim : /^\d{1,2}:\d{2}$/.test(d.doaIni || "") ? d.doaIni : ""; if (!h || !/^\d{4}-\d{2}-\d{2}/.test(d.data || "")) return null; const t = new Date(String(d.data).slice(0, 10) + "T" + h.padStart(5, "0") + ":00"); return isNaN(t) ? null : t; }
+const tpFmt = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ":" + String(Math.floor(t % 3600 / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+const tpMin = (ms) => { const m = Math.round(ms / 6e4); return m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min" : m + " min"; };
+function tempoProcHtml(coleta, D, et) {
+  const ref = D.coletaEm ? new Date(D.coletaEm) : horaColeta(coleta);
+  if (!ref || isNaN(ref)) return '<div class="tproc"><b>Tempo de processamento</b><small>Sem a hora da coleta na ficha (início e fim da doação), o tempo não é contado.</small></div>';
+  const hh = String(ref.getHours()).padStart(2, "0") + ":" + String(ref.getMinutes()).padStart(2, "0");
+  if (et === "concluida") { const fim = D.fimEm ? new Date(D.fimEm) : null, ch = D.chEm ? new Date(D.chEm) : null;
+    return '<div class="tproc ' + (fim && fim - ref > 8 * 36e5 ? "t8" : fim && fim - ref > 6 * 36e5 ? "t6" : "t0") + '"><b>Tempo de processamento</b><small>Coleta às ' + hh + (ch ? " · CH pronto em " + tpMin(ch - ref) : "") + (fim ? " · PFC no congelador em " + tpMin(fim - ref) : "") + "</small></div>"; }
+  return '<div class="tproc" data-desde="' + ref.getTime() + '"><b>Tempo de processamento <span class="tp-t">' + tpFmt(Date.now() - ref) + '</span></b><small>Desde a coleta, às ' + hh + '. Ideal até 6 h (crio) · limite de 8 h para o plasma fresco congelado.</small><div class="tp-bar"><i style="width:' + Math.min(100, (Date.now() - ref) / (8 * 36e5) * 100) + '%"></i><em></em></div></div>';
+}
+setInterval(() => { document.querySelectorAll(".tproc[data-desde]").forEach((el) => { const ms = Date.now() - +el.dataset.desde; el.querySelector(".tp-t").textContent = tpFmt(ms);
+  el.classList.toggle("t6", ms > 6 * 36e5 && ms <= 8 * 36e5); el.classList.toggle("t8", ms > 8 * 36e5); el.querySelector(".tp-bar i").style.width = Math.min(100, ms / (8 * 36e5) * 100) + "%"; }); }, 1000);
 async function salvarProd(coleta, etapa, dados, msg) {
   const d = doacao(coleta) || {};
+  { const p0 = S.prod.find((x) => x.coleta === coleta), hc = horaColeta(coleta); if (hc && !((p0 || {}).dados || {}).coletaEm) dados = Object.assign({}, dados, { coletaEm: hc.toISOString() }); }
   const r = await est("estProducaoSalvar", coleta, { animalId: d.animalId || "", etapa, dados });
   const i = S.prod.findIndex((x) => x.coleta === coleta); if (i >= 0) S.prod[i] = r; else S.prod.unshift(r);
   if (msg) toast(msg); pintar(); abrirProducao(coleta);
