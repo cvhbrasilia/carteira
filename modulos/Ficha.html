@@ -3783,12 +3783,13 @@ init();
       const cvm = await cortarFoto(file0, "Recortar a tela do monitor", "Deixe dentro do quadro só a parte do monitor que interessa, com os números e a onda."); if (!cvm) return monPintar();
       const file = await blobJpg(cvm);
       const tx = $("#monTx"); tx.textContent = "Lendo o monitor...";
+      let monErro = "";
       try {
         const img = cvm, o = extrairOnda(img);
         const bl = await reduzir(file), b64 = b64De(new Uint8Array(await bl.arrayBuffer()));
         const [foto, lido] = await Promise.all([
           ponte("acFoto", { nome: "Monitor " + [S.numero, S.animal].filter(Boolean).join(" ") + ".jpg", b64 }),
-          ponte("iaRapida", "monitor", "image/jpeg", b64).catch(() => null)]);
+          ponte("iaRapida", "monitor", "image/jpeg", b64).catch((e) => { monErro = (e && e.message) || ""; return null; })]);
         // chaves com outra grafia (SpO2, sp02, PR(bpm)...) valem também
         const L = {}; for (const [k, v] of Object.entries(lido || {})) { const kk = k.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^sp0/, "spo"); L[/^spo2|^saturac|^spo$/.test(kk) ? "spo2" : /^pr|^puls|^fc|^hr/.test(kk) ? "pr" : /^sys|^sist|^ps$/.test(kk) ? "sys" : /^dia|^pd$/.test(kk) ? "dia" : /^resp|^fr$|^rr/.test(kk) ? "resp" : /^temp/.test(kk) ? "temp" : kk] = v; }
         const num = (v) => { const x = parseFloat(String(v ?? "").replace(",", ".")); return isFinite(x) ? x : null; };
@@ -3799,7 +3800,7 @@ init();
         const campos = [["spo2", "spo2", "SpO₂", "%"], ["fc", "pr", "FC", "bpm"], ["ps", "sys", "PS", "mmHg"], ["pd", "dia", "PD", "mmHg"], ["fr", "resp", "FR", "mpm"], ["temp", "temp", "temperatura", "°C"]], feitos = [];
         for (const [k, l, rot, un] of campos) if (val[l] != null) { S[k] = String(val[l]).replace(".", ","); S.lidos = Object.assign({}, S.lidos || {}, { [k]: true }); feitos.push(rot + " " + S[k] + " " + un); }
         dirty = true; $("#bSalvar").classList.add("dirty"); syncAll(); schedule();
-        toast((feitos.length ? "Lido do monitor: " + feitos.join(", ") + "." : "Não consegui ler os números do monitor.") + (o ? "" : " A onda não apareceu na foto."), 7000);
+        toast((feitos.length ? "Lido do monitor: " + feitos.join(", ") + "." : "Não consegui ler os números do monitor." + (monErro ? " " + monErro : "")) + (o ? "" : " A onda não apareceu na foto."), 7000);
       } catch (e) { toast("Não consegui usar a foto do monitor. " + ((e && e.message) || "")); }
       monPintar();
     });
@@ -3811,13 +3812,14 @@ init();
       const cvm = await cortarFoto(file0, "Recortar a tela do monitor", "Deixe dentro do quadro só a parte do monitor que interessa, com os números."); if (!cvm) return renderIdx();
       const file = await blobJpg(cvm);
       t.parentNode.lastChild.textContent = "Lendo o monitor...";
+      let monErro = "";
       try {
         const bl = await reduzir(file), b64 = b64De(new Uint8Array(await bl.arrayBuffer()));
-        const [foto, lido] = await Promise.all([ponte("acFoto", { nome: "Monitor medida " + (i + 1) + " " + [S.numero, S.animal].filter(Boolean).join(" ") + ".jpg", b64 }), ponte("iaRapida", "monitor", "image/jpeg", b64).catch(() => null)]);
+        const [foto, lido] = await Promise.all([ponte("acFoto", { nome: "Monitor medida " + (i + 1) + " " + [S.numero, S.animal].filter(Boolean).join(" ") + ".jpg", b64 }), ponte("iaRapida", "monitor", "image/jpeg", b64).catch((e) => { monErro = (e && e.message) || ""; return null; })]);
         const L = {}; for (const [k, v] of Object.entries(lido || {})) { const kk = k.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^sp0/, "spo"); L[/^spo2|^saturac|^spo$/.test(kk) ? "spo2" : /^pr|^puls|^fc|^hr/.test(kk) ? "fc" : /^sys|^sist|^ps$/.test(kk) ? "ps" : /^dia|^pd$/.test(kk) ? "pd" : /^resp|^fr$|^rr/.test(kk) ? "fr" : /^temp|^tr$|^t$/.test(kk) ? "tr" : kk] = v; }
         const feitos = []; for (const [k, rot] of [["fc", "FC"], ["fr", "FR"], ["ps", "PS"], ["pd", "PD"], ["spo2", "SpO₂"], ["tr", "TR"]]) { const x = parseFloat(String(L[k] ?? "").replace(",", ".")); if (isFinite(x)) { M[k] = String(x).replace(".", ","); feitos.push(rot + " " + M[k]); } }
         M.foto = { id: foto.id }; touched("indices"); dirty = true; $("#bSalvar").classList.add("dirty"); renderIdx(); schedule();
-        toast(feitos.length ? "Medida " + (i + 1) + ", lido do monitor: " + feitos.join(", ") + ". O que faltar, preencha à mão." : "Não consegui ler os números do monitor. Preencha à mão.", 7000);
+        toast(feitos.length ? "Medida " + (i + 1) + ", lido do monitor: " + feitos.join(", ") + ". O que faltar, preencha à mão." : "Não consegui ler os números do monitor. " + (monErro || "Preencha à mão."), 7000);
       } catch (e) { toast("Não consegui usar a foto do monitor. " + ((e && e.message) || "")); renderIdx(); }
     });
     // foto do visor do HemoCX: lê HB e HT, confere a data do visor e o nome escrito no tubo
