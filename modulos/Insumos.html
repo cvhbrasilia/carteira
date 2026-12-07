@@ -169,6 +169,7 @@ function pintar() {
   if (t === "chegou") return telaChegou();
   if (t === "nota") return telaNota();
   if (t === "materiais") return telaMateriais();
+  if (t === "comp") return telaComp();
   return telaInicio();
 }
 function pendencias() {
@@ -272,7 +273,7 @@ function lerCamposNota() {
 function telaMateriais() {
   const q = semAc(S.q), L = S.D.materiais.filter((m) => !q || semAc([m.nome, m.categoria, m.apres.map((a) => a.descricao + " " + a.fabricante + " " + a.gtin).join(" ")].join(" ")).includes(q));
   $("#app").innerHTML = topo("Materiais", "Toque para ver lotes, saldo e histórico") +
-    '<div class="cx"><input type="search" id="mtBusca" placeholder="Buscar por nome, categoria, fabricante ou código" value="' + esc(S.q) + '"><div class="bts1"><button class="btn" data-a="novoMat">Cadastrar material</button></div></div>' +
+    '<div class="cx"><input type="search" id="mtBusca" placeholder="Buscar por nome, categoria, fabricante ou código" value="' + esc(S.q) + '"><div class="' + (S.D.pode.adm ? "bts2" : "bts1") + '"><button class="btn" data-a="novoMat">Cadastrar material</button>' + (S.D.pode.adm ? '<button class="btn sec" data-a="comp">Composições</button>' : "") + "</div></div>" +
     '<div class="cx"><h2>' + L.length + (L.length === 1 ? " material" : " materiais") + "</h2>" + (L.length ? L.map((m) => '<button class="lin" data-a="mat" data-v="' + m.id + '"><div class="t"><b>' + esc(m.nome) + (m.nivel ? ' <span class="chip ' + NIVEL[m.nivel][0] + '">' + NIVEL[m.nivel][1] + "</span>" : "") + "</b><small>" + esc(resumoMat(m) || m.unidade) + '</small></div><div class="d"><b>' + nfmt(m.disponivel) + "</b><small>" + esc(m.unidade) + "</small></div></button>").join("") : '<p class="vazio">Nenhum material.</p>') + "</div>";
   const b = $("#mtBusca"); b.oninput = () => { S.q = b.value; const p = b.selectionStart; telaMateriais(); const n = $("#mtBusca"); n.focus(); n.setSelectionRange(p, p); };
 }
@@ -308,6 +309,16 @@ function pintarAp() {
 }
 const lerAp = () => $$("[data-ap]").forEach((i) => { const [k, c] = i.dataset.ap.split(":"); if (S.edMat.apres[k]) S.edMat.apres[k][c] = i.value; });
 
+/* Composições: o que cada procedimento gasta. A baixa sai sozinha quando o procedimento é concluído */
+async function abrirComp() { try { S.C = await ins("insComposicoes"); S.tela = "comp"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+function telaComp() {
+  const C = S.C;
+  $("#app").innerHTML = topo("Composições", "O que cada procedimento gasta. A baixa sai sozinha quando ele é concluído") +
+    '<p class="nota">' + (C.desde ? "Baixa automática ligada desde " + new Date(C.desde).toLocaleDateString("pt-BR") + ". O que foi concluído antes disso não é baixado." : "A baixa automática começa quando a primeira composição for salva. O que foi feito antes não é baixado.") + " Gastou a mais num procedimento? Registre em Usei mais material, na própria coleta.</p>" +
+    Object.entries(C.procedimentos).map(([k, nome]) => { const L = C.itens.filter((i) => i.procedimento === k);
+      return '<div class="cx"><h2>' + esc(nome) + "</h2>" + (L.length ? L.map((i) => '<div class="lin"><div class="t"><b>' + esc(i.nome) + '</b></div><div class="d" style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="decimal" style="width:80px" data-cq="' + k + ":" + i.material_id + '" value="' + esc(i.qtd) + '"><small>' + esc(plural(i.qtd, i.unidade)) + '</small><button class="btn sec peq" data-a="cTirar" data-v="' + k + ":" + i.material_id + '">×</button></div></div>').join("") : '<p class="vazio">Nada ainda.</p>') +
+        '<div class="grade" style="margin-top:8px"><select data-cadd="' + k + '"><option value="">+ Material</option>' + C.materiais.filter((m) => !L.some((i) => i.material_id === m.id)).map((m) => '<option value="' + m.id + '">' + esc(m.nome) + "</option>").join("") + '</select><button class="btn" data-a="cSalvar" data-v="' + k + '">Salvar</button></div></div>'; }).join("");
+}
 /* Descarte e ajuste: material, lote, motivo */
 function abrirDescarte(mid) {
   const m = mid ? mat(mid) : null;
@@ -346,6 +357,11 @@ document.addEventListener("click", async (ev) => {
   if (a === "novoMat") return formMaterial(null, v === "codigo" && S.pend ? { gtin: S.pend.gtin } : null);
   if (a === "editarMat") return formMaterial(mat(v));
   if (a === "q-" || a === "q+") { const i = b.parentNode.querySelector("input"); i.value = Math.max(0, (+i.value || 0) + (a === "q+" ? 1 : -1)); return; }
+  if (a === "comp") return abrirComp();
+  if (a === "cTirar") { const [k, mid] = v.split(":"); S.C.itens = S.C.itens.filter((i) => !(i.procedimento === k && i.material_id === mid)); return telaComp(); }
+  if (a === "cSalvar") { $$("[data-cq]").forEach((i) => { const [k, mid] = i.dataset.cq.split(":"), it = S.C.itens.find((x) => x.procedimento === k && x.material_id === mid); if (it) it.qtd = +String(i.value).replace(",", "."); });
+    const itens = S.C.itens.filter((i) => i.procedimento === v).map((i) => ({ materialId: i.material_id, qtd: i.qtd }));
+    return trava(async () => { await ins("insComposicaoSalvar", v, itens); toast("Composição salva."); await abrirComp(); }); }
   // Peguei
   if (a === "mais") { const x = S.lidos[+v]; return trava(() => baixar(x.materialId, x.loteId, 1, x.lotes)); }
   if (a === "desfazer") { const x = S.lidos[+v]; return trava(async () => { await ins("insDesfazer", x.id); x.desfeito = true; pintarLidos(); carregar(true); toast("Desfeito."); }); }
@@ -401,6 +417,9 @@ async function ligarItem(n, mid) {
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "pgBusca") { const q = semAc(ev.target.value); $("#pgSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 12).map((m) => '<button data-a="pgEscolher" data-v="' + m.id + '"><b>' + esc(m.nome) + "</b><small>" + nfmt(m.disponivel) + " " + esc(m.unidade) + " disponível</small></button>").join("") || '<p class="vazio">Nenhum material com esse nome.</p>'; }
 });
+document.addEventListener("change", (ev) => { const k = ev.target.dataset && ev.target.dataset.cadd; if (!k || !ev.target.value) return; const m = S.C.materiais.find((x) => x.id === ev.target.value);
+  $$("[data-cq]").forEach((i) => { const [kk, mid] = i.dataset.cq.split(":"), it = S.C.itens.find((x) => x.procedimento === kk && x.material_id === mid); if (it) it.qtd = +String(i.value).replace(",", "."); });
+  S.C.itens.push({ procedimento: k, material_id: m.id, qtd: 1, nome: m.nome, unidade: m.unidade }); telaComp(); });
 document.addEventListener("keydown", (ev) => { if (ev.target.id === "pgCod" && ev.key === "Enter") { const v = ev.target.value.trim(); ev.target.value = ""; if (v) pegueiLeu(v); } });
 $("#arqXml").addEventListener("change", async (ev) => {
   const F = [...ev.target.files]; ev.target.value = ""; let ultimo = null;
