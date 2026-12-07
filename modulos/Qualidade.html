@@ -430,8 +430,8 @@ function grafDisp(l, o) {
 }
 /* ── telas ── */
 // no celular: só o que é prático (o que falta lançar e os resumos); planilhas e análises completas no computador
-const CEL = matchMedia("(max-width: 760px)").matches, ABAS_CEL = ["falta", "geral", "ch", "cp", "plasma"];
-const ABAS = [["falta", "Falta lançar"], ["geral", "Visão geral"], ["explorar", "Explorar"], ["ch", "Hemácias"], ["cp", "Plaquetas"], ["plasma", "Plasma"], ["rend", "Rendimento"], ["sag", "SAG e VCM"], ["bolsas", "Bolsas"], ["planilhas", "Planilhas"], ["refs", "Referências"]];
+const CEL = matchMedia("(max-width: 760px)").matches, ABAS_CEL = ["falta", "geral", "ch", "cp", "plasma", "tempo"];
+const ABAS = [["falta", "Falta lançar"], ["geral", "Visão geral"], ["explorar", "Explorar"], ["ch", "Hemácias"], ["cp", "Plaquetas"], ["plasma", "Plasma"], ["rend", "Rendimento"], ["tempo", "Tempo de processamento"], ["sag", "SAG e VCM"], ["bolsas", "Bolsas"], ["planilhas", "Planilhas"], ["refs", "Referências"]];
 function pintar() {
   const ms = meses();
   $("#app").innerHTML = `<div class="topo"><h1>Controle de qualidade<small>Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
@@ -510,11 +510,24 @@ async function flPesoFoto(file) {
     toast("Peso identificado: " + fmt(g, g % 1 ? 1 : 0) + " g. Confira antes de salvar.", 6000);
   } catch (e) { toast(e.message || String(e), 6000); }
 }
-function pintarAba() { avisarAba(); const f = { falta: telaFalta, geral: telaGeral, ch: () => telaComp(["CH", "CHD"]), cp: () => telaComp(["CP"]), plasma: () => telaComp(["PFC", "PC", "PIC", "CRIO"]), rend: telaRend, sag: telaSag, bolsas: telaBolsas, refs: telaRefs, explorar: telaExplorar, planilhas: telaPlanilhas }[S.aba]; $("#conteudo").innerHTML = f(); }
+function pintarAba() { avisarAba(); const f = { falta: telaFalta, geral: telaGeral, ch: () => telaComp(["CH", "CHD"]), cp: () => telaComp(["CP"]), plasma: () => telaComp(["PFC", "PC", "PIC", "CRIO"]), rend: telaRend, tempo: telaTempo, sag: telaSag, bolsas: telaBolsas, refs: telaRefs, explorar: telaExplorar, planilhas: telaPlanilhas }[S.aba]; $("#conteudo").innerHTML = f(); }
 const cartao = (t, sub, corpo, extra) => `<section class="cx">${extra ? '<div class="cab-it"><h2>' + t + "</h2>" + extra + "</div>" : "<h2>" + t + "</h2>"}${sub ? '<p class="sub">' + sub + "</p>" : ""}${corpo}</section>`;
 const statusA = (a) => !a ? '<span class="st nd">não avaliado</span>' : a.ok === true ? '<span class="st ok">✓ conforme</span>' : '<span class="st no">' + (a.dir === "acima" ? "▲ acima" : "▼ abaixo") + "</span>";
 function confComp(lista, comps) { let n = 0, ok = 0; ITENS.filter((i) => i.comp.some((c) => comps.includes(c))).forEach((i) => { const c = conformidade(lista.filter((r) => comps.includes(r.componente)), i.id); n += c.n; ok += c.ok; }); return { n, ok, pct: n ? 100 * ok / n : null }; }
 
+// tempo de processamento (Plínio, 07/12/2026): da coleta até o CH pronto e até o PFC no congelador. Ideal até 6 h (crio), limite de 8 h (PFC).
+// Começou em 07/12/2026; as coletas anteriores não têm esse registro
+function telaTempo() {
+  const L = (CTX.prodTempos || []).filter((p) => p.coletaEm).sort((a, b) => String(b.coletaEm).localeCompare(String(a.coletaEm)));
+  const mn = (a, b) => a && b ? Math.round((new Date(b) - new Date(a)) / 6e4) : null, txt = (m) => m == null ? "–" : m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min" : m + " min";
+  const cls = (m) => m == null ? "" : m > 480 ? "no" : m > 360 ? "nd" : "ok";
+  const fims = L.map((p) => mn(p.coletaEm, p.fimEm)).filter((m) => m != null), chs = L.map((p) => mn(p.coletaEm, p.chEm)).filter((m) => m != null);
+  const med = (a) => a.length ? Math.round(a.reduce((t, x) => t + x, 0) / a.length) : null;
+  const resumo = fims.length ? '<p class="sub">' + fims.length + (fims.length === 1 ? " coleta concluída" : " coletas concluídas") + " · média até o PFC no congelador " + txt(med(fims)) + " · até 6 h: " + fims.filter((m) => m <= 360).length + " · entre 6 e 8 h: " + fims.filter((m) => m > 360 && m <= 480).length + " · acima de 8 h: " + fims.filter((m) => m > 480).length + (chs.length ? " · média até o CH pronto " + txt(med(chs)) : "") + "</p>" : "";
+  return cartao("Tempo de processamento", "Contado da coleta (fim da doação na ficha). Ideal até 6 h, para o crio; limite de 8 h para o plasma fresco congelado. O registro começou em 07/12/2026.",
+    resumo + (L.length ? '<div class="tab-sc"><table class="tab"><thead><tr><th>Coleta</th><th>Data</th><th>CH pronto</th><th>PFC no congelador</th></tr></thead><tbody>' + L.map((p) => { const c = mn(p.coletaEm, p.chEm), f = mn(p.coletaEm, p.fimEm);
+      return "<tr><td>" + esc(p.coleta) + "</td><td>" + esc(new Date(p.coletaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) + "</td><td>" + txt(c) + '</td><td><span class="st ' + cls(f) + '">' + (f == null ? (p.etapa === "concluida" ? "–" : "em processamento") : txt(f)) + "</span></td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="vazio">Ainda não há coleta com o tempo registrado. Ele passa a ser contado nas produções feitas a partir de agora.</div>'));
+}
 function telaGeral() {
   const L = regsP(); if (!S.regs.length) return '<div class="cx vazio">Nenhuma análise ainda. Os PDFs do ProCyte que chegam da IDEXX entram sozinhos.</div>';
   const grupos = [["ch", "Concentrado de hemácias", ["CH", "CHD"]], ["cp", "Concentrado de plaquetas", ["CP"]], ["plasma", "Plasma", ["PFC", "PC", "PIC", "CRIO"]]];
