@@ -25,6 +25,8 @@ button{cursor:pointer}
 .secs{width:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:6px}.sec-u{text-align:left;border:1px solid var(--areia2);background:#fff;border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;gap:2px}.sec-u b{color:var(--vinho);font-size:14.5px}.sec-u small{color:var(--suave);font-size:12px;line-height:1.3}.sec-u.on{border-color:var(--verm-bt,#A83D3D);background:#FBF3E8}.opc{display:flex;flex-direction:column;gap:8px}.opc .o{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.opc .o small{flex:1;min-width:180px;color:var(--suave);line-height:1.3}
 .abas{display:flex;flex-wrap:wrap;gap:2px 4px;overflow-x:auto;border-bottom:1.5px solid var(--areia2);margin-bottom:14px;scrollbar-width:none;padding:0 4px}
 .abas::-webkit-scrollbar{display:none}
+/* abas de pasta: só deslizam para os lados, nunca soltas para cima e para baixo (Plínio, 07/12/2026) */
+.abas{overflow-y:hidden;overscroll-behavior-x:contain;border-bottom:0;box-shadow:inset 0 -1.5px 0 var(--areia2)}.abas button{margin-bottom:0!important}.abas button.on::after{bottom:0!important;height:2px!important}
 .abas button{border:1.5px solid var(--areia2);border-bottom:0;border-radius:12px 12px 0 0;background:none;padding:9px 16px;font-weight:700;color:var(--tinta2);white-space:nowrap;margin-bottom:-1.5px;position:relative}
 .abas button.on{color:var(--vinho);border-color:var(--areia3,#C49A6C);background:var(--papel,#FBF8F4)}
 .abas button.on::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:3px;background:var(--papel,#FBF8F4)}
@@ -218,7 +220,7 @@ function sag(p, coleta) {
 }
 const volPeso = (peso, tara, dens) => { const p = num(peso); return p == null || p <= tara ? null : (p - tara) / dens; };
 // controle de qualidade integrado (5.3): o que já foi registrado na doação e na produção, por etapa, sem repetir ficha; nomes para a IDEXX prontos para copiar (5.5)
-function qcColetaHtml(coleta, D) {
+function qcColetaHtml(coleta, D, soLeitura) {
   const c = sag(D, coleta), us = S.uni.filter((u) => u.coleta === coleta), linha = (t, v) => v ? "<dt>" + t + "</dt><dd>" + v + "</dd>" : "";
   const cor = (comp) => { const u = us.find((x) => x.componente === comp), L = ((u || {}).dados || {}).coloracoes || []; return L.length ? (L[L.length - 1].resultado === "normal" ? "coloração dentro do padrão" : "coloração fora do padrão") : ""; };
   const pfc = us.find((x) => x.componente === "PFC"), cong = ((pfc || {}).dados || {}).congelamento, crio = us.find((x) => x.componente === "CRIO");
@@ -226,14 +228,29 @@ function qcColetaHtml(coleta, D) {
   // um quadro por componente, cada informação com o nome em cima e o valor embaixo (leitura rápida)
   const g = (v, d) => v != null ? fmt(v, d) : null;
   const q = (t, itens) => { const L = itens.filter((x) => x && x[1]); return L.length ? '<div class="qc-c"><h4>' + t + '</h4><div class="qc-g">' + L.map(([r, v, obs]) => '<div><span>' + r + '</span><b>' + v + '</b>' + (obs ? '<small>' + obs + '</small>' : '') + '</div>').join("") + '</div></div>' : ""; };
-  return '<h2 style="margin-top:14px">Controle de qualidade da coleta</h2><div class="qc-cs">' +
+  return (soLeitura ? '<div class="qc-cs">' : '<h2 style="margin-top:14px">Controle de qualidade da coleta</h2><div class="qc-cs">') +
     q("ST", [["Peso bruto", g(D.pesoST, 1) && g(D.pesoST, 1) + " g"], ["Micro-Ht", g(D.htST, 1) && g(D.htST, 1) + "%"]]) +
     q("CH sem SAG", [["Peso", g(D.pesoCHsem, 1) && g(D.pesoCHsem, 1) + " g"], ["Volume", c ? fmt(c.vol) + " mL" : ""], ["Hematócrito", c ? fmt(c.ht, 1) + "%" : g(D.htCHsem, 1) && g(D.htCHsem, 1) + "%", c ? (c.medido ? "micro-Ht medido" : "média do CVH") : ""]]) +
     q("CH com SAG", [["SAG calculado", c ? fmt(c.calc) + " mL" : ""], ["Peso esperado", c ? fmt(num(D.pesoCHsem) + Math.round(c.calc), 1) + " g" : ""], ["SAG acrescentado", D.sagAdicionado != null ? fmt(D.sagAdicionado) + " mL" : ""], ["Peso final", g(D.pesoCHfinal, 1) && g(D.pesoCHfinal, 1) + " g"], ["Micro-Ht", g(D.htCHfinal, 1) && g(D.htCHfinal, 1) + "%"]]) +
     (gatoColeta(coleta) ? "" : D.semCP ? q("CP", [["Situação", "não houve CP"]]) : q("CP", [["Peso", g(D.pesoCP, 1) && g(D.pesoCP, 1) + " g"], ["Coloração", cor("CP").replace(/^coloração /, "")]])) +
     q("PFC", [["Peso", g(D.pesoPFC, 1) && g(D.pesoPFC, 1) + " g"], ["Coloração", cor("PFC").replace(/^coloração /, "")], ["Congelamento", cong && cong.inicio ? hora(cong.inicio) : "", cong && cong.conferido ? "conferido" : ""]]) +
-    (crio ? q("CRIO", [["Bolsa", crio.id], ["PPC", ((crio.dados || {}).crio || {}).ppcDescartado ? "descartado" : ""]]) : "") + "</div>" +
-    '<p class="nota">Nomes para a IDEXX (o laudo entra sozinho nesta coleta):</p><div class="bts">' + nomes.map(([e, n]) => '<button class="btn sec peq" data-a="copiar" data-v="' + esc(n) + '">' + esc(n) + "</button>").join("") + "</div>";
+    (crio ? q("CRIO", [["Bolsa", crio.id], ["PPC", ((crio.dados || {}).crio || {}).ppcDescartado ? "descartado" : ""]]) : "") + "</div>" + (soLeitura ? "" :
+    '<p class="nota">Nomes para a IDEXX (o laudo entra sozinho nesta coleta):</p><div class="bts">' + nomes.map(([e, n]) => '<button class="btn sec peq" data-a="copiar" data-v="' + esc(n) + '">' + esc(n) + "</button>").join("") + "</div>");
+}
+// produção da coleta só para ver (Plínio, 07/12/2026): etapas com horário, tempo desde a coleta, quem fez, pesos e congelamento, sem abrir para corrigir
+function producaoVerHtml(u, evs) {
+  const p = (S.prod || []).find((x) => x.coleta === u.coleta); if (!p) return "";
+  const D = p.dados || {}, gato = gatoColeta(u.coleta), ref = D.coletaEm ? new Date(D.coletaEm) : horaColeta(u.coleta);
+  const pfc = S.uni.find((x) => x.coleta === u.coleta && x.componente === "PFC"), cong = ((pfc || {}).dados || {}).congelamento || {};
+  const quem = [...new Set((evs || []).filter((e) => /^producao:/.test(e.tipo)).map((e) => e.usuario).filter(Boolean))];
+  const L = [["Coleta", ref], ["Início da produção", D.inicioEm], ["Centrifugação concluída" + (gato ? " e plasma separado" : " e plaquetas separadas"), D.c1]]
+    .concat(gato ? [] : [["Segunda centrifugação", D.c2], ["Plasma transferido para a bolsa das plaquetas", D.tp]])
+    .concat([["CH com SAG pronto", D.chEm], ["Produção concluída e PFC no congelador", D.fimEm], ["Congelamento iniciado", cong.inicio], [cong.conferido ? (cong.conferido.congelado ? "Congelamento conferido: congelado" : "Congelamento conferido: ainda não congelado") : "", cong.conferido && cong.conferido.em]])
+    .filter((x) => x[0] && x[1] && !isNaN(new Date(x[1])));
+  const linhas = L.map(([t, q], i) => { const d = new Date(q); return '<div class="ev"><b>' + esc(t) + '</b> <small>' + esc(hora(d)) + (ref && i > 0 ? " · " + tpMin(d - ref) + " depois da coleta" : "") + "</small></div>"; }).join("");
+  return '<h2 style="margin-top:18px">Produção da coleta ' + esc(u.coleta) + '</h2>' + (quem.length ? '<p class="nota">Feita por ' + esc(quem.join(", ")) + (p.etapa === "concluida" ? "" : " · em andamento") + '</p>' : "") +
+    (linhas ? '<div class="lt">' + linhas + "</div>" : '<p class="vazio">Sem horários registrados.</p>') +
+    (p.etapa === "concluida" ? tempoProcHtml(u.coleta, D, "concluida") : "") + qcColetaHtml(u.coleta, D, true);
 }
 // janela simples (não é alerta crítico): lembrar de colher a amostra da etapa para o micro-hematócrito e a IDEXX
 const LEMBRADO = new Set();
@@ -522,7 +539,7 @@ function abrirUnidade(id) {
     ((D.decisoesQC || []).length ? "<dt>Decisões de qualidade</dt><dd>" + D.decisoesQC.map((x) => esc({ liberar: "Liberada para uso", novaFoto: "Pediu nova foto", descartar: "Descarte determinado" }[x.decisao] || x.decisao) + (x.nota ? ": " + esc(x.nota) : "") + " <small>" + esc(x.por) + " · " + esc(hora(x.em)) + "</small>").join("<br>") + "</dd>" : "") +
     (D.descarte ? "<dt>Descarte</dt><dd>" + esc(D.descarte.motivo) + " · " + esc(D.descarte.por) + "</dd>" : "") + (D.bloqueio && u.situacao === "bloqueada" ? "<dt>Bloqueio</dt><dd>" + esc(D.bloqueio.motivo) + "</dd>" : "") + "</dl>" +
     (D.qcPendente && S.admin && !fim ? '<div class="cx" style="margin:10px 0;border-color:var(--verm)"><h2>Decisão do controle de qualidade</h2><p><small>Enquanto a decisão estiver pendente, a bolsa fica fora das sugestões da HemoCalculadora.</small></p><label>Nota (opcional)</label><textarea id="qcNota" rows="2" style="width:100%;border:1px solid var(--areia2);border-radius:10px;padding:8px"></textarea><div class="bts" style="margin-top:8px"><button class="btn peq" data-a="qcDec" data-v="liberar">Liberar para uso</button><button class="btn sec peq" data-a="qcDec" data-v="novaFoto">Pedir nova foto</button><button class="btn perigo peq" data-a="qcDec" data-v="descartar">Determinar descarte</button></div></div>' : "") +
-    (acoes ? '<div class="bts">' + acoes + '</div><div id="uForm"></div>' : "") + (S.admin && (u.dados || {}).correcoes && u.dados.correcoes.length ? '<h2 style="margin-top:18px">Correções</h2>' + u.dados.correcoes.slice().reverse().map((c) => '<div class="ev"><b>' + esc(Object.entries(c.campos || {}).map(([k, v]) => ({ validade: "Validade", volume_ml: "Volume" }[k] || k) + ": " + v[0] + " → " + v[1]).join(" · ")) + '</b><small>' + esc(c.por + " · " + new Date(c.em).toLocaleString("pt-BR") + " · motivo: " + c.motivo) + "</small></div>").join("") : "") + '<h2 style="margin-top:18px">Linha do tempo</h2>' + (evs.length ? '<div class="lt">' + evs.map((e) => '<div class="ev"><b>' + esc(rotEvento(e.tipo)) + "</b> <small>" + esc(hora(e.quando)) + " · " + esc(e.usuario) + "</small>" + detEvento(e) + "</div>").join("") + "</div>" : '<p class="vazio">Sem registros.</p>');
+    (acoes ? '<div class="bts">' + acoes + '</div><div id="uForm"></div>' : "") + (S.admin && (u.dados || {}).correcoes && u.dados.correcoes.length ? '<h2 style="margin-top:18px">Correções</h2>' + u.dados.correcoes.slice().reverse().map((c) => '<div class="ev"><b>' + esc(Object.entries(c.campos || {}).map(([k, v]) => ({ validade: "Validade", volume_ml: "Volume" }[k] || k) + ": " + v[0] + " → " + v[1]).join(" · ")) + '</b><small>' + esc(c.por + " · " + new Date(c.em).toLocaleString("pt-BR") + " · motivo: " + c.motivo) + "</small></div>").join("") : "") + (u.coleta ? producaoVerHtml(u, evs) : "") + '<h2 style="margin-top:18px">Linha do tempo</h2>' + (evs.length ? '<div class="lt">' + evs.map((e) => '<div class="ev"><b>' + esc(rotEvento(e.tipo)) + "</b> <small>" + esc(hora(e.quando)) + " · " + esc(e.usuario) + "</small>" + detEvento(e) + "</div>").join("") + "</div>" : '<p class="vazio">Sem registros.</p>');
   abrirGaveta(u.id + " · " + (NOME_COMP[u.componente] || u.componente), h);
 }
 function blocoContato(u) {
