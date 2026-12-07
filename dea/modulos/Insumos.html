@@ -171,6 +171,8 @@ function pintar() {
   if (t === "nota") return telaNota();
   if (t === "materiais") return telaMateriais();
   if (t === "comp") return telaComp();
+  if (t === "comprar") return telaComprar();
+  if (t === "fornecedores") return telaFornecedores();
   return telaInicio();
 }
 function pendencias() {
@@ -188,7 +190,9 @@ function telaInicio() {
     '<div class="grandes"><button class="g1" data-a="ir" data-v="peguei">Peguei<small>Aponte a câmera para o código e a baixa sai na hora</small></button>' +
     '<button class="g2" data-a="ir" data-v="chegou">Chegou material<small>Nota fiscal e conferência da caixa' + (notas.length ? " · " + notas.length + (notas.length === 1 ? " nota esperando" : " notas esperando") : "") + "</small></button>" +
     '<button class="g3" data-a="ir" data-v="materiais">Materiais<small>' + M.length + (M.length === 1 ? " material cadastrado" : " materiais cadastrados") + ", lotes e saldos</small></button>" +
-    '<button class="g4" data-a="descarte">Descarte e ajuste<small>Vencido, avaria, devolução ou contagem</small></button></div>' +
+    '<button class="g4" data-a="descarte">Descarte e ajuste<small>Vencido, avaria, devolução ou contagem</small></button>' +
+    '<button class="g3" data-a="comprar">Comprar<small>Sugestão pelo estoque e pedidos aos fornecedores' + (S.D.sugestoes ? " · " + S.D.sugestoes + (S.D.sugestoes === 1 ? " sugestão" : " sugestões") : "") + "</small></button>" +
+    '<button class="g4" data-a="fornecedores">Fornecedores<small>Contatos, documentos e qualificação</small></button></div>' +
     '<div class="cx"><h2>Precisa de atenção</h2>' + (P.length || notas.length ? P.map(([cor, tit, L]) => '<div style="margin-top:8px"><span class="chip ' + cor + '">' + esc(tit) + " · " + L.length + "</span></div>" + L.slice(0, 12).map((m) => '<button class="lin" data-a="mat" data-v="' + m.id + '"><div class="t"><b>' + esc(m.nome) + "</b><small>" + esc(resumoMat(m)) + '</small></div><div class="d"><b>' + nfmt(m.disponivel) + "</b><small>" + esc(m.unidade) + "</small></div></button>").join("")).join("") +
       notas.map((n) => '<button class="lin" data-a="nota" data-v="' + n.id + '"><div class="t"><b>Nota ' + esc(n.numero) + " · " + esc(forn(n.fornecedor_id).fantasia || forn(n.fornecedor_id).razao || "Fornecedor") + "</b><small>" + (n.sem_ligacao ? n.sem_ligacao + (n.sem_ligacao === 1 ? " item para ligar a um material" : " itens para ligar a um material") : "Pronta para conferir a caixa") + '</small></div><div class="d"><span class="chip av">' + (n.situacao === "parcial" ? "Parcial" : "Esperando a caixa") + "</span></div></button>").join("")
       : '<p class="vazio">' + (M.length ? "Nada pendente. Estoque em dia." : "Nenhum material cadastrado ainda. Comece por Chegou material com o XML de uma nota, ou cadastre em Materiais.") + "</p>") + "</div>";
@@ -344,12 +348,138 @@ function abrirSemNota(mid) {
     (m.critico ? '<p class="nota">Material crítico: entra em quarentena até a liberação.</p>' : "") + '<div class="bts1" style="margin-top:14px"><button class="btn" data-a="snOk" data-v="' + m.id + '">Dar entrada</button></div>');
 }
 
+/* ── Comprar (etapa 4): sugestão pelo ponto de pedido, pedidos por fornecedor, aprovação do administrador e envio por e-mail ── */
+const SITC = { rascunho: "ne", aguardando: "av", aprovado: "ok", reprovado: "al", enviado: "ok", confirmado: "ok", parcial: "av", recebido: "ok", cancelado: "ne" };
+const cnpjFmt = (c) => { const d = String(c || "").replace(/\D/g, ""); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : c; };
+const nomeF = (f) => (f && (f.fantasia || f.razao)) || "Sem fornecedor";
+async function abrirComprar() { try { S.CP = await ins("insCompras"); S.CPsel = S.CPsel || {}; S.tela = "comprar"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+function telaComprar() {
+  const C = S.CP, sug = C.sugestoes, F = C.fornecedores, fo = (id) => F.find((f) => f.id === id);
+  const abertos = C.compras.filter((c) => ["rascunho", "aguardando", "aprovado", "enviado", "confirmado", "parcial"].includes(c.situacao)), fechados = C.compras.filter((c) => !abertos.includes(c));
+  const linhaPed = (c) => '<button class="lin" data-a="pedido" data-v="' + c.id + '"><div class="t"><b>Pedido nº ' + c.numero + " · " + esc(c.fornecedor || "Sem fornecedor") + ' <span class="chip ' + SITC[c.situacao] + '">' + esc(C.situacoes[c.situacao]) + "</span></b><small>" + esc([(c.itens || []).length + ((c.itens || []).length === 1 ? " item" : " itens"), c.previsao ? "previsão " + dataBr(c.previsao) : "", "feito por " + c.criado_por].filter(Boolean).join(" · ")) + "</small></div></button>";
+  $("#app").innerHTML = topo("Comprar", "Sugestão pelo estoque e pedidos aos fornecedores") +
+    '<div class="cx"><h2>Sugestão de compra</h2><p class="nota">Materiais no ponto de pedido (consumo dos últimos 60 dias × prazo do fornecedor + estoque crítico, ou o mínimo). A quantidade leva ao estoque ideal. Marque o que vai comprar.</p>' +
+    (sug.length ? sug.map((g) => { const sel = S.CPsel[g.materialId] || (S.CPsel[g.materialId] = { on: true, fornecedorId: g.fornecedorId, embalagens: g.embalagens });
+      const opts = '<option value="">Escolha o fornecedor</option>' + F.map((f) => { const p = (g.precos || []).find((x) => x.fornecedorId === f.id); return '<option value="' + f.id + '"' + (f.id === sel.fornecedorId ? " selected" : "") + ">" + esc(nomeF(f)) + (p ? " · " + dinheiro(p.preco) + " por " + esc(g.unidade) : "") + "</option>"; }).join("");
+      return '<div class="item"><label class="check" style="margin:0"><input type="checkbox" data-sg="on" data-m="' + g.materialId + '"' + (sel.on ? " checked" : "") + "><b style=\"color:var(--vinho)\">" + esc(g.nome) + "</b>" + (g.critico ? ' <span class="chip al">crítico</span>' : "") + "</label>" +
+        '<p class="nota" style="margin:4px 0">' + esc(["disponível " + nfmt(g.disponivel) + " " + plural(g.disponivel, g.unidade), g.emCompra ? nfmt(g.emCompra) + " já em compra" : "", "ponto de pedido " + nfmt(g.ponto), g.consumoDia ? "consumo de " + nfmt(g.consumoDia) + " por dia" : ""].filter(Boolean).join(" · ")) + "</p>" +
+        '<div class="grade"><div><label>Fornecedor</label><select data-sg="f" data-m="' + g.materialId + '">' + opts + '</select></div><div><label>Embalagens' + (g.fator > 1 ? " (de " + nfmt(g.fator) + " " + esc(plural(g.fator, g.unidade)) + ")" : "") + '</label><input type="number" inputmode="decimal" data-sg="e" data-m="' + g.materialId + '" value="' + sel.embalagens + '"></div></div></div>'; }).join("") +
+      '<div class="bts1"><button class="btn" data-a="montar">Montar os pedidos</button></div>' : '<p class="vazio">Nenhum material no ponto de pedido. Para a sugestão funcionar, cada material precisa de mínimo, estoque crítico ou ideal no cadastro.</p>') + "</div>" +
+    '<div class="cx"><h2>Pedidos em andamento</h2>' + (abertos.length ? abertos.map(linhaPed).join("") : '<p class="vazio">Nenhum pedido em andamento.</p>') +
+    '<div class="' + (C.pode.adm ? "bts2" : "bts1") + '"><button class="btn sec" data-a="pedidoNovo">Novo pedido</button>' + (C.pode.adm ? '<button class="btn sec" data-a="cfgPedido">Dados do pedido</button>' : "") + "</div></div>" +
+    (fechados.length ? '<div class="cx"><h2>Pedidos encerrados</h2>' + fechados.slice(0, 40).map(linhaPed).join("") + "</div>" : "");
+}
+function lerSugestoes() { $$("[data-sg]").forEach((i) => { const sel = S.CPsel[i.dataset.m]; if (!sel) return; if (i.dataset.sg === "on") sel.on = i.checked; if (i.dataset.sg === "f") sel.fornecedorId = i.value; if (i.dataset.sg === "e") sel.embalagens = +String(i.value).replace(",", "."); }); }
+function abrirPedido(id) {
+  const C = S.CP, c = C.compras.find((x) => x.id === id); if (!c) return; const adm = C.pode.adm, st = c.situacao;
+  const bt = (a, t, cls) => '<button class="btn ' + (cls || "sec") + '" data-a="' + a + '" data-v="' + c.id + '">' + t + "</button>";
+  const B = [];
+  if (st === "rascunho") B.push(bt("pedEditar", "Editar"), bt("pedAcao:pedir", "Pedir aprovação", "btn"));
+  if (st === "aguardando" && adm) B.push(bt("pedAcao:aprovar", "Aprovar e enviar", "btn"), bt("pedAcao:corrigir", "Pedir correção"), bt("pedAcao:reprovar", "Reprovar"));
+  if (st === "aguardando") B.push(bt("pedEditar", "Editar"));
+  if (["aprovado", "enviado"].includes(st)) B.push(bt("pedAcao:confirmado", "Fornecedor confirmou", "btn"));
+  if (["aprovado", "enviado", "confirmado"].includes(st) && adm) B.push(bt("pedAcao:reenviar", st === "aprovado" ? "Enviar ao fornecedor" : "Enviar de novo"));
+  if (["aprovado", "enviado", "confirmado", "parcial"].includes(st)) B.push(bt("pedEditar", "Editar"));
+  if (["rascunho", "aguardando", "aprovado", "enviado", "confirmado", "parcial"].includes(st)) B.push(bt("pedAcao:cancelar", "Cancelar o pedido"));
+  B.push(bt("pedVer", "Ver o pedido"));
+  const grupos = []; for (let i = 0; i < B.length; i += 2) grupos.push('<div class="' + (B[i + 1] ? "bts2" : "bts1") + '">' + B[i] + (B[i + 1] || "") + "</div>");
+  abrirGaveta("Pedido nº " + c.numero, '<p class="nota"><span class="chip ' + SITC[st] + '">' + esc(C.situacoes[st]) + "</span> " + esc(c.fornecedor || "Sem fornecedor") + (c.previsao ? " · previsão de entrega " + dataBr(c.previsao) : "") + "</p>" +
+    (c.itens || []).map((i) => '<div class="lin"><div class="t"><b>' + esc(i.nome) + "</b><small>" + esc([i.especificacao, i.preco ? dinheiro(i.preco) + " por " + (i.unidadeCompra || i.unidade) : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d"><b>' + nfmt(i.embalagens || i.qtd) + "</b><small>" + esc(i.embalagens ? i.unidadeCompra || "embalagens" : i.unidade) + (num0(i.recebido) > 0 ? " · recebido " + nfmt(i.recebido) : "") + "</small></div></div>").join("") +
+    (c.obs ? '<p class="nota"><b>Observações:</b> ' + esc(c.obs) + "</p>" : "") +
+    (["aprovado", "enviado", "confirmado", "parcial"].includes(st) ? '<p class="nota">A entrada é pela nota em Chegou material. Quando a nota do fornecedor chega, o pedido é baixado sozinho.</p>' : "") +
+    grupos.join("") + '<h3 style="color:var(--vinho);margin:16px 0 4px">Histórico</h3>' + (c.historico || []).slice().reverse().map((h) => '<div class="lin"><div class="t"><b>' + esc(h.acao) + "</b><small>" + esc([new Date(h.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }), h.por, h.obs].filter(Boolean).join(" · ")) + "</small></div></div>").join(""));
+}
+const num0 = (v) => +String(v == null ? "" : v).replace(",", ".") || 0;
+function formPedido(c) {
+  const C = S.CP; c = c ? JSON.parse(JSON.stringify(c)) : { fornecedorId: "", itens: [], obs: "", previsao: "" }; if (c.fornecedor_id) c.fornecedorId = c.fornecedor_id; S.edPed = c;
+  abrirGaveta(c.id ? "Editar o pedido nº " + c.numero : "Novo pedido", '<label>Fornecedor</label><select id="pdF"><option value="">Escolha</option>' + C.fornecedores.map((f) => '<option value="' + f.id + '"' + (f.id === c.fornecedorId ? " selected" : "") + ">" + esc(nomeF(f)) + "</option>").join("") + "</select>" +
+    '<div id="pdItens"></div><label>Acrescentar material</label><input type="search" id="pdBusca" placeholder="Buscar o material" autocomplete="off"><div class="sel" id="pdSel"></div>' +
+    '<div class="grade"><div><label>Previsão de entrega</label><input type="date" id="pdPrev" value="' + esc(c.previsao ? String(c.previsao).slice(0, 10) : "") + '"></div><div><label>Observações</label><input type="text" id="pdObs" value="' + esc(c.obs || "") + '"></div></div>' +
+    '<div class="bts1" style="margin-top:14px"><button class="btn" data-a="pdSalvar">Salvar</button></div>');
+  pintarPedItens();
+}
+function pintarPedItens() { const c = S.edPed; $("#pdItens").innerHTML = c.itens.length ? c.itens.map((i, k) => '<div class="item"><div class="cab"><b>' + esc(i.nome) + '</b><button class="btn sec peq" data-a="pdTirar" data-v="' + k + '">Tirar</button></div><div class="grade"><div><label>Quantidade (' + esc(i.embalagens ? i.unidadeCompra || "embalagens" : i.unidade) + ')</label><input type="number" inputmode="decimal" data-pq="' + k + '" value="' + (i.embalagens || i.qtd) + '"></div><div><label>Especificação</label><input type="text" data-pe="' + k + '" value="' + esc(i.especificacao || "") + '"></div></div></div>').join("") : '<p class="nota">Nenhum material ainda.</p>'; }
+function lerPedItens() { const c = S.edPed; $$("[data-pq]").forEach((i) => { const it = c.itens[+i.dataset.pq], q = num0(i.value); if (it.embalagens) { it.embalagens = q; it.qtd = q * (it.fator || (it.qtd && it.embalagens ? it.qtd / it.embalagens : 1)); } else it.qtd = q; }); $$("[data-pe]").forEach((i) => { c.itens[+i.dataset.pe].especificacao = i.value; }); }
+
+/* ── Fornecedores: contatos, documentos com validade e qualificação pelos critérios do CVH ── */
+const QSIT = { qualificado: ["ok", "Qualificado"], em_avaliacao: ["av", "Em avaliação"], desqualificado: ["al", "Desqualificado"] };
+async function abrirFornecedores() { try { S.FN = await ins("insFornecedores"); S.tela = "fornecedores"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+function telaFornecedores() {
+  const D = S.FN, hoje = new Date().toISOString().slice(0, 10);
+  $("#app").innerHTML = topo("Fornecedores", "Contatos, documentos e qualificação") +
+    (D.criticosSemDois.length ? '<div class="cx"><h2>Material crítico com menos de 2 fornecedores qualificados</h2>' + D.criticosSemDois.map((m) => '<div class="lin"><div class="t"><b>' + esc(m.nome) + '</b></div><div class="d"><span class="chip al">' + m.qualificados + (m.qualificados === 1 ? " qualificado" : " qualificados") + "</span></div></div>").join("") + "</div>" : "") +
+    '<div class="cx"><h2>' + D.fornecedores.length + (D.fornecedores.length === 1 ? " fornecedor" : " fornecedores") + "</h2>" + (D.fornecedores.length ? D.fornecedores.map((f) => { const q = ((f.dados || {}).qualificacao || {}).situacao || "em_avaliacao", docs = ((f.dados || {}).documentos || []).filter((d) => d.validade && d.validade < hoje);
+      return '<button class="lin" data-a="forn" data-v="' + f.id + '"><div class="t"><b>' + esc(nomeF(f)) + (f.ativo ? "" : ' <span class="chip ne">inativo</span>') + "</b><small>" + esc([f.cnpj ? "CNPJ " + cnpjFmt(f.cnpj) : "", f.materiais.length ? f.materiais.slice(0, 4).join(", ") + (f.materiais.length > 4 ? " e mais " + (f.materiais.length - 4) : "") : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d"><span class="chip ' + (f.qualificado ? "ok" : QSIT[q][0]) + '">' + (f.qualificado ? "Qualificado" : q === "qualificado" ? "Documento vencido" : QSIT[q][1]) + "</span>" + (docs.length ? '<small style="color:#8A1D14">' + docs.length + (docs.length === 1 ? " documento vencido" : " documentos vencidos") + "</small>" : "") + "</div></button>"; }).join("") : '<p class="vazio">Nenhum fornecedor ainda. Os fornecedores das notas XML entram sozinhos.</p>') +
+    '<div class="' + (D.pode.adm ? "bts2" : "bts1") + '"><button class="btn sec" data-a="fornNovo">Novo fornecedor</button>' + (D.pode.adm ? '<button class="btn sec" data-a="criterios">Critérios de qualificação</button>' : "") + "</div></div>";
+}
+function formFornecedor(f) {
+  const D = S.FN; f = f ? JSON.parse(JSON.stringify(f)) : { razao: "", fantasia: "", cnpj: "", ativo: true, dados: {} }; const d = f.dados || (f.dados = {}), q = d.qualificacao || (d.qualificacao = { situacao: "em_avaliacao", criterios: {} }); d.documentos = d.documentos || []; S.edForn = f;
+  const campo = (k, t, tipo, ph) => '<div><label>' + t + '</label><input type="' + (tipo || "text") + '" data-fd="' + k + '" value="' + esc(d[k] == null ? "" : d[k]) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
+  const crit = D.criterios.map((c, k) => { const r = (q.criterios || {})[c] || ""; return '<div class="item"><b style="color:var(--vinho);font-size:14px">' + esc(c) + '</b><div class="bts3" style="margin-top:6px">' + [["sim", "Atende"], ["nao", "Não atende"], ["na", "Não se aplica"]].map(([v2, t]) => '<button type="button" class="btn ' + (r === v2 ? "" : "sec ") + 'peq" data-a="fqCrit" data-v="' + k + ":" + v2 + '"' + (D.pode.adm ? "" : " disabled") + ">" + t + "</button>").join("") + "</div></div>"; }).join("");
+  const mats = D.materiais.filter((m) => m.fornecedores.includes(f.id));
+  abrirGaveta(f.id ? nomeF(f) : "Novo fornecedor",
+    '<label>Razão social</label><input type="text" id="fnRazao" value="' + esc(f.razao) + '"><div class="grade"><div><label>Nome fantasia</label><input type="text" id="fnFant" value="' + esc(f.fantasia || "") + '"></div><div><label>CNPJ</label><input type="text" inputmode="numeric" id="fnCnpj" value="' + esc(cnpjFmt(f.cnpj || "")) + '"></div></div>' +
+    '<div class="grade">' + campo("email_pedidos", "E-mail dos pedidos", "text", "vendas@…") + campo("email_rnc", "E-mail das não conformidades", "text", "qualidade@…") + "</div>" +
+    '<div class="grade">' + campo("telefone", "Telefone") + campo("whatsapp", "WhatsApp") + "</div>" +
+    '<div class="grade">' + campo("representante", "Representante") + campo("prazo", "Prazo de entrega (dias)", "number") + "</div>" +
+    '<div class="grade">' + campo("endereco", "Endereço") + campo("condicoes", "Condições de pagamento") + "</div>" +
+    '<label class="check"><input type="checkbox" id="fnAtivo"' + (f.ativo !== false ? " checked" : "") + "> Ativo</label>" +
+    '<h3 style="color:var(--vinho);margin:16px 0 4px">Documentos</h3><p class="nota">Alvará, licença sanitária, certificado de boas práticas. O app avisa 30 dias antes de vencer.</p><div id="fnDocs"></div><div class="bts1"><button type="button" class="btn sec peq" data-a="fdMais">+ documento</button></div>' +
+    '<h3 style="color:var(--vinho);margin:16px 0 4px">Qualificação</h3>' + (D.pode.adm ? "" : '<p class="nota">Só o administrador muda a qualificação.</p>') +
+    '<label>Situação</label><select id="fnQs"' + (D.pode.adm ? "" : " disabled") + ">" + Object.entries(QSIT).map(([k, v2]) => '<option value="' + k + '"' + (q.situacao === k ? " selected" : "") + ">" + v2[1] + "</option>").join("") + "</select>" + crit +
+    '<div class="grade"><div><label>Última avaliação</label><input type="date" id="fnQu" value="' + esc(q.ultima || "") + '"' + (D.pode.adm ? "" : " disabled") + '></div><div><label>Próxima avaliação</label><input type="date" id="fnQp" value="' + esc(q.proxima || "") + '"' + (D.pode.adm ? "" : " disabled") + "></div></div>" +
+    (f.id ? '<h3 style="color:var(--vinho);margin:16px 0 4px">Materiais</h3>' + (mats.length ? '<p class="nota">' + esc(mats.map((m) => m.nome).join(", ")) + "</p>" : '<p class="nota">Nenhum material ligado ainda.</p>') + '<div class="bts1"><button type="button" class="btn sec peq" data-a="fnMats">Escolher os materiais deste fornecedor</button></div>' : "") +
+    '<div class="bts1" style="margin-top:16px"><button class="btn" data-a="fnSalvar">Salvar</button></div>');
+  pintarDocs();
+}
+function pintarDocs() { const L = S.edForn.dados.documentos; $("#fnDocs").innerHTML = L.length ? L.map((x, k) => '<div class="item"><div class="grade"><div><label>Documento</label><input type="text" data-dn="' + k + '" value="' + esc(x.nome) + '" placeholder="Ex.: alvará de funcionamento"></div><div><label>Validade</label><input type="date" data-dv="' + k + '" value="' + esc(x.validade || "") + '"></div></div><label class="check"><input type="checkbox" data-do="' + k + '"' + (x.obrigatorio ? " checked" : "") + "> Obrigatório para a qualificação</label>" +
+  '<div class="bts3">' + (x.arquivoId ? '<a class="btn sec peq" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(x.arquivoId) + '/view">Ver o arquivo</a>' : '<span></span>') + '<button type="button" class="btn sec peq" data-a="fdArq" data-v="' + k + '">' + (x.arquivoId ? "Trocar o arquivo" : "Anexar o arquivo") + '</button><button type="button" class="btn sec peq" data-a="fdTirar" data-v="' + k + '">Tirar</button></div></div>').join("") : '<p class="nota">Nenhum documento.</p>'; }
+function lerForn() { const f = S.edForn, d = f.dados; f.razao = $("#fnRazao").value; f.fantasia = $("#fnFant").value; f.cnpj = $("#fnCnpj").value; f.ativo = $("#fnAtivo").checked; $$("[data-fd]").forEach((i) => { d[i.dataset.fd] = i.value; });
+  $$("[data-dn]").forEach((i) => { d.documentos[+i.dataset.dn].nome = i.value; }); $$("[data-dv]").forEach((i) => { d.documentos[+i.dataset.dv].validade = i.value; }); $$("[data-do]").forEach((i) => { d.documentos[+i.dataset.do].obrigatorio = i.checked; });
+  if ($("#fnQs") && !$("#fnQs").disabled) { d.qualificacao.situacao = $("#fnQs").value; d.qualificacao.ultima = $("#fnQu").value; d.qualificacao.proxima = $("#fnQp").value; } else delete d.qualificacao.situacao; }
+const arqDoc = document.createElement("input"); arqDoc.type = "file"; arqDoc.accept = "application/pdf,image/*"; arqDoc.hidden = true; document.body.appendChild(arqDoc);
+
 /* ── cliques ── */
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b && ev.target.id === "veu") return fecharGaveta(); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v;
   const trava = async (fn) => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 8000); } finally { b.disabled = false; } };
   if (a === "fechar") return fecharGaveta();
+  if (a === "comprar") { fecharGaveta(); return trava(abrirComprar); }
+  if (a === "fornecedores") { fecharGaveta(); return trava(abrirFornecedores); }
+  if (a === "montar") { lerSugestoes(); const G = {}; for (const g of S.CP.sugestoes) { const sel = S.CPsel[g.materialId]; if (!sel || !sel.on || !(sel.embalagens > 0)) continue; if (!sel.fornecedorId) return toast("Escolha o fornecedor de " + g.nome + ".", 6000);
+      (G[sel.fornecedorId] = G[sel.fornecedorId] || []).push({ materialId: g.materialId, nome: g.nome, unidade: g.unidade, embalagens: sel.embalagens, unidadeCompra: g.fator > 1 ? "embalagens" : "", qtd: sel.embalagens * (g.fator || 1), preco: ((g.precos || []).find((x) => x.fornecedorId === sel.fornecedorId) || {}).preco || null }); }
+    const k = Object.keys(G); if (!k.length) return toast("Marque pelo menos um material.");
+    return trava(async () => { for (const fid of k) await ins("insCompraSalvar", { fornecedorId: fid, itens: G[fid] }); S.CPsel = {}; toast(k.length === 1 ? "Pedido montado como rascunho." : k.length + " pedidos montados como rascunho, um por fornecedor."); await abrirComprar(); }); }
+  if (a === "pedido") return abrirPedido(v);
+  if (a === "pedVer") return trava(async () => { const r = await ins("insPedidoHtml", v); abrirGaveta("Pedido nº " + r.numero, '<div class="cx">' + r.html + '</div><div class="bts1"><button class="btn sec" data-a="pedido" data-v="' + v + '">Voltar ao pedido</button></div>'); });
+  if (a.startsWith("pedAcao:")) { const ac = a.split(":")[1]; let obs = "", previsao = "";
+    if (["corrigir", "reprovar", "cancelar"].includes(ac)) { obs = prompt(ac === "corrigir" ? "O que precisa corrigir?" : ac === "reprovar" ? "Motivo da reprovação" : "Motivo do cancelamento") || ""; if (!obs.trim()) return; }
+    if (ac === "confirmado") { previsao = prompt("Previsão de entrega que o fornecedor deu (dd/mm/aaaa). Pode deixar em branco.") || ""; const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(previsao.trim()); previsao = m ? m[3] + "-" + p2(m[2]) + "-" + p2(m[1]) : ""; }
+    return trava(async () => { const r = await ins("insCompraAcao", v, ac, { obs, previsao }); toast(r.enviado === false ? "Aprovado. " + r.motivo + " Envie o pedido por outro meio ou acrescente o e-mail no fornecedor." : r.enviado ? "Pedido enviado para " + r.para + "." : { pedir: "Enviado para a aprovação.", corrigir: "Correção pedida a quem fez o pedido.", reprovar: "Pedido reprovado.", cancelar: "Pedido cancelado.", confirmado: "Confirmação do fornecedor registrada." }[ac] || "Feito.", 7000); await abrirComprar(); abrirPedido(v); }); }
+  if (a === "pedEditar") return formPedido(S.CP.compras.find((x) => x.id === v));
+  if (a === "pedidoNovo") return formPedido(null);
+  if (a === "pdTirar") { lerPedItens(); S.edPed.itens.splice(+v, 1); return pintarPedItens(); }
+  if (a === "pdAdd") { lerPedItens(); const m = mat(v); if (m && !S.edPed.itens.some((i) => i.materialId === v)) S.edPed.itens.push({ materialId: v, nome: m.nome, unidade: m.unidade, qtd: 1 }); $("#pdBusca").value = ""; $("#pdSel").innerHTML = ""; return pintarPedItens(); }
+  if (a === "pdSalvar") { lerPedItens(); const c = S.edPed; c.fornecedorId = $("#pdF").value; c.previsao = $("#pdPrev").value; c.obs = $("#pdObs").value;
+    return trava(async () => { const r = await ins("insCompraSalvar", c); fecharGaveta(); toast(r.voltou ? "Pedido salvo. Como mudou depois da aprovação, voltou para a aprovação." : "Pedido salvo.", 6000); await abrirComprar(); abrirPedido(r.id); }); }
+  if (a === "cfgPedido") { const g = S.CP.config; return abrirGaveta("Dados do pedido", '<p class="nota">Saem em todo pedido enviado ao fornecedor.</p><label>Faturamento</label><input type="text" id="cfFat" value="' + esc(g.faturamento) + '"><label>Endereço de entrega</label><input type="text" id="cfEnt" value="' + esc(g.entrega) + '"><label>Contato</label><input type="text" id="cfCon" value="' + esc(g.contato) + '"><div class="bts1" style="margin-top:14px"><button class="btn" data-a="cfSalvar">Salvar</button></div>'); }
+  if (a === "cfSalvar") return trava(async () => { S.CP.config = await ins("insConfigSalvar", { faturamento: $("#cfFat").value, entrega: $("#cfEnt").value, contato: $("#cfCon").value }); fecharGaveta(); toast("Dados do pedido salvos."); });
+  if (a === "forn") return formFornecedor(S.FN.fornecedores.find((f) => f.id === v));
+  if (a === "fornNovo") return formFornecedor(null);
+  if (a === "fdMais") { lerForn(); S.edForn.dados.documentos.push({ nome: "", validade: "", obrigatorio: true, arquivoId: "" }); return pintarDocs(); }
+  if (a === "fdTirar") { lerForn(); S.edForn.dados.documentos.splice(+v, 1); return pintarDocs(); }
+  if (a === "fdArq") { lerForn(); arqDoc.onchange = async () => { const f = arqDoc.files[0]; arqDoc.value = ""; if (!f) return; if (f.size > 7e6) return toast("Arquivo grande demais (até 7 MB).");
+      try { const b64 = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = erro; r.readAsDataURL(f); }); const x = S.edForn.dados.documentos[+v]; const r = await ins("insDocFornecedor", S.edForn.id || "", x.nome || f.name, b64, f.type || "application/pdf"); x.arquivoId = r.arquivoId; pintarDocs(); toast("Arquivo anexado. Toque em Salvar para guardar."); } catch (e) { toast(e.message, 6000); } };
+    return arqDoc.click(); }
+  if (a === "fqCrit") { lerForn(); const [k, r] = v.split(":"), c = S.FN.criterios[+k], q = S.edForn.dados.qualificacao; q.criterios = q.criterios || {}; q.criterios[c] = q.criterios[c] === r ? "" : r; const y = $("#gvC").scrollTop; formFornecedor(S.edForn); $("#gvC").scrollTop = y; return; }
+  if (a === "fnSalvar") { lerForn(); return trava(async () => { await ins("insFornecedorSalvar", S.edForn); fecharGaveta(); toast("Fornecedor salvo."); await abrirFornecedores(); }); }
+  if (a === "fnMats") { lerForn(); const f = S.edForn, M = S.FN.materiais; S.fnMats = new Set(M.filter((m) => m.fornecedores.includes(f.id)).map((m) => m.id));
+    return abrirGaveta("Materiais de " + nomeF(f), '<p class="nota">Marque o que este fornecedor vende. Serve para a sugestão de compra e para conferir os 2 fornecedores qualificados dos materiais críticos.</p>' + M.map((m) => '<label class="check"><input type="checkbox" data-fm="' + m.id + '"' + (S.fnMats.has(m.id) ? " checked" : "") + "> " + esc(m.nome) + (m.critico ? ' <span class="chip al">crítico</span>' : "") + "</label>").join("") + '<div class="bts2" style="margin-top:14px"><button class="btn sec" data-a="forn" data-v="' + f.id + '">Voltar</button><button class="btn" data-a="fmSalvar">Salvar</button></div>'); }
+  if (a === "fmSalvar") { const f = S.edForn, M = S.FN.materiais, marc = new Set($$("[data-fm]").filter((i) => i.checked).map((i) => i.dataset.fm));
+    return trava(async () => { for (const m of M) { const tem = m.fornecedores.includes(f.id), quer = marc.has(m.id); if (tem === quer) continue; const L = quer ? [f.id].concat(m.fornecedores.filter((x) => x !== f.id)) : m.fornecedores.filter((x) => x !== f.id); await ins("insMaterialFornecedores", m.id, L); } toast("Materiais salvos."); await abrirFornecedores(); formFornecedor(S.FN.fornecedores.find((x) => x.id === f.id)); }); }
+  if (a === "criterios") return abrirGaveta("Critérios de qualificação", '<p class="nota">Um critério por linha. Valem para todos os fornecedores.</p><textarea id="crTx" rows="9" style="width:100%;padding:11px;border:1px solid var(--areia2);border-radius:10px">' + esc(S.FN.criterios.join("\n")) + '</textarea><div class="bts1" style="margin-top:14px"><button class="btn" data-a="crSalvar">Salvar</button></div>');
+  if (a === "crSalvar") return trava(async () => { await ins("insCriteriosQualif", $("#crTx").value.split("\n")); fecharGaveta(); toast("Critérios salvos."); await abrirFornecedores(); });
   if (a === "ir") { fecharGaveta(); if (v === "inicio" || v === "chegou" || v === "materiais") await carregar(true); return ir(v); }
   if (a === "mat") return abrirMaterial(v);
   if (a === "nota") { fecharGaveta(); return abrirNota(v); }
@@ -416,6 +546,7 @@ async function ligarItem(n, mid) {
 }
 // busca pelo nome e leitor USB no Peguei
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "pdBusca") { const q = semAc(ev.target.value); $("#pdSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 12).map((m) => '<button data-a="pdAdd" data-v="' + m.id + '"><b>' + esc(m.nome) + "</b><small>" + esc(m.categoria || "") + "</small></button>").join(""); return; }
   if (ev.target.id === "pgBusca") { const q = semAc(ev.target.value); $("#pgSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 12).map((m) => '<button data-a="pgEscolher" data-v="' + m.id + '"><b>' + esc(m.nome) + "</b><small>" + nfmt(m.disponivel) + " " + esc(m.unidade) + " disponível</small></button>").join("") || '<p class="vazio">Nenhum material com esse nome.</p>'; }
 });
 document.addEventListener("change", (ev) => { const k = ev.target.dataset && ev.target.dataset.cadd; if (!k || !ev.target.value) return; const m = S.C.materiais.find((x) => x.id === ev.target.value);
