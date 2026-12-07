@@ -596,7 +596,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261207185118">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261207190805">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1891,7 +1891,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261207185118';
+  var VERSAO = '20261207190805';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11192,6 +11192,7 @@ async function telaFx(id) {
   // antes de guardar, mostra o arquivo e o paciente para conferir (Plínio, 07/12/2026: uma foto colada foi parar no animal errado)
   const drop = $('#fxDrop'), enviar = files => fxArqConfirmar(id, P.nome || a.paciente || '', files, ((P.especie || '') + ' ' + (P.raca || '')));
   fxCaixaAt(id, P.nome || a.paciente || '', ((P.especie || '') + ' ' + (P.raca || '')));
+  fxHemoCompletar(a);
   $('#fxArq').onchange = e => enviar([...e.target.files]);
   // requisição recebida (PDF ou foto): fica no registro como a requisição do atendimento
   { const rqI = $('#fxReqArq'); if (rqI) rqI.onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f); });
@@ -11216,9 +11217,9 @@ async function fxArqGuardar(tipo) {
   for (const f of X.files) { try {
       if (st) st.textContent = 'Guardando ' + (f.name || 'o arquivo') + '…';
       const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f); });
-      const mime = f.type || (/\.pdf$/i.test(f.name || '') ? 'application/pdf' : 'image/jpeg'); let hemo = null;
-      if (tipo === 'hemograma' && E.d.config.temGemini) { try { if (st) st.textContent = 'Lendo os números do hemograma…'; const r = await iaHemo({ soLer: true, especie: X.esp, mime, b64 }); hemo = r.valores || null; } catch (_) {} }
-      await api('fxAtArquivo', E.sessao, X.atId, { b64, nome: f.name || (tipo === 'hemograma' ? 'Hemograma' : 'Arquivo'), mime, tipo, hemo });
+      const mime = f.type || (/\.pdf$/i.test(f.name || '') ? 'application/pdf' : 'image/jpeg'); let hemo = null, pac = null;
+      if (tipo === 'hemograma' && E.d.config.temGemini) { try { if (st) st.textContent = 'Lendo os números do hemograma…'; const r = await iaHemo({ soLer: true, especie: X.esp, mime, b64 }); hemo = r.valores || null; pac = pacDaIA(r); } catch (_) {} }
+      await api('fxAtArquivo', E.sessao, X.atId, { b64, nome: f.name || (tipo === 'hemograma' ? 'Hemograma' : 'Arquivo'), mime, tipo, hemo, pac });
       toast(tipo === 'hemograma' ? 'Hemograma guardado' + (hemo && Object.keys(hemo).length ? ' e números lidos para a requisição.' : '; os números não foram lidos.') : 'Arquivo guardado.', 6000);
     } catch (e) { toast(e.message, 7000); } }
   X.urls.forEach(u => u && URL.revokeObjectURL(u)); E.fxArqPend = null; fecharFolha(); if (E.fxAt === X.atId && E.modulo === 'fx') telaFx(X.atId);
@@ -11443,7 +11444,24 @@ function orcTx(acao) {
   if (T.orcPend) { const a0 = acao; T.orcPend.then(() => orcTx(a0 === 'calculado' ? 'calculado' : a0)); return; }
   const o = { id: T.orcId || '', comp: T.comp, modo: T.comp === 'CH' ? (T.chModo === 'cirurgia' ? 'cirurgia' : 'transfusao') : T.sit, esp: T.esp, peso: T.peso, htAtual: T.comp === 'CH' ? htUsado(T) : '', htDesejado: T.comp === 'CH' ? (T.chModo !== 'cirurgia' ? T.des : T.resDes || '') : '', vol: r.vol != null ? Math.round(r.vol) : null, unidades: r.n != null ? r.n : null, paciente: pac, receptor: T.receptor || '', atendimento: at, semBolsa: !!E.txSemBolsa, acao, clinica: T.clinica || '', calc: T, hemo: Object.assign({}, numTx(htUsado(T)) != null ? { ht: numTx(htUsado(T)) } : {}, numTx(T.hb) != null ? { hb: numTx(T.hb) } : {}, numTx(T.plq) != null ? { plaquetas: numTx(T.plq) } : {}, numTx(T.tp) != null ? { tp: numTx(T.tp) } : {}, numTx(T.ttpa) != null ? { ttpa: numTx(T.ttpa) } : {}, numTx(T.fib) != null ? { fibrinogenio: numTx(T.fib) } : {}, T.hemo || {}) };
   const hA = T.hemoArq && !T.hemoArq.salvo ? T.hemoArq : null; if (hA) o.hemoArq = { b64: hA.b64, nome: hA.nome, mime: hA.mime };
-  T.orcPend = api('estOrcamentoSalvar', E.sessao, o).then(x => { if (x && x.id) T.orcId = x.id; if (hA) hA.salvo = true; }).catch(() => {}).finally(() => { T.orcPend = null; });
+  T.orcPend = api('estOrcamentoSalvar', E.sessao, o).then(x => { if (x && x.id) T.orcId = x.id; if (hA) { hA.salvo = true; if (x && x.id) hemoLerTudo(x.id, hA, T.esp); } }).catch(() => {}).finally(() => { T.orcPend = null; });
+}
+// hemograma guardado com o cálculo: a IA lê o laudo inteiro (todos os números e o cabeçalho) e completa o orçamento e a OS,
+// para a requisição e o cadastro já irem preenchidos (Plínio, 07/12/2026). Roda em segundo plano e não trava o cálculo.
+async function hemoLerTudo(orcId, arq, esp) {
+  if (!E.d.config.temGemini || !arq) return;
+  try { const r = await iaHemo({ soLer: true, especie: esp || 'Cão', texto: arq.texto || undefined, mime: arq.mime, b64: arq.b64 }); const x = await api('fxOrcHemoLido', E.sessao, orcId, { hemo: r.valores || null, pac: pacDaIA(r) }); if (x && x.n > 3) toast('Hemograma lido por inteiro: ' + x.n + ' resultados foram para o orçamento e a OS.', 5000); } catch (_) {}
+}
+// atendimento com o hemograma anexado e poucos números: lê o arquivo uma vez e completa a OS e o pedido
+async function fxHemoCompletar(a) {
+  const d = a.dados || {}, H = d.hemograma || {}, arq = (d.arquivos || []).filter(x => x.tipo === 'hemograma').slice(-1)[0];
+  if (!arq || d.hemoLidoEm || Object.keys(H).length > 6 || !E.d.config.temGemini) return; const k = 'hl' + a.id; if ((E.fxHemoTent = E.fxHemoTent || {})[k]) return; E.fxHemoTent[k] = 1;
+  try { const res = await fetch(urlFoto(arq.arquivo || arq.id)); if (!res.ok) return; const u8 = new Uint8Array(await res.arrayBuffer()); let b64 = ''; for (let i = 0; i < u8.length; i += 32768) b64 += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+    const mime = arq.mime || (/\.pdf$/i.test(arq.nome || '') ? 'application/pdf' : 'image/jpeg'), P = (d.pedido || {}).paciente || {};
+    const r = await iaHemo({ soLer: true, especie: /gat|fel/i.test(P.especie || '') ? 'Gato' : 'Cão', mime, b64: btoa(b64) });
+    const x = await api('fxAtHemoLido', E.sessao, a.id, { hemo: r.valores || null, pac: pacDaIA(r) });
+    if (E.fxAt === a.id && E.modulo === 'fx') { toast('Hemograma lido: ' + (x.n || 0) + ' resultados e os dados do paciente foram para a OS.', 6000); telaFx(a.id); }
+  } catch (_) {}
 }
 const ORC_VIROU = ['pago', 'testes', 'fracionamento', 'preparo', 'pronta', 'retirada', 'entregue', 'concluido'];
 const ORC_MOT = { sem_bolsa: 'Sem bolsa', nao_quiseram: 'Não quiseram', outro: 'Outro motivo' };
@@ -11772,7 +11790,7 @@ function telaHemoIA() {
     const lim = k => (V.abaixo || []).includes(k) ? '< ' : (V.acima || []).includes(k) ? '> ' : '';
     const lista = [['Ht', V.ht, '%'], ['Hb', V.hb, ' g/dL'], ['plaquetas', V.plaquetas, ' mil/µL'], ['TP', V.tp, ' s'], ['TTPa', V.ttpa, ' s'], ['fibrinogênio', V.fibrinogenio, ' mg/dL']].filter(x => x[1] != null).map(x => x[0] + ' ' + (x[0] === 'Ht' ? lim('ht') : '') + s(x[1]) + x[2]).join(', ') + (lim('ht') === '< ' ? '. O Ht ficou abaixo do limite do aparelho: o cálculo usa ' + s(V.ht) + '%' : '');
     // o arquivo do hemograma acompanha o cálculo: vai com o orçamento e entra nos arquivos da OS
-    T.hemoArq = H.arq && H.arq.b64 ? { b64: H.arq.b64, nome: H.arq.nome, mime: H.arq.mime } : null;
+    T.hemoArq = H.arq && H.arq.b64 ? { b64: H.arq.b64, nome: H.arq.nome, mime: H.arq.mime, texto: H.arq.texto || '' } : null;
     telaTransfusao(); toast('Valores ' + como + '. ' + lista + '. Confira antes de seguir.', 8000);
   };
   if (H.res) pintarHemoIA();
@@ -11952,7 +11970,7 @@ function pintarHemoIA() {
   $('#hiZap').addEventListener('click', () => { if (chEst) orcTx('whatsapp'); });
   document.querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { H.msg = b.dataset.hm; pintarHemoIA(); });
   const u = $('#hiUsarHb'); if (u) u.onchange = () => { H.usarHb = u.checked; pintarHemoIA(); };
-  $('#hiCalc').onclick = () => { T.hemoArq = H.arq && H.arq.b64 ? { b64: H.arq.b64, nome: H.arq.nome, mime: H.arq.mime } : null; Object.assign(T, { comp: 'CH', rec: ht != null ? String(ht).replace('.', ',') : T.rec, hb: hb != null ? String(hb).replace('.', ',') : T.hb, usarHb: !!H.usarHb, plq: V.plaquetas != null ? String(V.plaquetas) : T.plq, tp: V.tp != null ? String(V.tp) : T.tp, ttpa: V.ttpa != null ? String(V.ttpa) : T.ttpa, fib: V.fibrinogenio != null ? String(V.fibrinogenio) : T.fib }, H.sit === 'cirurgia' ? { chModo: 'cirurgia', sit: 'cirurgia' } : H.sit ? { sit: H.sit } : {}); telaTransfusao(); };
+  $('#hiCalc').onclick = () => { T.hemoArq = H.arq && H.arq.b64 ? { b64: H.arq.b64, nome: H.arq.nome, mime: H.arq.mime, texto: H.arq.texto || '' } : null; Object.assign(T, { comp: 'CH', rec: ht != null ? String(ht).replace('.', ',') : T.rec, hb: hb != null ? String(hb).replace('.', ',') : T.hb, usarHb: !!H.usarHb, plq: V.plaquetas != null ? String(V.plaquetas) : T.plq, tp: V.tp != null ? String(V.tp) : T.tp, ttpa: V.ttpa != null ? String(V.ttpa) : T.ttpa, fib: V.fibrinogenio != null ? String(V.fibrinogenio) : T.fib }, H.sit === 'cirurgia' ? { chModo: 'cirurgia', sit: 'cirurgia' } : H.sit ? { sit: H.sit } : {}); telaTransfusao(); };
 }
 /* ═════════════ Laudos de exames (resultado da IDEXX no padrão do CVH) ═════════════ */
 // laudo de tipagem do CVH (ou prova de compatibilidade com a tipagem junto): entra no Histórico Laboratorial pelos dados do próprio laudo
