@@ -1086,12 +1086,18 @@ async function dadosEntrega(r) {
   const at = (S.at || []).find((x) => x.remessa_id === r.id || x.id === ((r.dados || {}).atendimento)) || {}, ped = ((at.dados || {}).pedido) || {};
   // sem o pedido completo, usa a reserva da primeira bolsa (paciente, tipagem e médico veterinário vindos do HemoPlusVet ou digitados)
   const u0 = S.uni.find((x) => x.id === (r.unidades || [])[0]), R0 = u0 ? dadosReserva(u0) : {}, H0 = u0 ? ((((u0.dados || {}).reservaInfo) || {}).hp || ((u0.dados || {}).uso) || {}) : {}, V0 = H0.vet || {};
-  let cli = null; try { const D = await ponte("trp", "cliDados"); const n = String(at.destino || r.destino || "").trim().toLowerCase(); cli = (D.clinicas || []).find((c) => String(c.nome || "").trim().toLowerCase() === n) || null; } catch (e) { cli = null; }
+  // clínica do cadastro: pela clínica gravada no atendimento e, sem ela, pelo nome (sem acento, sem "clínica", "hospital", "vet"; um nome dentro do outro vale)
+  let cli = null; try { const D = await ponte("trp", "cliDados"), L = D.clinicas || [], cid = (((at.dados || {}).cadastros || {}).clinica || {}).id || "";
+    const nz = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\b(clinica|hospital|veterinari[ao]s?|vet|centro|de|da|do|dos|das)\b/g, " ").replace(/\s+/g, " ").trim();
+    const n = nz(at.destino || r.destino || "");
+    cli = (cid && L.find((c) => c.id === cid)) || (n && (L.find((c) => nz(c.nome) === n) || L.find((c) => { const m = nz(c.nome); return m.length >= 4 && n.length >= 4 && (m.includes(n) || n.includes(m)); }))) || null; } catch (e) { cli = null; }
+  // QR para o motoboy: o link do Google Maps do cadastro; sem ele, o ponto no mapa ou o endereço
+  const mapa = cli ? (cli.maps || (cli.lat != null && cli.lng != null ? "https://www.google.com/maps/search/?api=1&query=" + cli.lat + "," + cli.lng : cli.endereco ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([cli.endereco, cli.bairro, "Brasília, DF"].filter(Boolean).join(", ")) : "")) : "";
   return { nome: (cli && cli.nome) || at.destino || r.destino || "", endereco: [(cli && cli.endereco) || at.endereco || "", cli && cli.bairro].filter(Boolean).join(", "), cep: cli && cli.cep, telefone: cli && cli.telefone,
     paciente: String(at.paciente || (ped.paciente || {}).nome || R0.paciente || "").toUpperCase(), pacTipo: (() => { const P = ped.paciente || {}; return (tipPedEtq(P).toUpperCase() || String(P.tipagem || "").toUpperCase() || R0.tipPac || "").replace(/\s*·\s*DAL N[ÃA]O TIPADO/gi, ""); })(),
     vet: [(ped.vet || {}).nome || at.solicitante || V0.nome || "", (ped.vet || {}).crmv ? comCrmv(ped.vet.crmv) : V0.crmv ? comCrmv(V0.crmv) : ""].filter(Boolean).join(" · "),
     envio: (r.unidades || []).map((id) => { const u = S.uni.find((x) => x.id === id); if (!u) return id; const t = [etqTipo(doadorDe(u).tipoSanguineo), etqDal(doadorDe(u).dal)].filter(Boolean).join(" · "); return (NOME_ETQ[u.componente] || u.componente) + (u.volume_ml != null ? " " + fmt(u.volume_ml) + " mL" : "") + (t ? " · " + t : ""); }).join(" + "),
-    qr: cli && cli.maps ? await qrHtml(cli.maps) : "", qrRot: "Leia para abrir no mapa",
+    qr: mapa ? await qrHtml(mapa) : "", qrRot: "Leia para abrir no mapa",
     // código de barras da caixa em toda entrega: a Intensivet lê no app ao receber, e o mesmo código serve para outros hospitais no futuro
     ...(!r.soBolsa ? { barra: barrasEtq(qrCaixa(r), 26, 2), barraRot: "CAIXA " + qrCaixa(r), barraNota: /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? "ler no app da Intensivet ao receber" : "ler ao receber" } : {}) };
 }
