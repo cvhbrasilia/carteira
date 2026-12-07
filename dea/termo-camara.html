@@ -59,7 +59,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261207000714';
+  var VERSAO = '20261207002244';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -676,7 +676,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261207000714">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261207002244">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo da câmara · DEA+</title>
 <style>
@@ -782,6 +782,7 @@ async function abrirVia() {
   $("#app").innerHTML = h;
   document.querySelectorAll("[data-pdf]").forEach((b) => b.onclick = async () => { b.disabled = true; const t0 = b.textContent; b.textContent = "Gerando…"; try { await baixarPdf(r, A, b.dataset.pdf === "cel"); } catch (e) { alert("Não foi possível gerar o PDF: " + (e.message || e)); } b.disabled = false; b.textContent = t0; });
   ligarAssinatura(async (dados) => { await srv("camTermoAssinar", T, k, dados); abrirVia(); window.scrollTo(0, 0); });
+  if (A && !(PAPEL === "vet" && r.porContrato)) setTimeout(() => guardarNaOs(r, A, k), 600);
 }
 async function abrir() {
   let r; try { r = await srv("camTermoDados", T); } catch (e) { $("#app").innerHTML = '<h1>Termo CVH</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
@@ -860,7 +861,7 @@ function ligarAssinatura(enviar) {
 }
 // cópia do termo assinado em PDF: para celular numa página contínua, A4 em folhas
 const carregar = (src) => new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => erro(new Error("Sem conexão para gerar o PDF.")); document.head.appendChild(sc); });
-async function baixarPdf(r, A, cel) {
+async function gerarPdf(r, A, cel) {
   if (!window.htmlToImage) await carregar("bibliotecas/html-to-image.js"); if (!window.PDFLib) await carregar("bibliotecas/pdf-lib.min.js");
   const W = cel ? 430 : 794, box = document.createElement("div"); box.style.cssText = "position:fixed;left:-30000px;top:0;width:" + W + "px";
   const ass = '<div style="margin-top:18px;padding-top:10px;border-top:1px solid #E2C8E1">' + (ultimaAss ? '<img src="data:image/png;base64,' + ultimaAss + '" style="max-height:60px;display:block">' : "") +
@@ -875,9 +876,18 @@ async function baixarPdf(r, A, cel) {
     const pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(u8);
     if (cel) { const e = 0.75, pg = pdf.addPage([W * e, alt * e]); pg.drawImage(img, { x: 0, y: 0, width: W * e, height: alt * e }); }
     else { const pgH = 1123, n = Math.ceil(alt / pgH), e = 595.28 / 794; for (let k = 0; k < n; k++) { const pg = pdf.addPage([595.28, 841.89]); pg.drawImage(img, { x: 0, y: 841.89 - (alt - k * pgH) * e, width: 595.28, height: alt * e }); } }
-    const blob = new Blob([await pdf.save()], { type: "application/pdf" }), a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "Termo da câmara " + r.id + (cel ? " celular" : " A4") + ".pdf"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    return new Blob([await pdf.save()], { type: "application/pdf" });
   } finally { box.remove(); }
+}
+async function baixarPdf(r, A, cel) {
+  const blob = await gerarPdf(r, A, cel), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "Termo da câmara " + r.id + (cel ? " celular" : " A4") + ".pdf"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+// o termo assinado vai também para os arquivos da OS no CVH (A4 e celular), uma vez
+async function guardarNaOs(r, A, papel) {
+  if (!A || A.temPdf || guardarNaOs.feito) return; guardarNaOs.feito = true;
+  try { const b64 = async (cel) => { const bl = await gerarPdf(r, A, cel), u8 = new Uint8Array(await bl.arrayBuffer()); let bin = ""; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(bin); };
+    await srv("camTermoPdf", T, papel, { a4: await b64(false), cel: await b64(true) }); } catch (_) { guardarNaOs.feito = false; }
 }
 if (CC) abrirContrato(); else if (PAPEL) abrirVia(); else abrir();
 </script></body></html>

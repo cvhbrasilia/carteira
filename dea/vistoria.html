@@ -59,7 +59,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261207000714';
+  var VERSAO = '20261207002244';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -676,7 +676,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261207000714">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261207002244">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · DEA+</title>
 <style>
@@ -866,7 +866,7 @@ function pintarFeita(h) {
   if (V.doc) h += '<div class="cx">' + docHtml(V.doc) + (V.avarias === "marcadas" ? V.marcas.map((m) => '<div class="marca">' + miniFoto(V.fotosUrl[m.foto], [m]) + "<div><b>" + esc(nomeF(m.foto)) + "</b><br><small>" + esc(notaMarca(m)) + "</small></div></div>").join("") : "") + "</div>";
   h += '<div class="cx"><h2>Fotos da vistoria</h2><div class="fotos">' + (S.D.fotos || []).map((f) => f.k).filter((k) => V.fotosUrl[k]).map((k) => '<a class="ft tem" href="' + esc(V.fotosUrl[k]) + '" target="_blank" rel="noopener"><img src="' + esc(V.fotosUrl[k]) + '" alt=""><span>' + esc(nomeF(k)) + "</span></a>").join("") + "</div></div>";
   if (!V.ciencia) h += '<div class="cx"><h2>Confirmação de quem ' + (FASE === "entrega" ? "recebeu" : "entregou a câmara") + '</h2>' + identRec(V.recebedor || {}) + "<label>Assinatura</label>" + caixaAss() + '<div class="bts um"><button class="btn" data-a="ciencia">Confirmo o registro</button></div></div>';
-  $("#app").innerHTML = h; ligarAss(); ligarCampos();
+  $("#app").innerHTML = h; ligarAss(); ligarCampos(); setTimeout(guardarVistoriaNaOs, 500);
 }
 function docHtml(D) {
   let h = (D.titulo || []).map((t, i) => '<p class="' + (i ? "dtit2" : "dtit") + '">' + esc(t) + "</p>").join("");
@@ -1064,4 +1064,27 @@ document.addEventListener("click", async (e) => {
     try { await salvarJa({ concluir: true, semCiencia: a === "concluirSem" }); toast(FASE === "entrega" ? "Entrega registrada." : "Recolhimento registrado."); await carregar(); window.scrollTo(0, 0); } catch (x) { b.disabled = false; st.textContent = x.message || String(x); st.scrollIntoView({ block: "center" }); } return; }
 });
 carregar();
+
+// a vistoria concluída vai para os arquivos da OS no CVH (A4 e celular); de novo se a confirmação de quem recebe vier depois
+const carregarLib = (src) => new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => erro(new Error("Sem conexão")); document.head.appendChild(sc); });
+async function pdfVistoria(cel) {
+  if (!window.htmlToImage) await carregarLib("bibliotecas/html-to-image.js"); if (!window.PDFLib) await carregarLib("bibliotecas/pdf-lib.min.js");
+  const V = S.V, W = cel ? 430 : 794, box = document.createElement("div"); box.style.cssText = "position:fixed;left:-30000px;top:0;width:" + W + "px";
+  box.innerHTML = '<div style="width:' + W + "px;padding:" + (cel ? 22 : 44) + 'px;background:#fff;box-sizing:border-box;color:#3B223A">' + docHtml(V.doc) + (V.avarias === "marcadas" ? '<p style="margin:12px 0 4px"><b>Avarias marcadas</b></p>' + V.marcas.map((m) => "<p style=\"margin:2px 0\">" + esc(nomeF(m.foto)) + ": " + esc(notaMarca(m)) + "</p>").join("") : "") +
+    '<p style="margin:14px 0 0;font-size:13px">' + (V.ciencia ? "Confirmado por " + esc(V.ciencia.nome) + " em " + esc(hora(V.ciencia.em)) + "." : "Somente registro da equipe do CVH.") + "</p></div>";
+  document.body.appendChild(box);
+  try { if (document.fonts) await document.fonts.ready;
+    const el = box.firstElementChild, H = Math.ceil(el.getBoundingClientRect().height), alt = cel ? H : Math.max(1123, H), op = { width: W, height: alt, pixelRatio: 2, quality: 0.92, backgroundColor: "#ffffff" };
+    try { await htmlToImage.toJpeg(el, op); } catch (_) {}
+    const url = await htmlToImage.toJpeg(el, op), bin = atob(url.split(",")[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(u8);
+    if (cel) { const e = 0.75, pg = pdf.addPage([W * e, alt * e]); pg.drawImage(img, { x: 0, y: 0, width: W * e, height: alt * e }); }
+    else { const pgH = 1123, n = Math.ceil(alt / pgH), e = 595.28 / 794; for (let k = 0; k < n; k++) { const pg = pdf.addPage([595.28, 841.89]); pg.drawImage(img, { x: 0, y: 841.89 - (alt - k * pgH) * e, width: 595.28, height: alt * e }); } }
+    const b = await pdf.save(); let s2 = ""; for (let i = 0; i < b.length; i += 0x8000) s2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s2);
+  } finally { box.remove(); }
+}
+async function guardarVistoriaNaOs() {
+  const V = S.V; if (!V.concluida || !V.doc || guardarVistoriaNaOs.feito) return; if (V.pdf && V.pdf.a4 && (V.pdf.ciencia || !V.ciencia)) return;
+  guardarVistoriaNaOs.feito = true; try { await srv("camVistoriaPdf", TK, FASE, { a4: await pdfVistoria(false), cel: await pdfVistoria(true) }); V.pdf = { a4: "1", ciencia: !!V.ciencia }; } catch (_) {} guardarVistoriaNaOs.feito = false;
+}
 </script></body></html>
