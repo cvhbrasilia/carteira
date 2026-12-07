@@ -111,6 +111,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 .etq-ver .btn.on{background:#C49A6C;border-color:#C49A6C;color:#fff}
 .ic-bolsa{display:inline-block;width:1em;height:1em;vertical-align:-0.12em;margin-right:8px}.ic-bolsa svg{width:100%;height:100%}
 .micro-zona{border:1.5px dashed #C6B098;border-radius:12px;padding:8px 10px;margin-top:8px;outline:none}.micro-zona.on{background:#FBF1E4;border-color:#A83D3D}.micro-zona small{display:block;color:#7a6a60}.micro-bts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}.micro-bts .btn{width:100%;min-width:0;padding-left:4px;padding-right:4px}
+.mh-ov{position:fixed;inset:0;z-index:80;background:rgba(40,20,15,.55);display:flex;align-items:flex-end;justify-content:center}.mh-cx{background:#FBF8F4;width:100%;max-width:720px;max-height:96vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:14px 14px 18px;box-sizing:border-box}.mh-ins{font-size:13.5px;color:#5b4a42;margin:6px 0 10px}.mh-zoom{overflow:hidden;border-radius:10px;border:1px solid #C6B098;background:#fff}.mh-zoom.on{overflow:auto;max-height:60vh}.mh-zoom.on .mh-img{width:250%}.mh-img{position:relative;width:100%;cursor:crosshair;touch-action:manipulation}.mh-img img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}.mh-pts{position:absolute;inset:0;pointer-events:none}.mh-pts i{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:#A83D3D;color:#fff;font:700 12px/22px sans-serif;text-align:center;font-style:normal;box-shadow:0 0 0 2px #fff}.mh-pts svg{position:absolute;inset:0;width:100%;height:100%}.mh-pts polyline{fill:none;stroke:#C49A6C;stroke-width:3;vector-effect:non-scaling-stroke;stroke-dasharray:6 4}.mh-res{font-size:16px;margin:10px 0 2px}.mh-bts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.mh-bts .btn{width:100%}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -2172,19 +2173,48 @@ document.addEventListener("drop", (ev) => { const z = ev.target && ev.target.clo
 new MutationObserver(() => { CAMPOS_MICRO.forEach((id) => { const i = document.getElementById(id); if (!i || i.dataset.fotoMicro) return; i.dataset.fotoMicro = "1";
   i.insertAdjacentHTML("afterend", '<div class="micro-zona" data-micro-zona="' + id + '" tabindex="0" contenteditable="false"><small>Ler o micro-Ht pela foto do capilar</small><div class="micro-bts"><button type="button" class="btn sec peq" data-a="microFoto" data-v="' + id + '">Tirar foto</button><button type="button" class="btn sec peq" data-a="microGaleria" data-v="' + id + '">Galeria ou arquivo</button><button type="button" class="btn sec peq" data-a="microColar" data-v="' + id + '">Colar</button></div><small>No computador, arraste a foto para este quadro ou cole com Ctrl+V.</small></div>'); }); }).observe(document.body, { childList: true, subtree: true });
 fotoMicro.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) lerMicro(f, ALVO_MICRO); });
+// micro-Ht pela foto (Plínio, 07/12/2026): a foto abre com 3 marcas para tocar (começo das hemácias, fim das hemácias e menisco do plasma)
+// e o hematócrito sai da proporção entre as distâncias, sem depender da IA. A IA, quando responde, já deixa as marcas no lugar para conferir.
 async function lerMicro(file, alvo) {
   const campo = $("#" + alvo); if (!file || !campo) return;
-  const t0 = Date.now(); toast("Lendo o micro-hematócrito…", 30000);
+  let img; try { img = await new Promise((ok, erro) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; }); }
+  catch (er) { return toast(er.message, 6000); }
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  const url = cv.toDataURL("image/jpeg", 0.88), W = cv.width, H = cv.height, P = [];
+  const ov = document.createElement("div"); ov.className = "mh-ov";
+  ov.innerHTML = '<div class="mh-cx"><b>Micro-Ht pela foto</b><p class="mh-ins">Toque no capilar, nesta ordem:<br>1. onde começam as hemácias (fundo do tubo, sem a massa de vedação)<br>2. onde terminam as hemácias (antes da camada branca e do plasma)<br>3. o menisco, onde termina o plasma</p>' +
+    '<div class="mh-zoom"><div class="mh-img"><img src="' + url + '" alt=""><div class="mh-pts"></div></div></div>' +
+    '<p class="mh-res">Faltam 3 marcas.</p><p class="mh-ia nota">A IA também está lendo a foto…</p>' +
+    '<div class="mh-bts"><button type="button" class="btn sec peq" data-mh="ampliar">Ampliar</button><button type="button" class="btn sec peq" data-mh="limpar">Refazer as marcas</button></div>' +
+    '<div class="mh-bts"><button type="button" class="btn sec peq" data-mh="sair">Cancelar</button><button type="button" class="btn peq" data-mh="usar" disabled>Usar o valor</button></div></div>';
+  document.body.appendChild(ov);
+  const box = ov.querySelector(".mh-img"), pts = ov.querySelector(".mh-pts"), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const ht = () => P.length === 3 && dist(P[0], P[2]) > 0 ? dist(P[0], P[1]) / dist(P[0], P[2]) * 100 : null;
+  const pintar = () => {
+    pts.innerHTML = P.map((p, n) => '<i style="left:' + (p.x / W * 100) + '%;top:' + (p.y / H * 100) + '%">' + (n + 1) + "</i>").join("") +
+      (P.length >= 2 ? '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none"><polyline points="' + P.map((p) => p.x + "," + p.y).join(" ") + '" /></svg>' : "");
+    const v = ht(); ov.querySelector(".mh-res").innerHTML = v == null ? "Faltam " + (3 - P.length) + (3 - P.length === 1 ? " marca." : " marcas.") : v < 5 || v > 99 ? "As marcas não fazem sentido (" + fmt(v, 1) + "%). Toque em Refazer." : "Hematócrito <b>" + fmt(v, 1) + "%</b>";
+    ov.querySelector('[data-mh="usar"]').disabled = !(v >= 5 && v <= 99);
+  };
+  box.addEventListener("click", (ev) => { const r = box.getBoundingClientRect(), p = { x: (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H };
+    if (P.length < 3) P.push(p); else { let m = 0; P.forEach((q, n) => { if (dist(q, p) < dist(P[m], p)) m = n; }); P[m] = p; }
+    ov.querySelector(".mh-ia").textContent = P.length < 3 ? "" : "Para corrigir, toque perto da marca que quer mudar."; pintar(); });
+  ov.addEventListener("click", (ev) => { const b = ev.target.closest("[data-mh]"); if (!b) return; const a = b.dataset.mh;
+    if (a === "sair") ov.remove();
+    if (a === "limpar") { P.length = 0; pintar(); }
+    if (a === "ampliar") { const z = ov.querySelector(".mh-zoom"); z.classList.toggle("on"); b.textContent = z.classList.contains("on") ? "Reduzir" : "Ampliar"; }
+    if (a === "usar") { const v = Math.round(ht() * 10) / 10; campo.value = campo.type === "number" ? v : String(v).replace(".", ","); campo.dispatchEvent(new Event("input", { bubbles: true })); ov.remove(); campo.focus(); toast("Micro-Ht pela foto: " + fmt(v, 1) + "%. Confira antes de salvar.", 7000); } });
+  pintar();
+  // a IA marca os 3 pontos (em milésimos da largura e da altura); só entra se ninguém marcou nada ainda
   try {
-    const img = await new Promise((ok, erro) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
-    const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
-    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    const r = await ponte("iaRapida", "microht", "image/jpeg", cv.toDataURL("image/jpeg", 0.85).split(",")[1]);
-    let ht = num(r && r.ht); if ((ht == null || !(ht > 0)) && r && num(r.hemacias) > 0 && num(r.total) > 0) ht = num(r.hemacias) / num(r.total) * 100;
-    if (!r || r.legivel === false || ht == null || ht < 5 || ht > 99) throw new Error("Não deu para ler o capilar. Tire outra foto de perto e de frente, com o capilar inteiro reto sobre fundo claro e as duas pontas aparecendo, ou digite o valor.");
-    const v = Math.round(ht * 10) / 10; campo.value = campo.type === "number" ? v : String(v).replace(".", ","); campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
-    toast("Micro-Ht pela foto: " + fmt(v, 1) + "% (" + fmt((Date.now() - t0) / 1000, 1) + " s). Confira antes de salvar.", 9000);
-  } catch (er) { toast(er.message || String(er), 8000); }
+    const r = await Promise.race([ponte("iaRapida", "microht", "image/jpeg", url.split(",")[1]), new Promise((ok) => setTimeout(() => ok(null), 40000))]);
+    if (!document.body.contains(ov)) return;
+    const pt = (o) => o && num(o.x) != null && num(o.y) != null ? { x: num(o.x) / 1000 * W, y: num(o.y) / 1000 * H } : null;
+    const q = r && r.legivel !== false ? [pt(r.inicio), pt(r.interface), pt(r.menisco)] : [];
+    if (q.length === 3 && q.every(Boolean) && !P.length) { P.push(...q); pintar(); ov.querySelector(".mh-ia").textContent = "A IA marcou os pontos. Confira na foto; se alguma marca estiver fora do lugar, toque perto dela no lugar certo."; }
+    else if (!P.length) ov.querySelector(".mh-ia").textContent = r && num(r.ht) > 0 ? "A IA leu cerca de " + fmt(num(r.ht), 1) + "%. Marque os 3 pontos para conferir." : "A IA não leu esta foto. Marque os 3 pontos.";
+  } catch (_) { if (document.body.contains(ov) && !P.length) ov.querySelector(".mh-ia").textContent = "A IA não respondeu agora. Marque os 3 pontos."; }
 }
 document.addEventListener("input", (ev) => { if (/^f(PI|PF|A\d|P\d)$/.test(ev.target.id)) calcFracionar(); if (ev.target.id === "cPeso") { const p = num(ev.target.value), t = +$("#cTara").value; $("#cVol").textContent = p != null && p >= t ? "Volume estimado " + fmt((p - t) / S.P.qc.densPL, 1) + " mL" : ""; } });
 document.addEventListener("change", (ev) => { if (/^f(TM|T\d)$/.test(ev.target.id)) calcFracionar(); });
