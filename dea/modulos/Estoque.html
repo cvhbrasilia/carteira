@@ -2235,15 +2235,22 @@ function microAuto(cv) {
     for (let q0 = 0; q0 < w * h; q0++) { if (lab[q0] || L[q0] >= thr) continue; const id = q0 + 1; lab[q0] = id; pilha.push(q0); const X = [], Y = [];
       while (pilha.length) { const q = pilha.pop(), x = q % w, y = (q - x) / w; X.push(x); Y.push(y);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const nq = ny * w + nx; if (!lab[nq] && L[nq] < thr) { lab[nq] = id; pilha.push(nq); } } }
-      if (X.length < 60) continue; const n = X.length, cx = X.reduce((a, b) => a + b, 0) / n, cy = Y.reduce((a, b) => a + b, 0) / n; let sxx = 0, syy = 0, sxy = 0;
+      if (X.length < 60) continue; let borda = false, red = 0; for (let i = 0; i < X.length; i++) { if (X[i] === 0 || Y[i] === 0 || X[i] === w - 1 || Y[i] === h - 1) { borda = true; break; } const o = (Y[i] * w + X[i]) * 4; red += D[o] - D[o + 2]; }
+      if (borda) continue; red /= X.length; const n = X.length, cx = X.reduce((a, b) => a + b, 0) / n, cy = Y.reduce((a, b) => a + b, 0) / n; let sxx = 0, syy = 0, sxy = 0;
       for (let i = 0; i < n; i++) { const dx = X[i] - cx, dy = Y[i] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
       const tr = (sxx + syy) / n, dt = (sxx * syy - sxy * sxy) / n / n, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(1e-6, tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - dt)));
-      if (Math.sqrt(l1 / l2) < 4) continue; if (!melhor || n > melhor.X.length) melhor = { X, Y, cx, cy, ang: 0.5 * Math.atan2(2 * sxy, sxx - syy) }; }
+      if (Math.sqrt(l1 / l2) < 4) continue; const sc = n * (1 + Math.max(0, red) / 20); if (!melhor || sc > melhor.sc) melhor = { X, Y, cx, cy, sc, ang: 0.5 * Math.atan2(2 * sxy, sxx - syy) }; }
     if (!melhor) return null;
     const { X, Y } = melhor, ax = [Math.cos(melhor.ang), Math.sin(melhor.ang)], nr = [-ax[1], ax[0]], T = [], Wd = [];
     for (let i = 0; i < X.length; i++) { const dx = X[i] - melhor.cx, dy = Y[i] - melhor.cy; T.push(dx * ax[0] + dy * ax[1]); Wd.push(Math.abs(dx * nr[0] + dy * nr[1])); }
     const pct = (v, q) => { const z = [...v].sort((p, r) => p - r); return z[Math.min(z.length - 1, Math.max(0, Math.floor(z.length * q)))]; };
-    const cx = melhor.cx / k, cy = melhor.cy / k, hw = Math.max(2, pct(Wd, 0.9)) / k, t0 = pct(T, 0.005) / k, t1 = pct(T, 0.995) / k, Lr = t1 - t0;
+    const cx = melhor.cx / k, cy = melhor.cy / k, hw = Math.max(2, pct(Wd, 0.9)) / k; let t0 = pct(T, 0.005) / k, t1 = pct(T, 0.995) / k;
+    // as paredes do vidro também saem escuras com flash: as pontas da coluna de hemácias vêm da linha do centro do tubo
+    const lumC = (tt) => { let s = 0, q = 0; for (let j = -2; j <= 2; j++) { const ww = j / 2 * hw * 0.3, x = Math.round(cx + ax[0] * tt + nr[0] * ww), y = Math.round(cy + ax[1] * tt + nr[1] * ww); if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = (y * W + x) * 4; s += (FD[o] + FD[o + 1] + FD[o + 2]) / 3; q++; } return q ? s / q : NaN; };
+    { const L0 = t1 - t0, vs = []; for (let tt = t0 + L0 * 0.25; tt < t1 - L0 * 0.25; tt++) vs.push(lumC(tt)); const rbc = med(vs.filter((x) => !isNaN(x))), lr = rbc + Math.max(30, 0.35 * (med(amostra) - rbc)), mid = (t0 + t1) / 2;
+      const anda = (sg) => { let tt = mid; for (;;) { let fim = false; for (let j = 1; j <= 3; j++) { const v = lumC(tt + sg * j); if (isNaN(v)) { fim = true; break; } if (v <= lr) { fim = false; break; } fim = true; } if (fim || Math.abs(tt - mid) > L0 * 1.5) return tt; tt += sg; } };
+      t1 = anda(1); t0 = anda(-1); }
+    const Lr = t1 - t0;
     if (Lr < 40) return null;
     // perfil em resolução cheia: brilho e amarelo médios numa faixa no meio do tubo
     const perfil = (ini, sg, m) => { const Lm = [], Ye = []; for (let i = 0; i < m; i++) { const tt = ini + sg * i; let r = 0, gg = 0, b = 0, q = 0;
@@ -2264,7 +2271,7 @@ function microAuto(cv) {
       const fundo = (i) => { while (i + 1 < lum.length && base[i + 1] - lum[i + 1] > base[i] - lum[i]) i++; return i; };
       let st = -1, di = -1; for (let i = s0; i < lum.length; i++) { if (st < 0 && G[i] > lim) st = i; if (di < 0 && base[i] - lum[i] > dipl) di = i; if (st >= 0 && di >= 0) break; }
       let e = -1, tipo = "";
-      if (di >= 0 && (st < 0 || di <= st + Lr * 0.06)) { e = fundo(di); tipo = "linha"; } else if (st >= 0) { e = st; tipo = "degrau"; }
+      if (di >= 0 && (st < 0 || di <= st + Lr * 0.06)) { e = fundo(di); tipo = "linha"; } else if (st >= 0) { e = st; while (e + 1 < G.length && G[e + 1] > lim * 0.5) e++; tipo = "degrau"; }
       if (e > 0 && e < Lr * 1.6) lados.push({ e, tipo, ini, sg });
     }
     if (!lados.length) return null;
