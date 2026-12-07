@@ -100,6 +100,8 @@ h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 
 .val { color: var(--suave); white-space: pre-wrap; }
 .aviso { color: var(--aviso); font-size: .8rem; }
 .lab.outro { color: var(--verm); }
+.lab.abre { cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.info { cursor: pointer; }
 .val.posit { color: var(--verm); font-weight: 600; }
 .fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
 .mini { display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 1px solid var(--linha); border-radius: 8px; padding: 4px; cursor: pointer; color: var(--verm); font-size: .72rem; }
@@ -157,6 +159,9 @@ h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 
 .conf-gm .bts .btn { padding: 10px 6px; }
 .btn.sec:hover { background: color-mix(in srgb, var(--dour) 25%, var(--claro)); }
 .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* botões do laudo: lado a lado, todos com a mesma largura (2 por linha no celular) */
+.barra-previa .botoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; width: 100%; }
+.barra-previa .botoes .btn { width: 100%; text-align: center; white-space: normal; }
 .opcoes-previa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 0 16px; font-size: .86rem; color: var(--suave); }
 .chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .chave input { accent-color: var(--verm); width: 16px; height: 16px; }
@@ -314,7 +319,6 @@ svg.folha { display: block; width: 100%; height: auto; font-family: "Laudo CVH",
         <button id="baixar-pdf" class="btn acao" type="button" disabled title="Histórico completo, com o papel timbrado, para enviar ou guardar">PDF digital</button>
         <button id="baixar-pdf-sem" class="btn sec acao" type="button" disabled title="Sem o timbrado, para imprimir na folha já timbrada">PDF impressão</button>
         <button id="baixar-mob" class="btn sec acao" type="button" disabled title="Folha contínua e estreita, para ler no celular rolando a tela">PDF smartphone</button>
-        <button id="baixar-docx" class="btn sec acao" type="button" disabled title="Word com gráficos e tabelas editáveis">DOCX editável</button>
       </div>
     </div>
     <div class="opcoes-previa">
@@ -2611,6 +2615,8 @@ const moda = (arr) => { const c = {}; let best = "", n = 0; arr.filter(Boolean).
 const titulo = (s) => String(s || "").toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
 const especieTxt = (s) => ({ canino: "Canina", canina: "Canina", felino: "Felina", felina: "Felina" }[norm(s)] || s);
 function fnv(buf) { let h = 0x811c9dc5; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; } return "f" + h.toString(16) + b.length; }
+// PDFs lidos nesta tela (pelo hash): tocar no exame da lista abre o arquivo original
+const ARQ_LOCAL = new Map();
 async function hashDe(buf) {
   try { const d = await crypto.subtle.digest("SHA-256", buf); return Array.from(new Uint8Array(d)).map((x) => x.toString(16).padStart(2, "0")).join(""); }
   catch (e) { return fnv(buf); }
@@ -2626,6 +2632,7 @@ async function lerArquivos(files) {
     try {
       const buf = await f.arrayBuffer();
       const hash = await hashDe(buf);
+      ARQ_LOCAL.set(hash, new Blob([buf], { type: "application/pdf" }));
       if (estado.exames.some((e) => e.hash === hash)) { mensagem("info", `${f.name} é igual a um arquivo já enviado e não entrou de novo.`); continue; }
       const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
       const meta = await doc.getMetadata().catch(() => null), rawF = meta && meta.info && meta.info.Custom && meta.info.Custom.CVHFicha;
@@ -3261,6 +3268,13 @@ function montarDados() {
   return { datas, prim, sec, labP, params, P, S, inc, comp, fotos, labs, todas, labsData, lpi, medidas, tipagens };
 }
 
+// abrir o PDF original de um exame da lista: o arquivo guardado no painel (laudos do Gmail) ou o que foi enviado nesta tela
+async function abrirPdfExame(ex) {
+  if (window.CVH_ABRIR_PDF) return window.CVH_ABRIR_PDF(ex);
+  const b = ARQ_LOCAL.get(ex.hash);
+  if (!b) { mensagem("info", "O PDF original deste laudo não está nesta tela. Envie o arquivo de novo para abrir."); renderLista(); return; }
+  const url = URL.createObjectURL(b), a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 // ---------- interface ----------
 const $ = (s) => document.querySelector(s);
 let AUTO = false;
@@ -3289,7 +3303,7 @@ function renderLista() {
     return `<li class="${e.incluir ? "" : "off"}" data-id="${e.id}">
       <label class="inc"><input type="checkbox" ${e.incluir ? "checked" : ""} data-acao="incluir" aria-label="Incluir laudo de ${esc(e.data)}"></label>
       <input class="data ${e.semData ? "atencao" : ""}" value="${esc(e.data)}" data-acao="data" inputmode="numeric" aria-label="Data da coleta" placeholder="dd/mm/aaaa">
-      <div class="info"><span class="lab ${e.lab === "IDEXX" ? "idexx" : e.lab === "Citopet" ? "" : "outro"}">${esc(rotulo)}${num}${e.hora ? ` às ${esc(e.hora)}` : ""}</span>
+      <div class="info"><span class="lab ${e.lab === "IDEXX" ? "idexx" : e.lab === "Citopet" ? "" : "outro"}${e.fonte === "ficha" ? "" : " abre"}" data-acao="abrir" role="button" tabindex="0" title="Abrir o PDF do laudo">${esc(rotulo)}${num}${e.hora ? ` às ${esc(e.hora)}` : ""}</span>
         ${prin ? `<span class="val">${esc(prin)}</span>` : ""}${qtxt ? `<span class="val ${pos.length ? "posit" : ""}">${esc(qtxt)}</span>` : ""}
         ${fotosH ? `<div class="fotos">${fotosH}</div>` : ""}${av.map((t) => `<span class="aviso">${esc(t)}</span>`).join("")}</div>
       <button class="rem" data-acao="remover" aria-label="Remover ${esc(e.arquivo)}" title="Remover">×</button></li>`;
@@ -3428,6 +3442,8 @@ function iniciar() {
   $("#lista").addEventListener("click", (e) => {
     const bt = e.target.closest("[data-acao='corte']");
     if (bt) { const ex = estado.exames.find((x) => x.id === +bt.closest("li").dataset.id); abrirCorte(ex.fotos[+bt.dataset.i]); return; }
+    const ab = e.target.closest(".info");
+    if (ab && !e.target.closest(".mini") && !e.target.closest(".aviso")) { const ex = estado.exames.find((x) => x.id === +ab.closest("li").dataset.id); if (ex && ex.fonte !== "ficha") abrirPdfExame(ex); return; }
     if (e.target.dataset.acao !== "remover") return;
     const id = +e.target.closest("li").dataset.id;
     estado.exames = estado.exames.filter((x) => x.id !== id); revisarExames(); atualizar();
@@ -3443,7 +3459,7 @@ function iniciar() {
   });
   $("#baixar-pdf").addEventListener("click", () => baixar("pdf"));
   $("#baixar-pdf-sem").addEventListener("click", () => baixar("pdf-sem"));
-  $("#baixar-docx").addEventListener("click", () => baixar("docx"));
+
   $("#baixar-mob").addEventListener("click", () => baixar("mob"));
   $("#imprimir-pdf").addEventListener("click", () => { if (paraImprimir) imprimir(paraImprimir); });
   $("#ver-timbrado").addEventListener("change", renderPrevia);
@@ -4159,6 +4175,16 @@ async function lerHistorico(doc, nome) {
     };
   }
 
+  // tocar no exame da lista: abre o PDF dentro do painel (guardado no painel, ou o enviado nesta tela)
+  window.CVH_ABRIR_PDF = async (ex) => {
+    try {
+      let id = ex.arquivoId || "";
+      if (!id && ex.hash) { const b = ARQ_LOCAL.get(ex.hash); if (b) return await ponte("verArquivo", b, ex.arquivo || "Laudo.pdf"); }
+      if (!id && ex.hash) { const r = await ponte("arquivoPorHash", ex.hash).catch(() => null); if (r && r.id) { id = r.id; ex.arquivoId = id; } }
+      if (!id) { mensagem("info", "O PDF original deste laudo não está guardado no painel. Envie o arquivo de novo para abrir."); renderLista(); return; }
+      await ponte("verArquivo", id, ex.arquivo || "Laudo.pdf");
+    } catch (e) { mensagem("erro", "Não consegui abrir o PDF. " + (e && e.message ? e.message : "")); renderLista(); }
+  };
   // laudos baixados do Gmail para conferir: cada um abre o PDF, entra neste histórico ou sai da lista
   let CONF = [];
   function pintarConferir() {
@@ -4185,6 +4211,7 @@ async function lerHistorico(doc, nome) {
         if (!window.pdfjsLib) throw new Error("O leitor de PDF não carregou. Confira a internet e tente de novo.");
         const antes = estado.exames.length;
         await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })]);
+        { const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; }); }
         await ponte("conferirMarcar", x.id, "feito");
         mensagem("info", estado.exames.length > antes ? `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} entrou no histórico. Confira na lista e na prévia.` : `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} já estava no histórico (repetido).`);
         tira(); revisarExames(); atualizar(); sujo = true;
