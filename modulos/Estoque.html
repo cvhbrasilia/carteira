@@ -110,6 +110,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 .grupo-t{font-size:12.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--tinta2);margin:12px 0 2px}
 .etq-ver .btn.on{background:#C49A6C;border-color:#C49A6C;color:#fff}
 .ic-bolsa{display:inline-block;width:1em;height:1em;vertical-align:-0.12em;margin-right:8px}.ic-bolsa svg{width:100%;height:100%}
+.micro-zona{border:1.5px dashed #C6B098;border-radius:12px;padding:8px 10px;margin-top:8px;outline:none}.micro-zona.on{background:#FBF1E4;border-color:#A83D3D}.micro-zona small{display:block;color:#7a6a60}.micro-bts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}.micro-bts .btn{width:100%;min-width:0;padding-left:4px;padding-right:4px}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEE5DB;color:#5F130F;border-color:#C6B098}
@@ -2100,6 +2101,8 @@ document.addEventListener("click", async (ev) => {
     const txt = "\ufeff" + L.join("\r\n"), b64 = btoa(unescape(encodeURIComponent(txt))); try { await ponte("baixar", "Relatório estoque CVH " + S.rel.ini + " a " + S.rel.fim + ".csv", b64); } catch (e) { toast(e.message, 5000); } return; }
   if (a === "rlImp") return imprimirDoc("Relatório do estoque CVH", '<div style="font:12px/1.4 Arial;color:#2b2320;padding:20px"><h1 style="color:#5F130F;font-size:20px">Relatório do estoque CVH · ' + br(S.rel.ini) + " a " + br(S.rel.fim) + "</h1>" + secoesRel(S.rel).map(([t, L]) => '<h2 style="color:#A83D3D;font-size:14px;margin:14px 0 4px">' + esc(t) + "</h2>" + (L.length ? '<table style="width:100%;border-collapse:collapse">' + L.map(([k, v]) => '<tr><td style="border-bottom:1px solid #EEE5DB;padding:3px 6px;width:30%"><b>' + esc(k) + '</b></td><td style="border-bottom:1px solid #EEE5DB;padding:3px 6px">' + esc(v) + "</td></tr>").join("") + "</table>" : "<p>Nada no período.</p>")).join("") + "</div>");
   if (a === "microFoto") { ALVO_MICRO = v; fotoMicro.click(); return; }
+  if (a === "microGaleria") { ALVO_MICRO = v; galeriaMicro.click(); return; }
+  if (a === "microColar") { ALVO_MICRO = v; colarMicro(v); return; }
   if (a === "microAbrir") { const u = S.uni.find((x) => x.id === S.uniAberta); if (u) { $("#uForm").innerHTML = formMicro(u); $("#miCom").focus(); } return; }
   if (a === "miConf") return salvarMicro();
   if (a === "dlConf") { const u = S.uni.find((x) => x.id === S.uniAberta); return acaoUnidade("desleucocitar", { filtro: $("#dlF").value, volAntes: num($("#dlA").value), volDepois: num($("#dlD").value) }); }
@@ -2151,11 +2154,26 @@ $("#cam").addEventListener("change", (e) => { const f = e.target.files[0]; e.tar
 // micro-hematócrito pela foto do capilar sobre o escalímetro (Plínio, 07/12/2026): o valor entra no campo para conferir, nunca é salvo sozinho
 const CAMPOS_MICRO = ["miCom", "pHtFinal"];
 let ALVO_MICRO = "";
+// foto do capilar por todos os caminhos (Plínio, 07/12/2026): câmera, galeria ou arquivo, colar e arrastar
 const fotoMicro = document.createElement("input"); fotoMicro.type = "file"; fotoMicro.accept = "image/*"; fotoMicro.setAttribute("capture", "environment"); fotoMicro.hidden = true; document.body.appendChild(fotoMicro);
+const galeriaMicro = document.createElement("input"); galeriaMicro.type = "file"; galeriaMicro.accept = "image/*"; galeriaMicro.hidden = true; document.body.appendChild(galeriaMicro);
+galeriaMicro.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) lerMicro(f, ALVO_MICRO); });
+async function colarMicro(id) {
+  try { if (!navigator.clipboard || !navigator.clipboard.read) throw 0; const L = await navigator.clipboard.read();
+    for (const it of L) { const t = it.types.find((x) => /^image\//.test(x)); if (t) return lerMicro(new File([await it.getType(t)], "foto colada", { type: t }), id); }
+    toast("Não há foto copiada. Copie a foto do capilar e toque em Colar de novo.", 6000);
+  } catch (_) { toast("Toque e segure no quadro tracejado e escolha Colar (no computador, Ctrl+V ou Cmd+V).", 6000); const z = document.querySelector('[data-micro-zona="' + id + '"]'); if (z) z.focus(); }
+}
+document.addEventListener("paste", (ev) => { const z = ev.target && ev.target.closest && ev.target.closest("[data-micro-zona]"); const id = z ? z.dataset.microZona : (document.activeElement && CAMPOS_MICRO.includes(document.activeElement.id) ? document.activeElement.id : "");
+  if (!id) return; const f = [...((ev.clipboardData || {}).files || [])].find((x) => /^image\//.test(x.type)); if (f) { ev.preventDefault(); lerMicro(f, id); } });
+document.addEventListener("dragover", (ev) => { const z = ev.target && ev.target.closest && ev.target.closest("[data-micro-zona]"); if (z) { ev.preventDefault(); z.classList.add("on"); } });
+document.addEventListener("dragleave", (ev) => { const z = ev.target && ev.target.closest && ev.target.closest("[data-micro-zona]"); if (z) z.classList.remove("on"); });
+document.addEventListener("drop", (ev) => { const z = ev.target && ev.target.closest && ev.target.closest("[data-micro-zona]"); if (!z) return; ev.preventDefault(); z.classList.remove("on"); const f = [...(ev.dataTransfer.files || [])].find((x) => /^image\//.test(x.type)); if (f) lerMicro(f, z.dataset.microZona); else toast("Arraste uma foto (JPG, PNG ou HEIC).", 5000); });
 new MutationObserver(() => { CAMPOS_MICRO.forEach((id) => { const i = document.getElementById(id); if (!i || i.dataset.fotoMicro) return; i.dataset.fotoMicro = "1";
-  i.insertAdjacentHTML("afterend", '<button type="button" class="btn sec peq" data-a="microFoto" data-v="' + id + '" style="margin-top:6px;width:100%">Ler o micro-Ht pela foto do capilar</button>'); }); }).observe(document.body, { childList: true, subtree: true });
-fotoMicro.addEventListener("change", async (e) => {
-  const file = e.target.files[0]; e.target.value = ""; const campo = $("#" + ALVO_MICRO); if (!file || !campo) return;
+  i.insertAdjacentHTML("afterend", '<div class="micro-zona" data-micro-zona="' + id + '" tabindex="0" contenteditable="false"><small>Ler o micro-Ht pela foto do capilar</small><div class="micro-bts"><button type="button" class="btn sec peq" data-a="microFoto" data-v="' + id + '">Tirar foto</button><button type="button" class="btn sec peq" data-a="microGaleria" data-v="' + id + '">Galeria ou arquivo</button><button type="button" class="btn sec peq" data-a="microColar" data-v="' + id + '">Colar</button></div><small>No computador, arraste a foto para este quadro ou cole com Ctrl+V.</small></div>'); }); }).observe(document.body, { childList: true, subtree: true });
+fotoMicro.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) lerMicro(f, ALVO_MICRO); });
+async function lerMicro(file, alvo) {
+  const campo = $("#" + alvo); if (!file || !campo) return;
   const t0 = Date.now(); toast("Lendo o micro-hematócrito…", 30000);
   try {
     const img = await new Promise((ok, erro) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
@@ -2167,7 +2185,7 @@ fotoMicro.addEventListener("change", async (e) => {
     const v = Math.round(ht * 10) / 10; campo.value = campo.type === "number" ? v : String(v).replace(".", ","); campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
     toast("Micro-Ht pela foto: " + fmt(v, 1) + "% (" + fmt((Date.now() - t0) / 1000, 1) + " s). Confira antes de salvar.", 9000);
   } catch (er) { toast(er.message || String(er), 8000); }
-});
+}
 document.addEventListener("input", (ev) => { if (/^f(PI|PF|A\d|P\d)$/.test(ev.target.id)) calcFracionar(); if (ev.target.id === "cPeso") { const p = num(ev.target.value), t = +$("#cTara").value; $("#cVol").textContent = p != null && p >= t ? "Volume estimado " + fmt((p - t) / S.P.qc.densPL, 1) + " mL" : ""; } });
 document.addEventListener("change", (ev) => { if (/^f(TM|T\d)$/.test(ev.target.id)) calcFracionar(); });
 document.addEventListener("input", (ev) => { if (["pPesoCH", "pHtCH"].includes(ev.target.id) && S.prodAberta) { const p = S.prod.find((x) => x.coleta === S.prodAberta); if (p) { p.dados = Object.assign({}, p.dados, { pesoCHsem: num($("#pPesoCH").value), htCHsem: num($("#pHtCH").value) }); const y = $("#gvC").scrollTop, el = ev.target.id, pos = ev.target.selectionStart; abrirProducao(S.prodAberta); $("#gvC").scrollTop = y; const n = $("#" + el); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } } } });
