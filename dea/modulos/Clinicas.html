@@ -210,6 +210,7 @@ function form(c) {
     '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="cAtivo"' + (c.ativo !== false ? " checked" : "") + "> Clínica ativa</label>" +
     (S.D.pode ? '<div class="bts" style="margin-top:12px"><button class="btn" data-a="salvar">Salvar</button></div>' : "") + (c.id && c.endereco ? blocoEtqEntrega(c) : ""));
   pintarVets(); if (c.id && c.endereco) previaEntrega(c);
+  if (c.id) { let tE = 0; ["cNome", "cEnd", "cBairro", "cCep", "cTel", "cMaps"].forEach((id) => { const e = $("#" + id); if (e) e.addEventListener("input", () => { clearTimeout(tE); tE = setTimeout(() => { const on = document.querySelector('[data-a="entVer"]:not(.sec)'); previaEntrega(c, !!(on && on.dataset.x === "1")); }, 500); }); }); }
   const ce = $("#cEnd"); if (ce) { ce.addEventListener("paste", () => setTimeout(separarEnd, 0)); ce.addEventListener("change", separarEnd); }
 }
 // endereço copiado do Google Maps ("Rua X, 04 - Bairro, Cidade - UF, 71736-500, Brasil"): o CEP vai para o campo CEP e o bairro (ou a cidade) para o campo dele
@@ -241,8 +242,14 @@ function barrasEnt(txt, h) { const T = typeof C128 === "string" ? C128.split(" "
 function blocoEtqEntrega(c) {
   return '<div class="cx" style="margin-top:14px"><h2 style="margin-top:0">Etiqueta de entrega (Brother 62 mm × 120 mm)</h2><div class="bts" style="margin:0 0 4px"><button class="btn peq" data-a="entVer" data-x="0" data-v="' + esc(c.id) + '">Como sai agora</button><button class="btn sec peq" data-a="entVer" data-x="1" data-v="' + esc(c.id) + '">Ver exemplo completo</button></div><div id="entPrev"></div><div class="bts" style="align-items:center"><span>Quantidade</span><button class="btn sec peq" data-a="entMenos" aria-label="Menos">−</button><b id="entQtd" style="min-width:24px;text-align:center;font-size:17px">1</b><button class="btn sec peq" data-a="entMais" aria-label="Mais">+</button><button class="btn peq" data-a="entImp" data-v="' + esc(c.id) + '">Imprimir</button><button class="btn sec peq" data-a="entEx" data-v="' + esc(c.id) + '">Imprimir exemplo completo (teste)</button></div><p class="nota">Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. Paciente, médico veterinário, hemocomponente e código de barras da caixa entram na etiqueta feita no preparo do envio. "Ver exemplo completo" mostra como ela fica com tudo preenchido (dados inventados).</p></div>';
 }
+// a etiqueta sai com o que está no formulário agora (link do Google Maps, endereço), mesmo antes de salvar (Plínio, 08/12/2026)
+function cliDoForm(c) { const v = (id) => { const e = $("#" + id); return e ? e.value.trim() : null; }, o = Object.assign({}, c);
+  [["cNome", "nome"], ["cEnd", "endereco"], ["cBairro", "bairro"], ["cCep", "cep"], ["cTel", "telefone"], ["cMaps", "maps"]].forEach(([id, k]) => { const x = v(id); if (x != null) o[k] = x; }); return o; }
 async function etqEntregaHtml(c, ex) {
-  let qr = ""; if (c.maps) { try { qr = await ponte("qr", c.maps); } catch (e) { qr = ""; } }
+  c = cliDoForm(c); let qr = "";
+  // sem o link do Google Maps, o QR Code vai pelo ponto da rota ou pelo endereço (como na etiqueta do envio no Hemo Estoque)
+  const mapa = c.maps || (c.lat != null && c.lng != null ? "https://www.google.com/maps/search/?api=1&query=" + c.lat + "," + c.lng : c.endereco ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([c.endereco, c.bairro, "Brasília, DF"].filter(Boolean).join(", ")) : "");
+  if (mapa) { try { qr = await ponte("qr", mapa); } catch (e) { qr = ""; } }
   const d = { nome: c.nome, endereco: [c.endereco, c.bairro].filter(Boolean).join(", "), cep: c.cep, telefone: c.telefone, qr, qrRot: qr ? "Leia para abrir no mapa" : "" };
   // exemplo com todas as informações, para testar a impressão (no envio de verdade vem do atendimento e da caixa)
   if (ex) Object.assign(d, { paciente: "BELLA", pacTipo: "DEA 1 NEGATIVO", vet: "Marcella Sabino · CRMV-DF 3684", envio: "Concentrado de hemácias 240 mL · DEA 1 NEGATIVO", barra: barrasEnt("R7K2PQ.ABC234", 26), barraRot: "CAIXA R7K2PQ" });
