@@ -3316,8 +3316,8 @@ const CABO_FITA = new Image(); CABO_FITA.src = "data:image/jpeg;base64,/9j/4AAQS
 const FITA_P = { cabo: 11.205, ini: 2.13, dT: 2.0, fim: 6.3 };
 // fita sempre inteira: cabo e parte branca de uma fita inteira, membrana com os pixels da própria foto (cor, linhas e intensidade reais).
 // Fita cortada ao meio no comprimento volta à espessura inteira; o pedaço da membrana que faltar é completado com a textura dela mesma.
-function desenharFita(r, fonte, res) {
-  fonte = r.fonte || fonte; res = res || r.res;
+function desenharFita(r, fonte, res, qual) {
+  fonte = r.fonte || fonte; res = res || r.res; const rotTeste = qual === "coombs" ? "AT" : "DEA 1";
   const g = r.fita, ho = 84, s = g.U / ho, P = FITA_P;
   const iniMem = g.sC - P.ini * g.U, fimMem = g.sC + P.fim * g.U;
   const wc = Math.round(P.cabo * ho), wm = Math.round((fimMem - iniMem) / s), Lo = wc + wm, mg = 24, topo = 66, CW = Lo + mg * 2, CH = topo + ho + 20;
@@ -3414,19 +3414,20 @@ function desenharFita(r, fonte, res) {
   if (CABO_FITA.complete && CABO_FITA.naturalWidth) { x.drawImage(CABO_FITA, xF, yF, wc, ho);
       const med = (a, b, f) => { const acc = [0, 0, 0]; let n = 0; for (let sv = a; sv <= b; sv += s) for (let v = -2; v <= 2; v++) { const [X, Y] = ponto(sv, v * esp / 8); amostra(X, Y, tmp); if (f && !f(tmp)) continue; acc[0] += tmp[0]; acc[1] += tmp[1]; acc[2] += tmp[2]; n++; } return n ? acc.map((q) => q / n) : null; };
       const branco = med(g.sMem - 2.2 * g.U, g.sMem - 0.6 * g.U, (t) => t[0] + t[1] + t[2] > 450);
-      const azul = med(g.sMem - 9 * g.U, g.sMem - 3 * g.U, (t) => t[2] > t[0] + 25 && t[0] + t[1] + t[2] < 330);
+      // cor do cabo tirada da própria foto: azul no DEA 1, verde no Coombs
+      const azul = med(g.sMem - 9 * g.U, g.sMem - 3 * g.U, qual === "coombs" ? (t) => t[1] > t[0] + 20 && t[0] + t[1] + t[2] < 420 : (t) => t[2] > t[0] + 25 && t[0] + t[1] + t[2] < 330) || (qual === "coombs" ? [30, 125, 105] : null);
       const ci = x.getImageData(xF, yF, wc, ho), Q = ci.data; const sA = [0, 0, 0], sB = [0, 0, 0]; let nA = 0, nB = 0;
       for (let i = 0; i < Q.length; i += 4) { const l = Q[i] + Q[i + 1] + Q[i + 2]; if (Q[i + 2] > Q[i] + 40 && l < 360) { sA[0] += Q[i]; sA[1] += Q[i + 1]; sA[2] += Q[i + 2]; nA++; } else if (l > 660) { sB[0] += Q[i]; sB[1] += Q[i + 1]; sB[2] += Q[i + 2]; nB++; } }
       const mA = sA.map((q) => q / Math.max(1, nA)), mB = sB.map((q) => q / Math.max(1, nB)), tA2 = azul || mA, tB2 = branco || mB;
       for (let i = 0; i < Q.length; i += 4) for (let c = 0; c < 3; c++) { const k = (Q[i + c] - mA[c]) / Math.max(1, mB[c] - mA[c]); Q[i + c] = Math.max(0, Math.min(255, tA2[c] + k * (tB2[c] - tA2[c]))); }
       x.putImageData(ci, xF, yF); }
   else {
-    const xh = Math.round(wc * 0.33); x.fillStyle = "#2f2a8a"; x.fillRect(xF, yF, xh, ho); x.fillStyle = "#FBF8FB"; x.fillRect(xF + xh, yF, wc - xh, ho);
+    const xh = Math.round(wc * 0.33); x.fillStyle = qual === "coombs" ? "#1e7d69" : "#2f2a8a"; x.fillRect(xF, yF, xh, ho); x.fillStyle = "#FBF8FB"; x.fillRect(xF + xh, yF, wc - xh, ho);
     x.strokeStyle = "#ffffff"; x.lineWidth = 3; [0.15, 0.53, 0.88].forEach((p) => { const yy = yF + ho * p; x.beginPath(); x.moveTo(xF + xh * 0.2, yy); x.lineTo(xF + xh * 0.8, yy); x.stroke(); });
   }
   x.drawImage(mem, xF + wc, yF);
   x.fillStyle = "#6B526A"; x.strokeStyle = "#6B526A"; x.font = "bold 26px Helvetica, Arial, sans-serif"; x.textAlign = "center";
-  [[g.sC, "C"], [g.teste ? sTp : g.sT, "DEA 1"]].forEach(([sv, t2]) => { const cx = xF + wc + (sv - iniMem) / s; x.fillText(t2, cx, 30); x.beginPath(); x.moveTo(cx, 38); x.lineTo(cx, 56); x.lineWidth = 2.4; x.stroke(); x.beginPath(); x.moveTo(cx - 7, 49); x.lineTo(cx, 58); x.lineTo(cx + 7, 49); x.fill(); });
+  [[g.sC, "C"], [g.teste ? sTp : g.sT, rotTeste]].forEach(([sv, t2]) => { const cx = xF + wc + (sv - iniMem) / s; x.fillText(t2, cx, 30); x.beginPath(); x.moveTo(cx, 38); x.lineTo(cx, 56); x.lineWidth = 2.4; x.stroke(); x.beginPath(); x.moveTo(cx - 7, 49); x.lineTo(cx, 58); x.lineTo(cx + 7, 49); x.fill(); });
   return { url: cv.toDataURL("image/jpeg", 0.92), w: CW, h: CH };
 }
 // leitura da fita guardada para redesenhar quando o resultado do DEA 1 for trocado à mão
@@ -3436,6 +3437,22 @@ function aplicarFitaDea(r, fonte) {
   if (!r.ok) return false;
   o.res = r.res; o.grau = r.grau; o.leitura = { razao: Math.round(r.razao * 100) / 100, res: r.res, grau: r.grau };
   FITA_DEA.r = r; FITA_DEA.fonte = fonte; estado.fotos.dea = desenharFita(r, fonte, o.res); return true;
+}
+// fita do Coombs (DAT) como a do DEA 1 (Plínio, 08/12/2026): a foto vai inteira, o painel acha a fita, lê o resultado e desenha só a fita
+const FITA_COOMBS = { r: null, fonte: null };
+function aplicarFitaCoombs(r, fonte) {
+  if (!r || !r.ok || estado.tipo !== "coombs") return false; const t = estado.t;
+  t.res = r.res; t.grau = r.grau || ""; t.leitura = { razao: Math.round(r.razao * 100) / 100, res: r.res, grau: r.grau };
+  FITA_COOMBS.r = r; FITA_COOMBS.fonte = fonte; estado.fotos.coombs = desenharFita(r, fonte, r.res, "coombs"); return true;
+}
+async function fotoCoombs(file) {
+  const st = $("#st"); st.className = "st"; st.textContent = "Lendo a fita…";
+  try {
+    const im = await imagemDe(file), r = lerFitaDea(im);
+    if (aplicarFitaCoombs(r, im)) { st.textContent = ""; mudou(true); return; }
+    st.textContent = "Não achei a fita nesta foto. Recorte deixando só a fita.";
+    CORTE.img = im; CORTE.rot = 0; CORTE.alvo = "coombsCorte"; $("#corte").hidden = false; desenharCorte();
+  } catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
 }
 async function fotoDea(file) {
   const st = $("#st"); st.className = "st"; st.textContent = "Lendo a fita…";
@@ -3705,6 +3722,11 @@ function usarCorte(inteira) {
   if (/^gel\d+$/.test(CORTE.alvo)) {
     $("#corte").hidden = true; const i = +CORTE.alvo.slice(3), n = rotGel(i).pocos.length;
     AMOSTRA_IMG.gel[i] = analisarGel(out, n, !!estado.t.gelNeutro); AMOSTRA_IMG.cache["gel" + i] = ""; imagensAmostra(); mudou(true); if (!estado.t.plasma && !AMOSTRA_IMG.tubo) lerPlasma(out); return;
+  }
+  if (CORTE.alvo === "coombsCorte") {
+    const r = lerFitaDea(out, true); $("#corte").hidden = true;
+    if (!aplicarFitaCoombs(r, r.fonte || out)) { estado.fotos.coombs = { url: out.toDataURL("image/jpeg", 0.88), w: out.width, h: out.height }; const st = $("#st"); st.className = "st erro"; st.textContent = r.motivo === "controle" ? "Não encontrei a linha controle na fita. Confira a foto ou marque o resultado à mão." : "Não consegui ler a fita neste recorte. Marque o resultado à mão."; mudou(true); return; }
+    $("#st").textContent = ""; mudou(true); return;
   }
   if (CORTE.alvo === "deaCorte") {
     const r = lerFitaDea(out, true); $("#corte").hidden = true;
@@ -4114,7 +4136,7 @@ function ligar() {
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
-    if ((t.id === "arqFoto" || t.id === "arqCam") && t.files.length) { const fa = t.files[0], al = t.dataset.alvo; if (al === "dea") fotoDea(fa); else if (al === "etiqueta") imagemDe(fa).then((im) => lerEtiqueta(im)).catch((e) => { $("#st").className = "st erro"; $("#st").textContent = e.message; }); else abrirCorte(fa, al); t.value = ""; return; }
+    if ((t.id === "arqFoto" || t.id === "arqCam") && t.files.length) { const fa = t.files[0], al = t.dataset.alvo; if (al === "dea") fotoDea(fa); else if (al === "coombs") fotoCoombs(fa); else if (al === "etiqueta") imagemDe(fa).then((im) => lerEtiqueta(im)).catch((e) => { $("#st").className = "st erro"; $("#st").textContent = e.message; }); else abrirCorte(fa, al); t.value = ""; return; }
     if (t.type === "checkbox" || t.tagName === "SELECT") t.dispatchEvent(new Event("input", { bubbles: true }));
   });
   document.addEventListener("click", async (ev) => {
@@ -4178,7 +4200,7 @@ function ligar() {
     if (a === "corte-inteira") usarCorte(true);
     if (a === "corte-cancelar") $("#corte").hidden = true;
     if (a === "plg") { const s0 = plasmaSel(estado.t), c = b.dataset.c; if (c === "normal") { PLASMA_TIPOS.forEach(([k]) => (s0[k] = "")); s0.outros = ""; s0.normal = true; } else { s0[c] = b.dataset.v === "Não" ? "" : b.dataset.v; s0.normal = false; } plasmaAtualizar(estado.t); mudou(true); }
-    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; if (c === "plasma") espelharPlasma(estado.t); kitsNoLaudo(); mudou(true); }
+    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; if (c === "plasma") espelharPlasma(estado.t); if (c === "res" && estado.tipo === "coombs" && FITA_COOMBS.r) { try { estado.fotos.coombs = desenharFita(FITA_COOMBS.r, FITA_COOMBS.fonte, v, "coombs"); } catch (_) {} } kitsNoLaudo(); mudou(true); }
     if (a === "ts") { setCaminho(estado.t, b.dataset.c, b.dataset.v); if (b.dataset.c === "dea1.res" && FITA_DEA.r) { try { estado.fotos.dea = desenharFita(FITA_DEA.r, FITA_DEA.fonte, b.dataset.v); } catch (_) {} } kitsNoLaudo(); mudou(true); }
     if (a === "pv") { const P = estado.t.provas[+b.dataset.i]; P[b.dataset.c] = b.dataset.v;
       if (b.dataset.c === "htDe" && b.dataset.v === "Bolsa" && !String(P.ht || "").trim() && P.doador && !estado.t.doadorExterno) { try { const m = await ponte("htBolsas"); const h = m[String(P.doador).trim()]; if (h) P.ht = String(h).replace(".", ","); } catch (_) {} }
