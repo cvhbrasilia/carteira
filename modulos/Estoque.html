@@ -1646,7 +1646,7 @@ async function zplBolsa(u, n) {
 async function desenharPequena(u, k, tela) {
   const a = doadorDe(u), esp = /fel|gat/i.test(a.especie || "") ? "Felino" : "Canino", val = br(String(u.validade || "").slice(0, 10)), col = u.data_coleta ? br(String(u.data_coleta).slice(0, 10)) : "", vol = u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "";
   const tipos = tipoTxt(a).split("·").map((t) => t.trim().replace(/\s+([+−-])$/, "$1").replace(/-$/, "−")).filter(Boolean);
-  k = k || 1; const W = 400, H = 194, X = 24, R = 390, cv = document.createElement("canvas"); cv.width = W * k; cv.height = H * k;
+  k = k || 1; const W = 400, H = 194, X = 24, R = 370, cv = document.createElement("canvas"); cv.width = W * k; cv.height = H * k;
   const c = cv.getContext("2d"); c.scale(k, k); c.fillStyle = "#fff"; c.fillRect(0, 0, W, H); c.fillStyle = "#000"; c.textBaseline = "alphabetic";
   // mesma família de letra das etiquetas do HemoPlus (Tahoma), traço normal; só o número da bolsa em negrito
   const fonte = (px, n) => "bold " + px + "px Tahoma, Verdana, 'DejaVu Sans', sans-serif";   // negrito em tudo: traço fino falha na térmica
@@ -1654,18 +1654,20 @@ async function desenharPequena(u, k, tela) {
   const sh = Math.round(112 * selo.naturalHeight / selo.naturalWidth); c.drawImage(selo, X, 14, 112, sh);
   // número da bolsa: "580" "-" "0" bem juntos (o traço desenhado curto), espaço e o hemocomponente
   const [num, comp] = [u.id.split(" ")[0], u.id.split(" ").slice(1).join(" ")], partes = num.split("-");
-  let fs = 56; const larg = (f) => { c.font = fonte(f, 1); return partes.reduce((t, p) => t + c.measureText(p).width, 0) + (partes.length - 1) * (f * 0.26 + 6) + (comp ? f * 0.3 + c.measureText(comp).width : 0); };
+  let fs = 50; const larg = (f) => { c.font = fonte(f, 1); return partes.reduce((t, p) => t + c.measureText(p).width, 0) + (partes.length - 1) * (f * 0.26 + 6) + (comp ? f * 0.3 + c.measureText(comp).width : 0); };
   while (fs > 30 && larg(fs) > R - (X + 124)) fs -= 2;
   c.font = fonte(fs, 1); let x = X + 124; const yb = 14 + Math.round(fs * 0.86);
   partes.forEach((p, k) => { c.fillText(p, x, yb); x += c.measureText(p).width; if (k < partes.length - 1) { const t = Math.max(4, Math.round(fs * 0.12)); c.fillRect(Math.round(x + 3), Math.round(yb - fs * 0.36), Math.round(fs * 0.26), t); x += fs * 0.26 + 6; } });
   if (comp) c.fillText(comp, x + fs * 0.3, yb);
+  // espécie e tipagem logo abaixo do número, antes da validade (Plínio, 08/12/2026)
+  { const it = [esp].concat(tipos); let fe = 26; const tot = (ff) => { c.font = fonte(ff); return it.reduce((t, s2) => t + c.measureText(s2).width, 0) + 16 * (it.length - 1); }; while (fe > 16 && tot(fe) > R - (X + 124)) fe -= 1; c.font = fonte(fe); let xx = X + 124; it.forEach((s2) => { c.fillText(s2, xx, yb + 8 + Math.round(fe * 0.86)); xx += c.measureText(s2).width + 16; }); }
   // validade
-  let fv = 34; c.font = fonte(fv); while (fv > 22 && c.measureText("VAL. " + val).width > R - (X + 124)) { fv -= 1; c.font = fonte(fv); }
-  c.fillText("VAL. " + val, X + 124, 82 + Math.round(fv * 0.82));
+  let fv = 30; c.font = fonte(fv); while (fv > 20 && c.measureText("VAL. " + val).width > R - (X + 124)) { fv -= 1; c.font = fonte(fv); }
+  c.fillText("VAL. " + val, X + 124, yb + 40 + Math.round(fv * 0.82));
   // linhas de baixo: itens separados por espaço, sem hífen; encolhe até caber na largura
   const linha = (itens, y, f0, vao) => { let f = f0; const tot = (ff) => { c.font = fonte(ff); return itens.reduce((t, s2) => t + c.measureText(s2).width, 0) + vao * (itens.length - 1); }; while (f > 16 && tot(f) > R - X) f -= 1; c.font = fonte(f); let xx = X; itens.forEach((s2) => { c.fillText(s2, xx, y + Math.round(f * 0.82)); xx += c.measureText(s2).width + vao; }); };
-  linha([esp].concat(tipos), 128, 30, 26);
-  linha([vol, col ? "coleta " + col : ""].filter(Boolean), 162, 26, 26);
+  // embaixo do selo: só o volume e a data da coleta
+  linha([vol, col ? "coleta " + col : ""].filter(Boolean), 136, 26, 26);
   // 1 bit: preto só onde o desenho é escuro (sem tons de cinza, que borram na térmica)
   if (!tela) { const px = c.getImageData(0, 0, W, H).data;
     for (let o = 0; o < px.length; o += 4) { const v = px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11 < 175 ? 0 : 255; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
@@ -1675,7 +1677,7 @@ async function desenharPequena(u, k, tela) {
 // prévia na tela igual ao que a Zebra imprime: o mesmo desenho e o código de barras na mesma posição
 async function previaPequenaHtml(u) {
   const { cv } = await desenharPequena(u, 3, true), k = 378 / 400;
-  return '<div class="et" style="width:100%;max-width:378px;aspect-ratio:400/240;height:auto;position:relative;padding:0;overflow:hidden;container-type:inline-size"><img src="' + cv.toDataURL() + '" alt="" style="position:absolute;left:0;top:0;width:100%"><div style="position:absolute;left:6%;top:' + (198 / 2.4).toFixed(2) + '%;width:' + (zbarW(u.id) / 4 * (zbarW(u.id) <= 370 ? 1 : 0.5)).toFixed(2) + '%;height:' + (36 / 2.4).toFixed(2) + '%">' + barrasEtq(u.id, 36 * k, zbarW(u.id) <= 370 ? 4 : 2).replace(/style="display:block;width:[^"]*?;shape-rendering/, 'style="display:block;width:100%;height:100%;shape-rendering') + "</div></div>";
+  return '<div class="et" style="width:100%;max-width:378px;aspect-ratio:400/240;height:auto;position:relative;padding:0;overflow:hidden;container-type:inline-size"><img src="' + cv.toDataURL() + '" alt="" style="position:absolute;left:0;top:0;width:100%"><div style="position:absolute;left:6%;top:' + (176 / 2.4).toFixed(2) + '%;width:' + (zbarW(u.id) / 4 * (zbarW(u.id) <= 370 ? 1 : 0.5)).toFixed(2) + '%;height:' + (36 / 2.4).toFixed(2) + '%">' + barrasEtq(u.id, 36 * k, zbarW(u.id) <= 370 ? 4 : 2).replace(/style="display:block;width:[^"]*?;shape-rendering/, 'style="display:block;width:100%;height:100%;shape-rendering') + "</div></div>";
 }
 async function zplPequena(u, n) {
   const { c, W, H, X } = await desenharPequena(u);
@@ -1683,7 +1685,7 @@ async function zplPequena(u, n) {
   for (let y = 0; y < H; y++) for (let b = 0; b < bpr; b++) { let v = 0; for (let k = 0; k < 8; k++) { const o = (y * W + b * 8 + k) * 4; if (px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11 < 140) v |= 128 >> k; } hex += (v < 16 ? "0" : "") + v.toString(16).toUpperCase(); }
   let z = "^XA" + ZESC + "^CI28^PW400^LL240^LH0,0";
   z += "^FO0,0^GFA," + bpr * H + "," + bpr * H + "," + bpr + "," + hex + "^FS";
-  z += "^BY" + (zbarW(u.id) <= W - X - 6 ? 2 : 1) + ",3,36^FO" + X + ",198^BCN,36,N,N,N^FD" + zt(u.id) + "^FS";   // código de barras inteiro dentro da etiqueta
+  z += "^BY" + (zbarW(u.id) <= W - X - 6 ? 2 : 1) + ",3,36^FO" + X + ",176^BCN,36,N,N,N^FD" + zt(u.id) + "^FS";   // código de barras inteiro dentro da etiqueta
   return z + "^CI0^PQ" + (n || 1) + "^XZ";
 }
 async function zplReserva(u, R, n) {
