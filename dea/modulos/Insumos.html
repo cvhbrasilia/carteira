@@ -177,6 +177,7 @@ function pintar() {
   if (t === "contar") return telaContar();
   if (t === "contagem") return telaContagem();
   if (t === "relatorios") return telaRelatorios();
+  if (t === "importar") return telaImportar();
   return telaInicio();
 }
 function pendencias() {
@@ -285,7 +286,7 @@ function lerCamposNota() {
 function telaMateriais() {
   const q = semAc(S.q), L = S.D.materiais.filter((m) => !q || semAc([m.nome, m.categoria, m.apres.map((a) => a.descricao + " " + a.fabricante + " " + a.gtin).join(" ")].join(" ")).includes(q));
   $("#app").innerHTML = topo("Materiais", "Toque para ver lotes, saldo e histórico") +
-    '<div class="cx"><input type="search" id="mtBusca" placeholder="Buscar por nome, categoria, fabricante ou código" value="' + esc(S.q) + '"><div class="' + (S.D.pode.adm ? "bts2" : "bts1") + '"><button class="btn" data-a="novoMat">Cadastrar material</button>' + (S.D.pode.adm ? '<button class="btn sec" data-a="comp">Composições</button>' : "") + "</div></div>" +
+    '<div class="cx"><input type="search" id="mtBusca" placeholder="Buscar por nome, categoria, fabricante ou código" value="' + esc(S.q) + '"><div class="' + (S.D.pode.adm ? "bts3" : "bts1") + '"><button class="btn" data-a="novoMat">Cadastrar material</button>' + (S.D.pode.adm ? '<button class="btn sec" data-a="comp">Composições</button><button class="btn sec" data-a="importar">Importar de outro sistema</button>' : "") + "</div></div>" +
     '<div class="cx"><h2>' + L.length + (L.length === 1 ? " material" : " materiais") + "</h2>" + (L.length ? L.map((m) => '<button class="lin" data-a="mat" data-v="' + m.id + '"><div class="t"><b>' + esc(m.nome) + (m.nivel ? ' <span class="chip ' + NIVEL[m.nivel][0] + '">' + NIVEL[m.nivel][1] + "</span>" : "") + "</b><small>" + esc(resumoMat(m) || m.unidade) + '</small></div><div class="d"><b>' + nfmt(m.disponivel) + "</b><small>" + esc(m.unidade) + "</small></div></button>").join("") : '<p class="vazio">Nenhum material.</p>') + "</div>";
   const b = $("#mtBusca"); b.oninput = () => { S.q = b.value; const p = b.selectionStart; telaMateriais(); const n = $("#mtBusca"); n.focus(); n.setSelectionRange(p, p); };
 }
@@ -627,6 +628,61 @@ async function pdfRelatorio(R, cel) {
   } finally { box.remove(); }
 }
 
+/* ── Migração de outros sistemas (etapa 7): Excel, CSV ou XML; colunas por perfil (começando pelo SimplesVet); conferência antes; contagem dos saldos; desfazer ── */
+const CAMPOS_IMP = [["nome", "Nome do material", true], ["gtin", "Código de barras"], ["categoria", "Categoria ou grupo"], ["unidade", "Unidade"], ["qtd", "Quantidade em estoque"], ["lote", "Lote"], ["validade", "Validade"], ["minimo", "Estoque mínimo"], ["custo", "Custo unitário"], ["codigo", "Código no sistema de origem"]];
+// nomes de coluna mais comuns (SimplesVet e planilhas) para cada campo; o perfil salvo vale mais que o palpite
+const SINONIMOS = { nome: ["produto", "descricao", "nome", "item", "material"], gtin: ["codigo de barras", "cod barras", "ean", "gtin", "codbarras"], categoria: ["grupo", "categoria", "familia", "classe", "tipo"], unidade: ["unidade", "un", "und", "medida"], qtd: ["estoque", "quantidade", "qtd", "saldo", "qtde", "estoque atual"], lote: ["lote"], validade: ["validade", "vencimento", "venc", "data de validade"], minimo: ["estoque minimo", "minimo", "est minimo", "min"], custo: ["custo", "preco de custo", "valor unitario", "custo unitario", "preco custo"], codigo: ["codigo", "cod", "id", "referencia", "ref"] };
+async function abrirImportar() { try { S.IM = await ins("insImportacoes"); S.imp = null; S.tela = "importar"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+function telaImportar() {
+  const IM = S.IM, P = Object.assign({ SimplesVet: {} }, IM.perfis), imp = S.imp;
+  let h = topo("Importar de outro sistema", "Materiais e saldos de uma planilha ou arquivo") +
+    '<div class="cx"><h2>1. Arquivo</h2><p class="nota">Excel (.xlsx), CSV ou XML exportado do outro sistema. Nada entra no estoque antes da conferência.</p><div class="grade"><div><label>Sistema de origem</label><input type="text" id="imOrigem" value="' + esc((imp && imp.origem) || "SimplesVet") + '"></div><div><label>Perfil das colunas</label><select id="imPerfil">' + Object.keys(P).map((k) => "<option" + (imp && imp.perfil === k ? " selected" : "") + ">" + esc(k) + "</option>").join("") + '</select></div></div><div class="bts1"><button class="btn" data-a="imArq">' + (imp ? "Trocar o arquivo" : "Escolher o arquivo") + "</button></div>" + (imp ? '<p class="nota">' + esc(imp.arquivo) + " · " + imp.linhas.length + " linhas</p>" : "") + "</div>";
+  if (imp) { const cols = imp.cab;
+    h += '<div class="cx"><h2>2. Colunas</h2><p class="nota">Diga em qual coluna do arquivo está cada informação. Só o nome é obrigatório.</p><div class="grade">' + CAMPOS_IMP.map(([k, t, ob]) => '<div><label>' + t + (ob ? " *" : "") + '</label><select data-imc="' + k + '"><option value="">Não tem</option>' + cols.map((c) => "<option" + (imp.mapa[k] === c ? " selected" : "") + ">" + esc(c) + "</option>").join("") + "</select></div>").join("") + '</div><div class="bts2"><button class="btn sec" data-a="imAplicar">Conferir de novo</button><button class="btn sec" data-a="imPerfilSalvar">Salvar este perfil</button></div></div>';
+    const R = imp.conf;
+    if (R) h += '<div class="cx"><h2>3. Conferência</h2><div class="grade3">' + [["Materiais novos", R.novos], ["Já cadastrados", R.existentes], ["Com saldo", R.comSaldo]].map(([t, n]) => '<div><small class="nota" style="display:block;margin:0">' + t + '</small><b style="font-size:20px;color:var(--vinho)">' + n + "</b></div>").join("") + "</div>" +
+      (R.problemas.length ? '<p class="nota" style="color:#8A1D14"><b>' + R.problemas.length + (R.problemas.length === 1 ? " linha com problema" : " linhas com problema") + "</b> (ficam de fora ou entram sem o dado):</p>" + R.problemas.slice(0, 30).map((p) => '<p class="nota" style="margin:2px 0">Linha ' + p.linha + ": " + esc(p.motivo) + "</p>").join("") + (R.problemas.length > 30 ? '<p class="nota">E mais ' + (R.problemas.length - 30) + ".</p>" : "") : '<p class="nota">Nenhum problema encontrado.</p>') +
+      '<div style="overflow-x:auto;margin-top:8px;border:1px solid var(--areia2);border-radius:10px"><table style="border-collapse:collapse;font-size:12.5px;white-space:nowrap"><tr>' + CAMPOS_IMP.map(([, t]) => '<th style="text-align:left;padding:6px 8px;background:var(--areia);color:var(--vinho)">' + esc(t) + "</th>").join("") + "</tr>" + R.linhas.slice(0, 20).map((l) => "<tr>" + CAMPOS_IMP.map(([k]) => '<td style="padding:5px 8px;border-top:1px solid #F0DFEF">' + esc(k === "validade" ? dataBr(l[k]) : l[k] == null ? "" : String(l[k]).replace(".", ",")) + "</td>").join("") + "</tr>").join("") + "</table></div>" +
+      '<p class="nota">Depois de importar, o painel abre uma contagem com os itens importados para conferir os saldos.</p><div class="bts1"><button class="btn" data-a="imImportar"' + (R.linhas.length ? "" : " disabled") + ">Importar " + R.linhas.length + (R.linhas.length === 1 ? " linha" : " linhas") + "</button></div></div>";
+  }
+  if (IM.importacoes.length) h += '<div class="cx"><h2>Importações feitas</h2>' + IM.importacoes.map((x) => { const r = x.resumo || {}; return '<div class="lin"><div class="t"><b>' + esc(x.origem || "Importação") + " · " + esc(x.arquivo || "") + (x.revertida_em ? ' <span class="chip ne">desfeita</span>' : "") + "</b><small>" + esc([new Date(x.criado).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }), x.por, (r.materiaisNovos || 0) + " novos", (r.lotes || 0) + " saldos", r.contagem ? "contagem nº " + r.contagem : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d">' + (x.revertida_em ? "" : '<button class="btn sec peq" data-a="imDesfazer" data-v="' + x.id + '">Desfazer</button>') + "</div></div>"; }).join("") + "</div>";
+  $("#app").innerHTML = h;
+}
+const imArq = document.createElement("input"); imArq.type = "file"; imArq.accept = ".xlsx,.csv,.txt,.xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/xml"; imArq.hidden = true; document.body.appendChild(imArq);
+// leitura do .xlsx sem biblioteca: o zip é aberto com o descompressor do próprio navegador
+async function lerXlsx(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf); let e = u8.length - 22; while (e > 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e <= 0) throw new Error("Este arquivo não é um Excel (.xlsx) válido.");
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const F = {}, dec = new TextDecoder();
+  for (let i = 0; i < n; i++) { const met = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true), nome = dec.decode(u8.subarray(p + 46, p + 46 + nl)); F[nome] = { met, tam, off }; p += 46 + nl + xl + cl; }
+  const ler = async (nome) => { const f = F[nome]; if (!f) return ""; const ln = dv.getUint16(f.off + 26, true), lx = dv.getUint16(f.off + 28, true), ini = f.off + 30 + ln + lx, dado = u8.subarray(ini, ini + f.tam); if (!f.met) return dec.decode(dado);
+    const ds = new Blob([dado]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return await new Response(ds).text(); };
+  const xp = new DOMParser(), ss = xp.parseFromString(await ler("xl/sharedStrings.xml") || "<sst/>", "text/xml"), S2 = [...ss.getElementsByTagName("si")].map((si) => [...si.getElementsByTagName("t")].map((t) => t.textContent).join(""));
+  const folha = Object.keys(F).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0])[0]; if (!folha) throw new Error("Não achei a planilha dentro do arquivo.");
+  const doc = xp.parseFromString(await ler(folha), "text/xml"), col = (r) => { const m = /^([A-Z]+)/.exec(r || ""); let c = 0; for (const ch of m ? m[1] : "A") c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+  return [...doc.getElementsByTagName("row")].map((row) => { const L = []; for (const c of row.getElementsByTagName("c")) { const t = c.getAttribute("t"), v = (c.getElementsByTagName("v")[0] || {}).textContent, is = c.getElementsByTagName("is")[0]; L[col(c.getAttribute("r"))] = t === "s" ? S2[+v] : t === "inlineStr" ? (is ? is.textContent : "") : v == null ? "" : t === "n" || !t ? (isNaN(+v) ? v : +v) : v; } return Array.from(L, (x) => x == null ? "" : x); });
+}
+function lerCsv(txt) { const d = (txt.split("\n")[0].match(/;/g) || []).length >= (txt.split("\n")[0].match(/,/g) || []).length ? (txt.includes("\t") && !txt.includes(";") ? "\t" : ";") : ","; const out = []; let row = [], cel = "", q = false;
+  for (let i = 0; i < txt.length; i++) { const ch = txt[i]; if (q) { if (ch === '"' && txt[i + 1] === '"') { cel += '"'; i++; } else if (ch === '"') q = false; else cel += ch; } else if (ch === '"') q = true; else if (ch === d) { row.push(cel); cel = ""; } else if (ch === "\n" || ch === "\r") { if (ch === "\r" && txt[i + 1] === "\n") i++; row.push(cel); out.push(row); row = []; cel = ""; } else cel += ch; }
+  if (cel || row.length) { row.push(cel); out.push(row); } return out; }
+function lerXmlTabela(txt) { const doc = new DOMParser().parseFromString(txt, "text/xml"), raiz = doc.documentElement; if (!raiz) return []; const fil = [...raiz.children].filter((x) => x.children.length); if (!fil.length) return []; const cab = [...new Set(fil.flatMap((x) => [...x.children].map((c) => c.tagName)))]; return [cab].concat(fil.map((x) => cab.map((k) => { const c = [...x.children].find((y) => y.tagName === k); return c ? c.textContent.trim() : ""; }))); }
+// datas: dd/mm/aaaa, aaaa-mm-dd, mm/aaaa ou número de série do Excel
+function dataImp(v) { if (v == null || v === "") return ""; if (typeof v === "number" && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10); const t = String(v).trim(); let m = /^(\d{4})-(\d\d)-(\d\d)/.exec(t); if (m) return m[0];
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(t); if (m) { const a = m[3].length === 2 ? "20" + m[3] : m[3]; return a + "-" + p2(m[2]) + "-" + p2(m[1]); } m = /^(\d{1,2})[\/.-](\d{4})$/.exec(t); if (m) { const a = +m[2], me = +m[1]; return a + "-" + p2(me) + "-" + p2(new Date(Date.UTC(a, me, 0)).getUTCDate()); } return null; }
+const numImp = (v) => { if (typeof v === "number") return v; const t = String(v == null ? "" : v).replace(/[R$\s]/g, ""); if (!t) return null; const x = /,\d{1,3}$/.test(t) || (t.includes(",") && !t.includes(".")) ? +t.replace(/\./g, "").replace(",", ".") : +t.replace(/,/g, ""); return isFinite(x) ? x : NaN; };
+function conferirImp() {
+  const imp = S.imp, m = imp.mapa, ix = (k) => m[k] ? imp.cab.indexOf(m[k]) : -1, L = [], prob = [], existentes = new Set(), novos = new Set(), noms = new Map(S.D.materiais.map((x) => [semAc(x.nome).replace(/\s+/g, " ").trim(), x.id]));
+  imp.linhas.forEach((r, i) => { const g = (k) => ix(k) >= 0 ? r[ix(k)] : "", nome = String(g("nome") || "").trim(), lin = i + imp.ini + 2;
+    if (!nome) { if (r.some((x) => String(x).trim())) prob.push({ linha: lin, motivo: "sem o nome do material, fica de fora" }); return; }
+    const q = ix("qtd") >= 0 ? numImp(g("qtd")) : null, val = ix("validade") >= 0 ? dataImp(g("validade")) : "", cu = ix("custo") >= 0 ? numImp(g("custo")) : null, mi = ix("minimo") >= 0 ? numImp(g("minimo")) : null;
+    if (Number.isNaN(q)) prob.push({ linha: lin, motivo: "quantidade \"" + g("qtd") + "\" não é número, entra sem saldo" }); if (val === null) prob.push({ linha: lin, motivo: "validade \"" + g("validade") + "\" não é data, entra sem validade" });
+    if (q != null && q < 0) prob.push({ linha: lin, motivo: "quantidade negativa, entra sem saldo" });
+    const k = semAc(nome).replace(/\s+/g, " ").trim(); (noms.has(k) ? existentes : novos).add(k);
+    L.push({ nome, gtin: String(g("gtin") || "").replace(/\D/g, ""), categoria: String(g("categoria") || "").trim(), unidade: String(g("unidade") || "").trim().toLowerCase(), qtd: q > 0 ? q : null, lote: String(g("lote") || "").trim(), validade: val || "", minimo: mi > 0 ? mi : null, custo: cu > 0 ? cu : null, codigo: String(g("codigo") || "").trim() }); });
+  imp.conf = { linhas: L, problemas: prob, novos: novos.size, existentes: existentes.size, comSaldo: L.filter((l) => l.qtd > 0).length };
+}
+function palpiteMapa(cab, perfil) { const m = {}, P = (S.IM.perfis || {})[perfil] || {}, nc = cab.map((c) => semAc(String(c)).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim());
+  for (const [k] of CAMPOS_IMP) { if (P[k] && cab.includes(P[k])) { m[k] = P[k]; continue; } const sin = SINONIMOS[k] || []; let i = nc.findIndex((c) => sin.includes(c)); if (i < 0) i = nc.findIndex((c) => sin.some((s2) => c.startsWith(s2 + " ") || c === s2)); if (i >= 0 && !Object.values(m).includes(cab[i])) m[k] = cab[i]; } return m; }
+
 /* ── cliques ── */
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b && ev.target.id === "veu") return fecharGaveta(); if (!b) return;
@@ -638,6 +694,20 @@ document.addEventListener("click", async (ev) => {
   if (a === "qualidade") { fecharGaveta(); return trava(() => abrirQualidade()); }
   if (a === "contar") { fecharGaveta(); return trava(abrirContar); }
   if (a === "relatorios") { fecharGaveta(); return ir("relatorios"); }
+  if (a === "importar") return trava(abrirImportar);
+  if (a === "imArq") { imArq.onchange = async () => { const f = imArq.files[0]; imArq.value = ""; if (!f) return; try { let R;
+      if (/\.xlsx$/i.test(f.name)) R = await lerXlsx(await f.arrayBuffer()); else { const t = await f.text(); R = /\.xml$/i.test(f.name) || /^\s*</.test(t) ? lerXmlTabela(t) : lerCsv(t); }
+      if (!R.some((r) => r.some((x) => String(x).trim()))) throw new Error("O arquivo está vazio."); const ini = Math.max(0, R.findIndex((r) => r.filter((x) => typeof x === "string" && x.trim() && isNaN(+x)).length >= 2));
+      const cab = R[ini].map((c, i) => String(c).trim() || "Coluna " + (i + 1)), perfil = $("#imPerfil").value;
+      S.imp = { arquivo: f.name, origem: $("#imOrigem").value, perfil, cab, ini, linhas: R.slice(ini + 1), mapa: palpiteMapa(cab, perfil) }; conferirImp(); telaImportar(); toast("Arquivo lido. Confira as colunas e o resultado.", 5000);
+    } catch (e) { toast(e.message || "Não consegui ler o arquivo.", 7000); } }; return imArq.click(); }
+  if (a === "imAplicar") { $$("[data-imc]").forEach((x) => { S.imp.mapa[x.dataset.imc] = x.value; }); conferirImp(); return telaImportar(); }
+  if (a === "imPerfilSalvar") { $$("[data-imc]").forEach((x) => { S.imp.mapa[x.dataset.imc] = x.value; }); const nome = prompt("Nome do perfil", $("#imPerfil").value || "SimplesVet"); if (!nome) return; return trava(async () => { S.IM.perfis = await ins("insImportPerfilSalvar", nome, S.imp.mapa); S.imp.perfil = nome; telaImportar(); toast("Perfil salvo. Da próxima vez as colunas já vêm escolhidas."); }); }
+  if (a === "imImportar") { $$("[data-imc]").forEach((x) => { S.imp.mapa[x.dataset.imc] = x.value; }); conferirImp(); const imp = S.imp; if (!imp.mapa.nome) return toast("Escolha a coluna do nome do material.");
+    if (!confirm("Importar " + imp.conf.linhas.length + " linhas? Os materiais novos entram no cadastro e os saldos entram como saldo inicial, para conferir na contagem.")) return;
+    return trava(async () => { const r = await ins("insImportar", { origem: $("#imOrigem").value, arquivo: imp.arquivo, perfil: imp.mapa, linhas: imp.conf.linhas }); await carregar(true); S.IM = await ins("insImportacoes"); S.imp = null; telaImportar();
+      toast("Importado: " + r.materiaisNovos + " materiais novos, " + r.lotes + " saldos." + (r.contagem ? " Contagem nº " + r.contagem + " aberta para conferir os saldos." : ""), 9000); }); }
+  if (a === "imDesfazer") { if (!confirm("Desfazer esta importação? Os saldos saem com movimentos contrários e os materiais criados por ela saem do cadastro. Nada é apagado.")) return; return trava(async () => { const r = await ins("insImportacaoReverter", v); await carregar(true); S.IM = await ins("insImportacoes"); telaImportar(); toast("Importação desfeita (" + r.movimentos + " saldos).", 6000); }); }
   if (a === "ctSemana" || a === "ctLocal" || a === "ctCat") { const o = a === "ctSemana" ? { materiais: S.CT.proposta.map((m) => m.id), titulo: "Contagem da semana" } : a === "ctLocal" ? { localId: $("#ctLocal").value, titulo: ($("#ctLocal").selectedOptions[0] || {}).textContent } : { categoria: $("#ctCat").value, titulo: "Categoria " + $("#ctCat").value };
     if (a === "ctLocal" && !o.localId) return toast("Escolha o local."); if (a === "ctCat" && !o.categoria) return toast("Escolha a categoria.");
     return trava(async () => { const r = await ins("insContagemAbrir", o); S.CT = await ins("insContagens"); abrirContagem(r.id); }); }
