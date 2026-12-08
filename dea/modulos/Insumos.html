@@ -174,6 +174,9 @@ function pintar() {
   if (t === "comprar") return telaComprar();
   if (t === "fornecedores") return telaFornecedores();
   if (t === "qualidade") return telaQualidade();
+  if (t === "contar") return telaContar();
+  if (t === "contagem") return telaContagem();
+  if (t === "relatorios") return telaRelatorios();
   return telaInicio();
 }
 function pendencias() {
@@ -194,6 +197,8 @@ function telaInicio() {
     '<button class="g4" data-a="descarte">Descarte e ajuste<small>Vencido, avaria, devolução ou contagem</small></button>' +
     '<button class="g3" data-a="comprar">Comprar<small>Sugestão pelo estoque e pedidos aos fornecedores' + (S.D.sugestoes ? " · " + S.D.sugestoes + (S.D.sugestoes === 1 ? " sugestão" : " sugestões") : "") + "</small></button>" +
     '<button class="g4" data-a="fornecedores">Fornecedores<small>Contatos, documentos e qualificação</small></button>' +
+    '<button class="g3" data-a="contar">Contar<small>Inventário rotativo pelo celular' + (S.D.contagens ? " · " + S.D.contagens + (S.D.contagens === 1 ? " contagem aberta" : " contagens abertas") : "") + "</small></button>" +
+    '<button class="g4" data-a="relatorios">Relatórios<small>Estoque, consumo, perdas, custos e fornecedores, em Excel e PDF</small></button>' +
     '<button class="g1" style="grid-column:1/-1;min-height:74px" data-a="qualidade">Qualidade<small>' + esc([S.D.qual.insp ? S.D.qual.insp + (S.D.qual.insp === 1 ? " inspeção para fazer" : " inspeções para fazer") : "", S.D.qual.lib ? S.D.qual.lib + (S.D.qual.lib === 1 ? " lote para liberar" : " lotes para liberar") : "", S.D.qual.rnc ? S.D.qual.rnc + (S.D.qual.rnc === 1 ? " não conformidade aberta" : " não conformidades abertas") : ""].filter(Boolean).join(" · ") || "Inspeção de recebimento, não conformidades e fichas") + "</small></button></div>" +
     '<div class="cx"><h2>Precisa de atenção</h2>' + (P.length || notas.length ? P.map(([cor, tit, L]) => '<div style="margin-top:8px"><span class="chip ' + cor + '">' + esc(tit) + " · " + L.length + "</span></div>" + L.slice(0, 12).map((m) => '<button class="lin" data-a="mat" data-v="' + m.id + '"><div class="t"><b>' + esc(m.nome) + "</b><small>" + esc(resumoMat(m)) + '</small></div><div class="d"><b>' + nfmt(m.disponivel) + "</b><small>" + esc(m.unidade) + "</small></div></button>").join("")).join("") +
       notas.map((n) => '<button class="lin" data-a="nota" data-v="' + n.id + '"><div class="t"><b>Nota ' + esc(n.numero) + " · " + esc(forn(n.fornecedor_id).fantasia || forn(n.fornecedor_id).razao || "Fornecedor") + "</b><small>" + (n.sem_ligacao ? n.sem_ligacao + (n.sem_ligacao === 1 ? " item para ligar a um material" : " itens para ligar a um material") : "Pronta para conferir a caixa") + '</small></div><div class="d"><span class="chip av">' + (n.situacao === "parcial" ? "Parcial" : "Esperando a caixa") + "</span></div></button>").join("")
@@ -525,6 +530,103 @@ function pintarFcCrit() { $("#fcCrit").innerHTML = S.edFicha.criterios.map((c, k
 function lerFicha() { const f = S.edFicha; f.nome = $("#fcNome").value; f.alvo = { categorias: $$("[data-fcat]").filter((i) => i.checked).map((i) => i.dataset.fcat), materiais: $$("[data-fmat]").filter((i) => i.checked).map((i) => i.dataset.fmat) };
   $$("[data-fct]").forEach((i) => { f.criterios[+i.dataset.fct].texto = i.value; }); $$("[data-fcf]").forEach((i) => { f.criterios[+i.dataset.fcf].foto = i.checked; }); if ($("#fcAtiva")) f.ativa = $("#fcAtiva").checked; }
 
+/* ── Contar (etapa 6): contagem pequena por semana, pelo celular; diferença vira ajuste com justificativa ── */
+const SITI = { aberto: ["av", "Em contagem"], aguardando: ["av", "Esperando aprovação"], fechado: ["ok", "Fechada"] };
+async function abrirContar() { try { S.CT = await ins("insContagens"); S.tela = "contar"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+function telaContar() {
+  const C = S.CT, cats = [...new Set(C.materiais.map((m) => m.categoria).filter(Boolean))].sort();
+  const lin = (c) => { const I = c.itens || [], dif = I.filter((i) => i.contado != null && Math.abs(+i.contado - +i.esperado) > 1e-9).length, feitos = I.filter((i) => i.contado != null).length;
+    return '<button class="lin" data-a="contagem" data-v="' + c.id + '"><div class="t"><b>Nº ' + c.numero + " · " + esc((c.dados || {}).titulo || "Contagem") + "</b><small>" + esc([new Date(c.criado).toLocaleDateString("pt-BR"), c.por, feitos + " de " + I.length + " contados", dif ? dif + (dif === 1 ? " diferença" : " diferenças") : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d"><span class="chip ' + SITI[c.situacao][0] + '">' + SITI[c.situacao][1] + "</span></div></button>"; };
+  const ab = C.contagens.filter((c) => c.situacao !== "fechado"), fe = C.contagens.filter((c) => c.situacao === "fechado");
+  $("#app").innerHTML = topo("Contar", "Inventário rotativo pelo celular") +
+    (ab.length ? '<div class="cx"><h2>Contagens abertas</h2>' + ab.map(lin).join("") + "</div>" : "") +
+    '<div class="cx"><h2>Contagem da semana</h2><p class="nota">Uma contagem pequena por semana, começando pelo que é crítico e pelo que mais mexe. Fica fora o que foi contado nas últimas 4 semanas.</p>' +
+      (C.proposta.length ? C.proposta.map((m) => '<div class="lin"><div class="t"><b>' + esc(m.nome) + (m.critico ? ' <span class="chip al">crítico</span>' : "") + "</b><small>" + m.mov + (m.mov === 1 ? " movimentação" : " movimentações") + ' em 30 dias</small></div></div>').join("") + '<div class="bts1"><button class="btn" data-a="ctSemana">Começar a contagem</button></div>' : '<p class="vazio">Tudo foi contado nas últimas 4 semanas.</p>') + "</div>" +
+    '<div class="cx"><h2>Outra contagem</h2><div class="grade"><div><label>Local</label><select id="ctLocal"><option value="">Escolha</option>' + C.locais.map((l) => '<option value="' + l.id + '">' + esc(l.nome) + "</option>").join("") + '</select></div><div><label>Categoria</label><select id="ctCat"><option value="">Escolha</option>' + cats.map((c) => '<option>' + esc(c) + "</option>").join("") + '</select></div></div><div class="bts2"><button class="btn sec" data-a="ctLocal">Contar o local</button><button class="btn sec" data-a="ctCat">Contar a categoria</button></div></div>' +
+    (fe.length ? '<div class="cx"><h2>Contagens fechadas</h2>' + fe.map(lin).join("") + "</div>" : "");
+}
+async function abrirContagem(id) { try { if (!S.CT) S.CT = await ins("insContagens"); const c = S.CT.contagens.find((x) => x.id === id); if (!c) { S.CT = await ins("insContagens"); } S.ctId = id; S.tela = "contagem"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); } }
+const ctAtual = () => S.CT.contagens.find((x) => x.id === S.ctId);
+function telaContagem() {
+  const c = ctAtual(); if (!c) return ir("inicio"); const I = c.itens || [], ed = c.situacao === "aberto", adm = S.CT.pode.adm;
+  const itemH = (i) => { const d = i.contado == null ? null : +i.contado - +i.esperado;
+    return '<div class="item" id="ct' + i.k + '"><div class="cab"><b>' + esc(i.nome) + "</b>" + (d != null && Math.abs(d) > 1e-9 ? '<span class="chip ' + (d < 0 ? "al" : "av") + '">' + (d > 0 ? "+" : "") + nfmt(d) + "</span>" : d != null ? '<span class="chip ok">confere</span>' : "") + '</div><p class="nota" style="margin:2px 0 6px">' + esc([i.lote ? "lote " + i.lote : "sem lote", i.validade ? "vence " + dataBr(i.validade) : "", i.extra ? "acrescentado na contagem" : "", d != null || !ed ? "no sistema " + nfmt(i.esperado) + " " + plural(i.esperado, i.unidade) : ""].filter(Boolean).join(" · ")) + "</p>" +
+      (ed ? '<label>Contado (' + esc(i.unidade) + ')</label><input type="number" inputmode="decimal" data-ctq="' + i.k + '" value="' + (i.contado == null ? "" : i.contado) + '"><div data-ctjb="' + i.k + '"' + (d != null && Math.abs(d) > 1e-9 ? "" : " hidden") + '><label>Justificativa da diferença</label><input type="text" data-ctj="' + i.k + '" value="' + esc(i.just || "") + '" placeholder="Ex.: uso sem registro, avaria não lançada"></div>'
+        : '<p class="nota" style="margin:0">Contado: <b>' + (i.contado == null ? "–" : nfmt(i.contado)) + "</b>" + (i.just ? " · " + esc(i.just) : "") + "</p>") + "</div>"; };
+  $("#app").innerHTML = topo("Contagem nº " + c.numero, (c.dados || {}).titulo || "") +
+    '<div class="cx"><p class="nota" style="margin-top:0"><span class="chip ' + SITI[c.situacao][0] + '">' + SITI[c.situacao][1] + "</span> " + esc(["aberta por " + c.por, new Date(c.criado).toLocaleDateString("pt-BR"), c.aprovado_por ? "fechada por " + c.aprovado_por : ""].filter(Boolean).join(" · ")) + "</p>" +
+      ((c.dados || {}).devolvida && ed ? '<p class="nota" style="color:#8A1D14">Devolvida para conferir: ' + esc(c.dados.devolvida.motivo) + "</p>" : "") +
+      (ed ? '<div class="bts2"><button class="btn cara" data-a="ctLer">Ler os códigos</button><button class="btn sec" data-a="ctMais">Acrescentar material</button></div><p class="nota">Leia o código da embalagem ou da etiqueta do lote e digite só a quantidade contada.</p>' : "") + "</div>" +
+    '<div class="cx">' + I.map(itemH).join("") + "</div>" +
+    (ed ? '<div class="bts2"><button class="btn sec" data-a="ctSalvar">Salvar</button><button class="btn" data-a="ctConcluir">Concluir a contagem</button></div><div class="bts1"><button class="btn sec" data-a="ctExcluir">Excluir esta contagem</button></div>' : "") +
+    (c.situacao === "aguardando" && adm ? '<div class="bts2"><button class="btn sec" data-a="ctDevolver">Devolver para conferir</button><button class="btn" data-a="ctAprovar">Aprovar os ajustes</button></div>' : "") +
+    (c.situacao === "aguardando" && !adm ? '<p class="nota">As diferenças esperam a aprovação do administrador.</p>' : "");
+}
+function lerContagem() { const c = ctAtual(); return (c.itens || []).filter((i) => $('[data-ctq="' + i.k + '"]')).map((i) => ({ k: i.k, contado: $('[data-ctq="' + i.k + '"]').value === "" ? "" : +String($('[data-ctq="' + i.k + '"]').value).replace(",", "."), just: ($('[data-ctj="' + i.k + '"]') || {}).value || "" })); }
+async function salvarContagem(extras) { const r = await ins("insContagemSalvar", S.ctId, lerContagem(), extras || []); ctAtual().itens = r.itens; return r; }
+
+/* ── Relatórios (etapa 6): na hora, em Excel e PDF (A4 no papel timbrado e celular em página única) ── */
+const RELS = [["estoque", "Estoque por material, local e lote", false], ["consumo", "Consumo por mês e por procedimento", true], ["custo", "Custo de material por procedimento", true], ["perdas", "Perdas por vencimento, avaria e material a mais", true], ["movimentacoes", "Movimentações", true], ["compras", "Compras", true], ["precos", "Histórico de preços", false], ["fornecedores", "Desempenho dos fornecedores", false], ["inventario", "Diferenças de inventário", true]];
+function telaRelatorios() {
+  const hoje = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+  $("#app").innerHTML = topo("Relatórios", "Gerados na hora, em Excel e PDF") +
+    '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="rlDe" value="' + (S.rlDe || hoje.slice(0, 8) + "01") + '"></div><div><label>Até</label><input type="date" id="rlAte" value="' + (S.rlAte || hoje) + '"></div></div><p class="nota">O período vale para os relatórios que dependem de data.</p></div>' +
+    '<div class="cx">' + RELS.map(([k, t, p]) => '<button class="lin" data-a="rel" data-v="' + k + '"><div class="t"><b>' + esc(t) + "</b><small>" + (p ? "No período escolhido" : "Situação de agora") + "</small></div></button>").join("") + "</div>";
+}
+async function abrirRelatorio(k) {
+  S.rlDe = $("#rlDe").value; S.rlAte = $("#rlAte").value; let R; try { R = await ins("insRelatorio", k, S.rlDe, S.rlAte); } catch (e) { return toast(e.message, 6000); } S.REL = R;
+  const tot = R.total ? Object.entries(R.total).map(([a, b]) => '<p class="nota" style="margin:2px 0"><b>' + esc(a) + ":</b> " + esc(String(b).replace(".", ",")) + "</p>").join("") : "";
+  abrirGaveta(R.titulo, '<p class="nota">' + esc(R.sub || "") + " · " + R.linhas.length + (R.linhas.length === 1 ? " linha" : " linhas") + "</p>" + tot + (R.extra ? '<p class="nota">' + esc(R.extra) + "</p>" : "") +
+    '<div class="bts3"><button class="btn" data-a="relXlsx">Excel</button><button class="btn sec" data-a="relPdf" data-v="a4">PDF A4</button><button class="btn sec" data-a="relPdf" data-v="cel">PDF celular</button></div>' +
+    (R.linhas.length ? '<div style="overflow-x:auto;margin-top:12px;border:1px solid var(--areia2);border-radius:10px"><table style="border-collapse:collapse;font-size:12.5px;white-space:nowrap"><tr>' + R.colunas.map((c) => '<th style="text-align:left;padding:6px 8px;background:var(--areia);color:var(--vinho)">' + esc(c) + "</th>").join("") + "</tr>" +
+      R.linhas.slice(0, 100).map((l) => "<tr>" + l.map((v) => '<td style="padding:5px 8px;border-top:1px solid #F0DFEF' + (typeof v === "number" ? ";text-align:right" : "") + '">' + esc(typeof v === "number" ? nfmt(v) : v) + "</td>").join("") + "</tr>").join("") + "</table></div>" + (R.linhas.length > 100 ? '<p class="nota">Aqui aparecem as 100 primeiras linhas. O Excel traz todas.</p>' : "") : '<p class="vazio">Nada no período.</p>'));
+}
+// planilha .xlsx mínima (sem biblioteca), a mesma do Histórico laboratorial
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zip(arquivos) { const enc = new TextEncoder(), loc = [], cen = []; let off = 0;
+  for (const [nome, dado] of arquivos) { const nb = enc.encode(nome), d = enc.encode(dado), crc = crc32(d), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, 0, true); h.setUint16(12, 0x5021, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true); loc.push(new Uint8Array(h.buffer), nb, d);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x5021, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true); cen.push(new Uint8Array(c.buffer), nb); off += 30 + nb.length + d.length; }
+  const tc = cen.reduce((s2, u) => s2 + u.length, 0), fim = new DataView(new ArrayBuffer(22)); fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, arquivos.length, true); fim.setUint16(10, arquivos.length, true); fim.setUint32(12, tc, true); fim.setUint32(16, off, true);
+  const P = [...loc, ...cen, new Uint8Array(fim.buffer)], out = new Uint8Array(P.reduce((s2, u) => s2 + u.length, 0)); let q = 0; for (const u of P) { out.set(u, q); q += u.length; } return out; }
+function xlsx(linhas) { const col = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26)), xe = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const rows = linhas.map((l, r) => '<row r="' + (r + 1) + '">' + l.map((v, c) => v == null || v === "" ? "" : typeof v === "number" ? '<c r="' + col(c) + (r + 1) + '"><v>' + v + "</v></c>" : '<c r="' + col(c) + (r + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + xe(v) + "</t></is></c>").join("") + "</row>").join("");
+  return zip([["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Relatório" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+    ["xl/worksheets/sheet1.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + rows + "</sheetData></worksheet>"]]); }
+function baixar(nome, dados, tipo) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([dados], { type: tipo })); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+const carregarJs = (src) => new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => erro(new Error("Sem internet para gerar o PDF.")); document.head.appendChild(sc); });
+async function pdfRelatorio(R, cel) {
+  const base = (() => { try { return new URL(".", window.parent !== window ? window.parent.location.href : location.href).href; } catch (e) { return ""; } })();
+  if (!window.htmlToImage) await carregarJs(base + "bibliotecas/html-to-image.js"); if (!window.PDFLib) await carregarJs(base + "bibliotecas/pdf-lib.min.js");
+  const F = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", MAX = cel ? 400 : 1500, L = R.linhas.slice(0, MAX), fs = cel ? 10 : R.colunas.length > 8 ? 8.6 : 9.6;
+  const gerado = "Gerado em " + new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const cab = '<div style="font-size:' + (cel ? 18 : 17) + 'px;font-weight:800;color:#7E287F">' + esc(R.titulo) + '</div><div style="font-size:10.5px;color:#6C6C6C;margin:3px 0 10px">' + esc([R.sub, gerado].filter(Boolean).join(" · ")) + "</div>" +
+    (R.total ? Object.entries(R.total).map(([a, b]) => '<div style="font-size:11px;color:#414141;margin-bottom:2px"><b>' + esc(a) + ":</b> " + esc(String(b).replace(".", ",")) + "</div>").join("") : "") + (R.extra ? '<div style="font-size:10.5px;color:#414141;margin:4px 0 8px">' + esc(R.extra) + "</div>" : "") +
+    (R.linhas.length > MAX ? '<div style="font-size:10px;color:#6C6C6C;margin-bottom:6px">O PDF traz as ' + MAX + " primeiras linhas; o Excel traz todas (" + R.linhas.length + ").</div>" : "");
+  const th = "<tr>" + R.colunas.map((c) => '<th style="text-align:left;padding:4px 4px;background:#F5ECF4;color:#7E287F;font-size:' + (fs - 0.6) + 'px;vertical-align:bottom">' + esc(c) + "</th>").join("") + "</tr>";
+  const tr = (l, i) => '<tr style="background:' + (i % 2 ? "rgba(238,219,237,.38)" : "transparent") + '">' + l.map((v) => '<td style="padding:3px 4px;border-bottom:1px solid #F5ECF4;font-size:' + fs + "px;color:#414141;vertical-align:top;word-break:break-word" + (typeof v === "number" ? ";text-align:right;white-space:nowrap" : "") + '">' + esc(typeof v === "number" ? nfmt(v) : v) + "</td>").join("") + "</tr>";
+  const box = document.createElement("div"); box.style.cssText = "position:fixed;left:-20000px;top:0"; document.body.appendChild(box);
+  const pdf = await PDFLib.PDFDocument.create(), bytes = async (u) => (await fetch(u)).arrayBuffer(), foto = async (el, w, h) => pdf.embedPng(await bytes(await htmlToImage.toPng(el, { width: w, height: h, pixelRatio: 2 })));
+  try {
+    if (cel) { const W = 430; box.innerHTML = '<div style="width:' + W + "px;padding:26px 18px 30px;background:#fff;font-family:" + F + ';box-sizing:border-box"><div style="height:34px;margin-bottom:16px"></div>' + cab + '<table style="width:100%;border-collapse:collapse;table-layout:auto">' + th + L.map(tr).join("") + '</table><div style="margin-top:18px;font-size:9px;color:#6C6C6C;text-align:center">CVH - Centro Veterinário de Hemoterapia · (61) 98237-2772 · cvh.vet.br</div></div>';
+      const el = box.firstChild, H = Math.ceil(el.getBoundingClientRect().height), img = await foto(el, W, H), k = 595.28 / W, pg = pdf.addPage([595.28, H * k]); pg.drawImage(img, { x: 0, y: 0, width: 595.28, height: H * k });
+      try { const logo = await pdf.embedPng(await bytes(base + "dea-horizontal.png")), lh = 34 * k; pg.drawImage(logo, { x: 18 * k, y: H * k - 26 * k - lh, width: lh * logo.width / logo.height, height: lh }); } catch (e) {}
+    } else { const W = 794, Hp = 1123, X = 91, TOPO = 168, FIM = 985, CW = W - 2 * X;
+      box.innerHTML = '<div style="width:' + CW + "px;font-family:" + F + '"><div>' + cab + '</div><table style="width:100%;border-collapse:collapse">' + th + L.map(tr).join("") + "</table></div>";
+      const med = box.firstChild, hCab = med.firstChild.getBoundingClientRect().height, trs = [...med.querySelectorAll("tr")], hTh = trs[0].getBoundingClientRect().height, hs = trs.slice(1).map((t) => t.getBoundingClientRect().height);
+      const pags = [[]]; let y = hCab + hTh; hs.forEach((h, i) => { if (y + h > FIM - TOPO && pags[pags.length - 1].length) { pags.push([]); y = hTh; } pags[pags.length - 1].push(i); y += h; });
+      let timb = null; try { timb = await pdf.embedJpg(await bytes(base + "timbrado-a4.jpg")); } catch (e) {}
+      for (let p = 0; p < pags.length; p++) { box.innerHTML = '<div style="position:relative;width:' + W + "px;height:" + Hp + "px;font-family:" + F + ';overflow:hidden"><div style="position:absolute;left:' + X + "px;top:" + TOPO + "px;width:" + CW + 'px">' + (p === 0 ? cab : "") + '<table style="width:100%;border-collapse:collapse">' + th + pags[p].map((i) => tr(L[i], i)).join("") + "</table></div>" +
+          (pags.length > 1 ? '<div style="position:absolute;right:' + X + "px;top:" + (FIM + 8) + 'px;font-size:9px;color:#6C6C6C">' + (p + 1) + " / " + pags.length + "</div>" : "") + "</div>";
+        const img = await foto(box.firstChild, W, Hp), pg = pdf.addPage([595.28, 841.89]); if (timb) pg.drawImage(timb, { x: 0, y: 0, width: 595.28, height: 841.89 }); pg.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); } }
+    baixar(R.titulo + (cel ? " celular" : "") + ".pdf", await pdf.save(), "application/pdf");
+  } finally { box.remove(); }
+}
+
 /* ── cliques ── */
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b && ev.target.id === "veu") return fecharGaveta(); if (!b) return;
@@ -534,6 +636,28 @@ document.addEventListener("click", async (ev) => {
   if (a === "comprar") { fecharGaveta(); return trava(abrirComprar); }
   if (a === "fornecedores") { fecharGaveta(); return trava(abrirFornecedores); }
   if (a === "qualidade") { fecharGaveta(); return trava(() => abrirQualidade()); }
+  if (a === "contar") { fecharGaveta(); return trava(abrirContar); }
+  if (a === "relatorios") { fecharGaveta(); return ir("relatorios"); }
+  if (a === "ctSemana" || a === "ctLocal" || a === "ctCat") { const o = a === "ctSemana" ? { materiais: S.CT.proposta.map((m) => m.id), titulo: "Contagem da semana" } : a === "ctLocal" ? { localId: $("#ctLocal").value, titulo: ($("#ctLocal").selectedOptions[0] || {}).textContent } : { categoria: $("#ctCat").value, titulo: "Categoria " + $("#ctCat").value };
+    if (a === "ctLocal" && !o.localId) return toast("Escolha o local."); if (a === "ctCat" && !o.categoria) return toast("Escolha a categoria.");
+    return trava(async () => { const r = await ins("insContagemAbrir", o); S.CT = await ins("insContagens"); abrirContagem(r.id); }); }
+  if (a === "contagem") return abrirContagem(v);
+  if (a === "ctSalvar") return trava(async () => { await salvarContagem(); toast("Contagem salva."); telaContagem(); });
+  if (a === "ctConcluir") return trava(async () => { await salvarContagem(); const r = await ins("insContagemConcluir", S.ctId); toast(r.situacao === "fechado" ? (r.ajustes ? "Contagem fechada com " + r.ajustes + (r.ajustes === 1 ? " ajuste." : " ajustes.") : "Contagem fechada. Tudo conferiu.") : "Contagem enviada para a aprovação das diferenças.", 6000); S.CT = await ins("insContagens"); await carregar(true); telaContagem(); });
+  if (a === "ctAprovar") return trava(async () => { const r = await ins("insContagemAprovar", S.ctId, true); toast("Ajustes aprovados: " + r.ajustes + ".", 5000); S.CT = await ins("insContagens"); await carregar(true); telaContagem(); });
+  if (a === "ctDevolver") { const m = prompt("O que precisa conferir de novo?") || ""; if (!m.trim()) return; return trava(async () => { await ins("insContagemAprovar", S.ctId, false, m); S.CT = await ins("insContagens"); telaContagem(); toast("Devolvida para conferir."); }); }
+  if (a === "ctExcluir") { if (!confirm("Excluir esta contagem? O que foi digitado nela se perde.")) return; return trava(async () => { await ins("insContagemExcluir", S.ctId); await abrirContar(); toast("Contagem excluída."); }); }
+  if (a === "ctMais") return abrirGaveta("Acrescentar material", '<input type="search" id="ctBusca" placeholder="Buscar o material" autocomplete="off"><div class="sel" id="ctSel"></div>');
+  if (a === "ctAdd") { const [mid, lid] = v.split(":"); const m = mat(mid), l = lid ? (m.lotes || []).find((x) => x.id === lid) : null; return trava(async () => { await salvarContagem([{ materialId: mid, loteId: lid || null, lote: l ? l.lote : "", validade: l ? l.validade : "", esperado: l ? l.saldo : 0 }]); fecharGaveta(); telaContagem(); const it = ctAtual().itens.slice(-1)[0]; const e = $("#ct" + it.k); if (e) { e.scrollIntoView({ block: "center" }); const q = e.querySelector("input"); if (q) q.focus(); } }); }
+  if (a === "ctLer") return lerCodigo("Leia o código da embalagem ou da etiqueta do lote", async (k) => { try { const r0 = await ins("insLer", k), mid = r0.material && r0.material.id, g = r0.gs1 || {}, r = { loteId: /^INS-L-/i.test(k) && r0.lote ? r0.lote.id : null };
+      if (!mid) { bipe(true); return toast("Código sem material cadastrado. Cadastre em Materiais.", 5000); } const c = ctAtual();
+      let it = c.itens.find((i) => i.materialId === mid && ((r.loteId && i.loteId === r.loteId) || (g.lote && i.lote === g.lote))) || (!g.lote && !r.loteId ? c.itens.find((i) => i.materialId === mid) : null);
+      if (!it) { const m = mat(mid), l = r.loteId ? (m.lotes || []).find((x) => x.id === r.loteId) : g.lote ? (m.lotes || []).find((x) => x.lote === g.lote) : null; await salvarContagem([{ materialId: mid, loteId: l ? l.id : null, lote: l ? l.lote : g.lote || "", validade: l ? l.validade : g.validade || "", esperado: l ? l.saldo : 0 }]); it = ctAtual().itens.slice(-1)[0]; }
+      bipe(); $("#camFl").innerHTML = "<b>" + esc(it.nome) + "</b>" + (it.lote ? " · lote " + esc(it.lote) : "") + ". Feche a câmera e digite a quantidade.";
+    } catch (e) { bipe(true); toast(e.message, 5000); } }, true);
+  if (a === "rel") return trava(() => abrirRelatorio(v));
+  if (a === "relXlsx") { const R = S.REL; baixar(R.titulo + ".xlsx", xlsx([[R.titulo], [R.sub || ""], []].concat([R.colunas], R.linhas, R.total ? [[]].concat(Object.entries(R.total)) : [], R.extra ? [[], [R.extra]] : [])), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); return toast("Planilha baixada."); }
+  if (a === "relPdf") return trava(async () => { toast("Gerando o PDF…", 15000); await pdfRelatorio(S.REL, v === "cel"); toast("PDF pronto."); });
   if (a === "insp") return abrirInspecao(v);
   if (a === "ipResp") { const [cid, r] = v.split(":"); S.insp.resp[cid] = S.insp.resp[cid] === r ? "" : r; const y = $("#gvC").scrollTop; pintarCrit(); $("#gvC").scrollTop = y; return; }
   if (a === "ipFoto") return pedirFoto((u) => { S.insp.fotos[v] = u; const y = $("#gvC").scrollTop; pintarCrit(); $("#gvC").scrollTop = y; });
@@ -664,6 +788,8 @@ async function ligarItem(n, mid) {
 }
 // busca pelo nome e leitor USB no Peguei
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "ctBusca") { const q = semAc(ev.target.value); $("#ctSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 10).map((m) => '<button data-a="ctAdd" data-v="' + m.id + ':"><b>' + esc(m.nome) + "</b><small>Sem lote ou lote novo</small></button>" + (m.lotes || []).filter((l) => l.lote).map((l) => '<button data-a="ctAdd" data-v="' + m.id + ":" + l.id + '"><b>' + esc(m.nome) + " · lote " + esc(l.lote) + "</b><small>" + (l.validade ? "vence " + dataBr(l.validade) : "") + "</small></button>").join("")).join(""); return; }
+  if (ev.target.dataset && ev.target.dataset.ctq) { const c = ctAtual(), it = c && c.itens.find((i) => i.k === +ev.target.dataset.ctq); if (it) { const v = ev.target.value === "" ? null : +String(ev.target.value).replace(",", "."), d = v == null ? 0 : v - +it.esperado; const jb = $('[data-ctjb="' + it.k + '"]'); if (jb) jb.hidden = !(v != null && Math.abs(d) > 1e-9); } return; }
   if (ev.target.id === "pdBusca") { const q = semAc(ev.target.value); $("#pdSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 12).map((m) => '<button data-a="pdAdd" data-v="' + m.id + '"><b>' + esc(m.nome) + "</b><small>" + esc(m.categoria || "") + "</small></button>").join(""); return; }
   if (ev.target.id === "pgBusca") { const q = semAc(ev.target.value); $("#pgSel").innerHTML = q.length < 2 ? "" : S.D.materiais.filter((m) => semAc(m.nome + " " + m.categoria).includes(q)).slice(0, 12).map((m) => '<button data-a="pgEscolher" data-v="' + m.id + '"><b>' + esc(m.nome) + "</b><small>" + nfmt(m.disponivel) + " " + esc(m.unidade) + " disponível</small></button>").join("") || '<p class="vazio">Nenhum material com esse nome.</p>'; }
 });
