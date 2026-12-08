@@ -618,7 +618,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261208154546">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261208154735">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1916,7 +1916,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208154546';
+  var VERSAO = '20261208154735';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11667,6 +11667,15 @@ function agendarOrcTx() { clearTimeout(E.orcTimer); E.orcTimer = setTimeout(() =
 function descarregarOrcTx() { if (E.orcTimer) { clearTimeout(E.orcTimer); E.orcTimer = null; orcTx('calculado'); } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) descarregarOrcTx(); });
 window.addEventListener('pagehide', descarregarOrcTx);
+// cálculo de um paciente com orçamento arquivado (Plínio, 08/12/2026): pergunta se volta ao arquivado ou segue com o novo
+function perguntarArquivado(novoId, A) {
+  abrirFolha('Orçamento arquivado', '<p>' + esc(A.paciente || 'Este paciente') + ' tem um orçamento arquivado' + (A.em ? ' em ' + br(String(A.em).slice(0, 10)) : '') + '. Deseja retornar ao orçamento que foi arquivado?</p><div class="fx-bts"><button class="btn sec2" id="arqNovo">Não, novo orçamento</button><button class="btn" id="arqVolta">Retornar ao arquivado</button></div>', c => {
+    c.querySelector('#arqNovo').onclick = () => fecharFolha();
+    c.querySelector('#arqVolta').onclick = async ev => { const b = ev.currentTarget; b.disabled = true;
+      try { const o = await api('fxOrcDesarquivar', E.sessao, A.id, { substituir: novoId }); E.orc = [o].concat((E.orc || []).filter(x => x.id !== o.id)); fecharFolha(); toast('Orçamento ' + A.id + ' desarquivado.', 5000); retomarOrc(o.id); }
+      catch (e) { b.disabled = false; toast(e.message, 6000); } };
+  });
+}
 function orcTx(acao) {
   if (acao !== 'calculado') { clearTimeout(E.orcTimer); E.orcTimer = null; }
   const T = E.tx; if (!T) return; const r = calcComp(T); if (!r) return;
@@ -11681,7 +11690,7 @@ function orcTx(acao) {
   const o = { id: T.orcId || '', comp: T.comp, modo: T.comp === 'CH' ? (T.chModo === 'cirurgia' ? 'cirurgia' : 'transfusao') : T.sit, esp: T.esp, peso: T.peso, htAtual: T.comp === 'CH' ? htUsado(T) : '', htDesejado: T.comp === 'CH' ? (T.chModo !== 'cirurgia' ? T.des : T.resDes || '') : '', vol: r.vol != null ? Math.round(r.vol) : null, unidades: r.n != null ? r.n : null, paciente: pac, receptor: T.receptor || '', atendimento: at, semBolsa: !!E.txSemBolsa, acao, clinica: T.clinica || '', calc: T, hemo: Object.assign({}, numTx(htUsado(T)) != null ? { ht: numTx(htUsado(T)) } : {}, numTx(T.hb) != null ? { hb: numTx(T.hb) } : {}, numTx(T.plq) != null ? { plaquetas: numTx(T.plq) } : {}, numTx(T.tp) != null ? { tp: numTx(T.tp) } : {}, numTx(T.ttpa) != null ? { ttpa: numTx(T.ttpa) } : {}, numTx(T.fib) != null ? { fibrinogenio: numTx(T.fib) } : {}, T.hemo || {}) };
   const hA = T.hemoArq && !T.hemoArq.salvo ? T.hemoArq : null; if (hA) o.hemoArq = { b64: hA.b64, nome: hA.nome, mime: hA.mime };
   { const m = $('#txMsg'); if (m && m.value.trim()) o.msgCalculo = m.value; }
-  T.orcPend = api('estOrcamentoSalvar', E.sessao, o).then(x => { if (x && x.id) T.orcId = x.id; if (hA) { hA.salvo = true; if (x && x.id) hemoLerTudo(x.id, hA, T.esp); } }).catch(() => {}).finally(() => { T.orcPend = null; });
+  T.orcPend = api('estOrcamentoSalvar', E.sessao, o).then(x => { if (x && x.id) T.orcId = x.id; if (x && x.arquivadoIgual && T.orcArqVisto !== x.arquivadoIgual.id) { T.orcArqVisto = x.arquivadoIgual.id; setTimeout(() => perguntarArquivado(x.id, x.arquivadoIgual), 0); } if (hA) { hA.salvo = true; if (x && x.id) hemoLerTudo(x.id, hA, T.esp); } }).catch(() => {}).finally(() => { T.orcPend = null; });
 }
 // hemograma guardado com o cálculo: a IA lê o laudo inteiro (todos os números e o cabeçalho) e completa o orçamento e a OS,
 // para a requisição e o cadastro já irem preenchidos (Plínio, 07/12/2026). Roda em segundo plano e não trava o cálculo.
@@ -11725,7 +11734,7 @@ function pintarOrcamentos() {
     const qual = [d.comp + (d.vol ? ' ' + d.vol + ' mL' : d.unidades ? ' ' + d.unidades + ' un.' : ''), feito, d.esp, d.peso ? String(d.peso).replace('.', ',') + ' kg' : '', d.htAtual ? 'Ht ' + d.htAtual + '%' : '', d.semBolsa ? 'sem bolsa suficiente no estoque' : ''].filter(Boolean).join(' · ');
     return '<div class="venc orc" style="cursor:default"><div class="t"><b>' + esc(d.paciente || o.at_paciente || 'Paciente não informado') + '</b> ' + tag + '<small>' + esc(String(quando.getDate()).padStart(2, '0') + '/' + String(quando.getMonth() + 1).padStart(2, '0') + ' · ' + qual + (o.atendimento ? ' · atendimento ' + o.atendimento : '') + (d.por ? ' · ' + d.por : '') + (o.receptor ? ' · receptor ' + ((((E.rec || []).find(r => r.id === o.receptor) || {}).dados || {}).nome || 'associado') : '')) + '</small></div>' +
       '<div class="mini-bts">' + (x.s === 'aberto' && !(o.atendimento && o.at_etapa) ? '<button class="mini" data-acao="orc-fim" data-id="' + o.id + '" data-v="virou">Virou transfusão</button>' + Object.entries(ORC_MOT).map(([k, t]) => '<button class="mini" data-acao="orc-fim" data-id="' + o.id + '" data-v="' + k + '">' + t + '</button>').join('') : '') +
-      '<button class="mini" data-acao="orc-retomar" data-id="' + o.id + '">' + (o.atendimento && o.at_etapa ? 'Abrir o cálculo e o atendimento' : 'Retomar o cálculo') + '</button>' +
+      ((o.dados || {}).arquivado && o.situacao === 'perdido' ? '<button class="mini" data-acao="orc-desarquivar" data-id="' + o.id + '">Desarquivar</button>' : '<button class="mini" data-acao="orc-retomar" data-id="' + o.id + '">' + (o.atendimento && o.at_etapa ? 'Abrir o cálculo e o atendimento' : 'Retomar o cálculo') + '</button>') +
       (!o.receptor ? '<button class="mini" data-acao="orc-associar" data-id="' + o.id + '">Associar ao receptor já cadastrado</button>' : '') + (x.s === 'virou' && !o.receptor ? '<button class="mini" data-acao="orc-receptor" data-id="' + o.id + '">Cadastrar o receptor</button>' : '') + (x.s !== 'aberto' && !(o.atendimento && o.at_etapa) ? '<button class="mini" data-acao="orc-fim" data-id="' + o.id + '" data-v="aberto">Voltar para em aberto</button>' : '') + (E.u && E.u.permissoes.includes('admin') ? '<button class="mini" data-acao="orc-excluir" data-id="' + o.id + '">Excluir</button>' : '') + '</div></div>'; };
   const fk = E.orcFiltroAtivo ? (E.orcFiltro || '') : '', L0 = fk ? L.filter(o => { const x = situOrc(o); return fk === 'virou' || fk === 'aberto' ? x.s === fk : x.s === 'perdido' && (ORC_MOT[x.m] ? x.m : 'outro') === fk; }) : L;
   const bq = semAc(E.orcBusca || '').trim(), vis = bq ? L0.filter(o => { const d = o.dados || {}; return semAc([d.paciente, o.at_paciente, o.atendimento, o.at_destino, d.clinica, d.por, o.id, d.esp].join(' ')).includes(bq); }) : L0;
@@ -15494,6 +15503,8 @@ const ACOES = {
   'orc-voltar-rel': () => { E.orcFiltroAtivo = false; telaRelatorios(); },
   'orc-fim': b => desfechoOrc(b.dataset.id, b.dataset.v),
   'orc-retomar': b => retomarOrc(b.dataset.id),
+  'orc-desarquivar': async b => { if (!confirm('Desarquivar o orçamento ' + b.dataset.id + '? Ele volta para em aberto e o atendimento volta para a etapa em que estava. A bolsa liberada no arquivamento precisa ser escolhida de novo.')) return; b.disabled = true;
+    try { const o = await api('fxOrcDesarquivar', E.sessao, b.dataset.id), v = (E.orc || []).find(x => x.id === o.id) || {}; E.orc = [Object.assign({}, v, o)].concat((E.orc || []).filter(x => x.id !== o.id)); toast('Orçamento desarquivado.', 4000); retomarOrc(o.id); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'orc-excluir': async b => { if (!confirm('Excluir este orçamento? Ele some da lista e dos relatórios. Se já tiver atendimento, o atendimento também é excluído e a bolsa reservada volta a ficar disponível.')) return; try { await api('fxAtExcluir', E.sessao, { orcamento: b.dataset.id }); E.orc = (E.orc || []).filter(x => x.id !== b.dataset.id); E.orcRel = null; pintarOrcamentos(); toast('Orçamento excluído.'); } catch (e) { toast(e.message, 6000); } },
   // associa o orçamento a um receptor que já existe (os parecidos com o nome do paciente primeiro)
   'orc-associar': async b => { const o = (E.orc || []).find(x => x.id === b.dataset.id) || {}, d = o.dados || {}, nome = semAc(d.paciente || o.at_paciente || '');
