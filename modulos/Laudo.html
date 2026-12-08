@@ -3440,7 +3440,7 @@ function aplicarFitaDea(r, fonte) {
 // fita do Coombs inteira: recorte da foto real, endireitado, do começo do cabo ao fim da membrana, sem reconstruir nem clarear (Plínio, 08/12/2026)
 function recortarFitaReal(r, fonte) {
   fonte = r.fonte || fonte; const g = r.fita, P = FITA_P;
-  const ini = g.sC - (P.ini + P.cabo) * g.U - 0.1 * g.U, fim = Math.max(g.sC + P.fim * g.U, g.sFim) + 0.1 * g.U, alt = g.h * 1.06;
+  const ini = g.sC - (P.ini + P.cabo) * g.U - 1.2 * g.U, fim = Math.max(g.sC + P.fim * g.U, g.sFim) + 1.5 * g.U, alt = g.h * 0.98;
   const nw = fonte.naturalWidth || fonte.width, fw = Math.min(2600, nw), fh = Math.round((fonte.naturalHeight || fonte.height) * fw / nw), esc = fw / 900;
   const fc = document.createElement("canvas"); fc.width = fw; fc.height = fh; const fx = fc.getContext("2d"); fx.drawImage(fonte, 0, 0, fw, fh); const fp = fx.getImageData(0, 0, fw, fh).data;
   const passo = Math.max(0.25, 1 / esc), W = Math.round((fim - ini) / passo), H = Math.max(20, Math.round(alt / passo)), cs = 1 / g.k, sn = g.m / g.k;
@@ -3451,7 +3451,14 @@ function recortarFitaReal(r, fonte) {
     for (let c = 0; c < 3; c++) { const i = (y0 * fw + x0) * 4 + c; D[o + c] = (fp[i] * (1 - ax) + fp[i + 4] * ax) * (1 - ay) + (fp[i + fw * 4] * (1 - ax) + fp[i + fw * 4 + 4] * ax) * ay; }
     D[o + 3] = 255;
   }
-  cx.putImageData(img, 0, 0); return { url: cv.toDataURL("image/jpeg", 0.92), w: W, h: H };
+  cx.putImageData(img, 0, 0);
+  // nada sobrando nas bordas (Plínio, 08/12/2026): começa no primeiro ponto do cabo verde e termina no fim da membrana rosada
+  const col = (u) => { let r = 0, gg = 0, b = 0, n = 0; for (let v = Math.round(H * 0.25); v < Math.round(H * 0.75); v++) { const o = (v * W + u) * 4; r += D[o]; gg += D[o + 1]; b += D[o + 2]; n++; } return [r / n, gg / n, b / n]; };
+  const uC = Math.round((g.sC - ini) / passo); let esq = 0, dir = W - 1;
+  for (let u = 0; u < uC; u++) { const [r, gg] = col(u); if (gg - r > 30) { esq = u; break; } }
+  for (let u = uC, fora = 0; u < W; u++) { const [r, gg] = col(u); if (r - gg > 25 && r > 110) { dir = u; fora = 0; } else if (++fora > Math.max(3, Math.round(0.15 * g.U / passo))) break; }
+  const L = Math.max(10, dir - esq + 1), out = document.createElement("canvas"); out.width = L; out.height = H; out.getContext("2d").drawImage(cv, esq, 0, L, H, 0, 0, L, H);
+  return { url: out.toDataURL("image/jpeg", 0.92), w: L, h: H };
 }
 // fita do Coombs (DAT) como a do DEA 1 (Plínio, 08/12/2026): a foto vai inteira, o painel acha a fita, lê o resultado e desenha só a fita
 const FITA_COOMBS = { r: null, fonte: null };
