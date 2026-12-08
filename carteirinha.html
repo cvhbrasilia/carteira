@@ -618,7 +618,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208232450">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208232823">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1916,7 +1916,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208232450';
+  var VERSAO = '20261208232823';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11334,9 +11334,13 @@ async function telaFx(id) {
   const res = R.reservadas.find(x => x.id === d.bolsaPre) || R.reservadas.find(x => !R.bolsaPre2 || x.id !== R.bolsaPre2.id) || R.reservadas[0], bp = R.bolsaPre, frFeito = ((d.calculo || {}).fracao || {});
   // fracionar: o previsto no orçamento ou, se a bolsa reservada for outra, sempre que sobrarem 40 mL ou mais do volume calculado
   const frO = (d.pedido || {}).fracionar, nec5 = Math.ceil((+d.volume || 0) / 5) * 5;
-  const frP = frO && (!res || res.id === frO.mae) ? frO : res && nec5 > 0 && !/-F\d+$/.test(res.id) && Math.round(+res.volume_ml) - nec5 >= 40 ? { mae: res.id, vol: nec5 } : frFeito.id ? { mae: frFeito.de || '', vol: nec5 } : null;
+  let frP = frO && (!res || res.id === frO.mae) ? frO : res && nec5 > 0 && !/-F\d+$/.test(res.id) && Math.round(+res.volume_ml) - nec5 >= 40 ? { mae: res.id, vol: nec5 } : frFeito.id ? { mae: frFeito.de || '', vol: nec5 } : null;
+  // o volume decidido chega no fracionamento (Plínio, 08/12/2026): bolsa trocada no orçamento ("até 100 mL") limita o volume; senão, o cálculo da HemoCalculadora com a margem
+  const limOrc = Math.min(...(d.itensOrcamento || []).filter(x => !x.removido && (x.fixo || x.marcado) && /concentrado de hem|sangue total|plasma/i.test(String(x.nome || ''))).map(x => +((String(x.nome).match(/até\s*(\d+)\s*mL/i) || [])[1]) || Infinity));
+  if (frP && isFinite(limOrc) && limOrc < +frP.vol) frP = Object.assign({}, frP, { vol: limOrc, origem: 'orçamento até ' + limOrc + ' mL' });
+  else if (frP) frP = Object.assign({}, frP, { origem: (+d.volume > 0 ? 'cálculo da HemoCalculadora: ' + Math.round(+d.volume) + ' mL' + (+frP.vol > Math.round(+d.volume) ? ' + ' + (+frP.vol - Math.round(+d.volume)) + ' mL de margem' : '') : 'dose e margem da HemoCalculadora') });
   // fracionamento previsto no orçamento (bolsa mãe cheia): separar o volume calculado antes de liberar; o restante volta ao estoque
-  const frAviso = !frP || d.liberadaFx ? '' : res && res.id === frP.mae && !frFeito.id ? '<p class="nota"><b>Fracionar antes de liberar.</b> Separar cerca de ' + frP.vol + ' mL desta bolsa ' + fxDoDa(((d.pedido || {}).paciente || {}).sexo, a.paciente || 'paciente') + '. O restante volta ao estoque.</p><div class="fx-bts"><button class="btn sec2" data-acao="fx-trocar-ver">Trocar a bolsa</button><button class="btn" data-acao="fx-frac" data-v="' + esc(frP.mae) + '" data-vol="' + frP.vol + '">Fracionar a bolsa</button></div>' :
+  const frAviso = !frP || d.liberadaFx ? '' : res && res.id === frP.mae && !frFeito.id ? '<p class="nota"><b>Fracionar antes de liberar.</b> Separar cerca de ' + frP.vol + ' mL desta bolsa ' + fxDoDa(((d.pedido || {}).paciente || {}).sexo, a.paciente || 'paciente') + ' (' + esc(frP.origem || '') + '). O restante volta ao estoque.</p><div class="fx-bts"><button class="btn sec2" data-acao="fx-trocar-ver">Trocar a bolsa</button><button class="btn" data-acao="fx-frac" data-v="' + esc(frP.mae) + '" data-vol="' + frP.vol + '" data-orig="' + esc(frP.origem || '') + '">Fracionar a bolsa</button></div>' :
     frFeito.id && res && res.id === frFeito.id ? '<p class="nota">Fração de ' + esc(frFeito.de || frP.mae) + ' ✓</p>' : '';
   const cardB = '<section class="cartao fx-c' + (res ? ' ok' : '') + '"><h3>Bolsa</h3>' +
     (res ? '<p><b>' + esc(res.id) + ' · ' + Math.round(res.volume_ml) + ' mL</b>' + (res.local && res.local !== 'CVH' ? ' <span class="chip-inte">' + esc(String(res.local).toUpperCase()) + '</span>' : '') + ' · ' + (R.remessa && R.remessa.situacao !== 'preparo' ? 'saiu do CVH' : d.liberadaFx ? 'liberada ✓' : 'reservada ✓') + '<br><small>' + esc([res.tipagem, 'vence ' + br(String(res.validade).slice(0, 10))].filter(Boolean).join(' · ')) + '</small></p>' + frAviso + (d.liberadaFx || /fx-frac/.test(frAviso) ? '' : '<button class="mini" data-acao="fx-trocar-ver">Trocar a bolsa</button>') :
@@ -15474,7 +15478,7 @@ const ACOES = {
     if (v === 'entregue' && !confirm('A bolsa chegou à clínica? O atendimento continua aberto e só será encerrado depois de confirmar que a bolsa foi transfundida.')) return;
     if (v === 'concluir' && !confirm('A bolsa foi transfundida? O atendimento será encerrado, sai da lista de atendimentos abertos e continua no módulo Transfusão.')) return; b.disabled = true;
     try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: v }); E.txEst = null; if (v === 'concluir') { toast('Atendimento encerrado. Ele continua no módulo Transfusão, em Encerradas.', 6000); telaHome(); } else { if (v === 'entregue') toast('Entrega concluída. O atendimento continua aberto até a transfusão.', 6000); telaFx(E.fxAt); } } catch (e) { toast(e.message, 7000); b.disabled = false; } },
-  'fx-frac': b => { const a = E.fxR.a, fr = ((a.dados || {}).pedido || {}).fracionar || {}; E.fxVolta = a.id; E.fxVoltaNome = a.paciente || ''; E.fracAbrir = { unidade: b.dataset.v, volume: +b.dataset.vol || fr.vol, atendimento: a.id, paciente: a.paciente }; const k = pode('estoque') || pode('admin') ? 'estoque' : 'producao'; E.modulo = k; abrirModulo(k); },
+  'fx-frac': b => { const a = E.fxR.a, fr = ((a.dados || {}).pedido || {}).fracionar || {}; E.fxVolta = a.id; E.fxVoltaNome = a.paciente || ''; E.fracAbrir = { unidade: b.dataset.v, volume: +b.dataset.vol || fr.vol, atendimento: a.id, paciente: a.paciente, origem: b.dataset.orig || '' }; const k = pode('estoque') || pode('admin') ? 'estoque' : 'producao'; E.modulo = k; abrirModulo(k); },
   'fx-embalar': () => {
     // o responsável pagou o equipo: antes de embalar e mandar a bolsa, confirma que o equipo vai junto
     const a0 = E.fxR.a, d0 = a0.dados || {};
