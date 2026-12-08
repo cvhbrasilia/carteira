@@ -618,7 +618,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261208234432">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261208235011">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1916,7 +1916,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208234432';
+  var VERSAO = '20261208235011';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11594,7 +11594,7 @@ async function laudoDoPedido(id, tipo, bolsas, extra) {
 async function provasAfazer() {
   let d; try { d = await estoqueTx(true); } catch (_) { return; } const box = $('#ldAfazer'); if (!box) return;
   const L = (d.atendimentos || []).filter(a => { const p = (a.dados || {}).pedido; if (!p || ['cancelado', 'concluido', 'entregue', 'retirada'].includes(a.etapa)) return false;
-    const quer = (p.testes || []).includes('prova') || (p.bolsas || []).some(b => b.componente === 'CH'), feito = ((a.dados || {}).resultados || []).some(r => /compatib/i.test(r.titulo || ''));
+    const quer = (p.testes || []).includes('prova') || (p.bolsas || []).some(b => b.componente === 'CH'), feito = ((a.dados || {}).resultados || []).some(r => /compatib/i.test(r.titulo || '')) || !!(((a.dados || {}).testesFx || {}).prova);
     return quer && !feito && Date.now() - new Date(a.criado) < 5 * 864e5; });
   if (!L.length) { box.hidden = true; return; }
   const situ = a => { const m = a.amostra || {}; return m.chegouEm ? 'amostra chegou ' + hmTx(m.chegouEm) : m.saiuEm ? 'amostra em trânsito desde ' + hmTx(m.saiuEm) : m.chamadoEm ? 'Uber/motoboy na Intensivet' : m.caminhoEm ? 'Uber/motoboy a caminho' : m.buscar === false ? 'amostra no CVH' : 'aguardando amostra'; };
@@ -12303,12 +12303,18 @@ async function salvarLaudoReceptor(o) {
   // o laudo da IDEXX que deu origem fica como feito (senão volta a pedir o laudo)
   if (E.ponte && E.ponte.pdfLab && E.ponte.pdfLab.labId) { for (const lid of (o.labIds && o.labIds.length ? o.labIds : [E.ponte.pdfLab.labId])) { try { await api('laboratorioMarcar', E.sessao, lid, { situacao: 'feito', registroId: salvo.id }); } catch (_) {} } }
   if (E.ldrJuntar && E.ldrJuntar.arquivar && o.comTipagem) { const ar = E.ldrJuntar.arquivar; E.ldrJuntar = null; try { await api('ldrArquivar', E.sessao, ar); } catch (_) {} }
-  const FL = E.fxLaudo; if (FL && o.pedidoId === FL.id) {
-    const teste = o.tipo === 'compat' ? 'prova' : o.tipo === 'tipagem' || o.tipo === 'coombs' ? o.tipo : FL.teste;
-    await api('fxAtArquivo', E.sessao, FL.id, { b64: o.a4.b64, nome: o.a4.nome, mime: 'application/pdf', tipo: 'laudo', regId: salvo.id });
-    await api('fxAtTeste', E.sessao, FL.id, { acao: 'laudo', teste, codigo: (o.dados || {}).codigo || '', regId: salvo.id });
+  // laudo de um atendimento do fluxo novo feito pelo Painel de laudos (sem vir do atendimento): também vai para a OS e marca o teste (Plínio, 08/12/2026)
+  const FL = E.fxLaudo, viaFx = !!(FL && o.pedidoId === FL.id); let fxId = viaFx ? FL.id : '';
+  if (!fxId && o.pedidoId) { try { const R0 = await api('fxAtendimento', E.sessao, o.pedidoId); if (R0 && R0.a && ((R0.a.dados || {}).fluxo === 1)) fxId = o.pedidoId; } catch (_) {} }
+  const testeFx = o.tipo === 'compat' ? 'prova' : o.tipo === 'tipagem' || o.tipo === 'coombs' ? o.tipo : viaFx ? FL.teste : '';
+  if (fxId && testeFx) {
+    const teste = testeFx;
+    await api('fxAtArquivo', E.sessao, fxId, { b64: o.a4.b64, nome: o.a4.nome, mime: 'application/pdf', tipo: 'laudo', regId: salvo.id });
+    await api('fxAtTeste', E.sessao, fxId, { acao: 'laudo', teste, codigo: (o.dados || {}).codigo || '', regId: salvo.id });
     // tipagem feita no mesmo laudo da prova: marca as duas
-    if (teste === 'prova' && o.comTipagem) await api('fxAtTeste', E.sessao, FL.id, { acao: 'laudo', teste: 'tipagem', codigo: (o.dados || {}).codigo || '', regId: salvo.id });
+    if (teste === 'prova' && o.comTipagem) await api('fxAtTeste', E.sessao, fxId, { acao: 'laudo', teste: 'tipagem', codigo: (o.dados || {}).codigo || '', regId: salvo.id });
+  }
+  if (viaFx) {
     setTimeout(() => { E.fxVolta = null; E.fxLaudo = null; E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = 'fx'; E.txEst = null; toast('Laudo salvo e guardado na OS.', 5000); telaFx(FL.id); }, 300);
   }
   // laudo de receptor vai para a conferência do RT (ou do administrador) antes do envio
