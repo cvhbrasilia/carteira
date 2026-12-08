@@ -3662,7 +3662,7 @@ init();
       const box = $("#acFotoBox"); if (!box) return; box.hidden = false; const pb = $("#plaFotoBox"); if (pb) pb.hidden = false;
       const v = $("#acFotoVer"), f = S.acFoto, fs = S.acFotos || {};
       // cada foto aparece no seu quadro (cartão de gel aqui, plasma no quadro do plasma); a folha ACD com as duas fica guardada para abrir
-      const mini = (k, alt) => acLocal["u" + k] ? `<img src="${acLocal["u" + k]}" alt="${alt}" style="max-width:100%;max-height:260px;border-radius:8px;border:1px solid #EADFD3;display:block">` : "";
+      const mini = (k, alt) => acLocal["u" + k] ? `<img src="${acLocal["u" + k]}" alt="${alt}" title="Toque para refazer o recorte" style="max-width:100%;max-height:260px;border-radius:8px;border:1px solid #EADFD3;display:block;cursor:pointer">` : "";
       v.innerHTML = mini("gel", "Foto do cartão de gel") + (f && f.id ? `<button type="button" class="btn" id="acFotoAbrir" style="margin-top:6px">Ver a folha ACD</button>` : "");
       const vp = $("#plaFotoVer"); if (vp) vp.innerHTML = mini("pla", "Foto do plasma");
       for (const k of ["gel", "pla"]) if (fs[k] && !acLocal["u" + k] && !acLocal["c" + k]) { acLocal["c" + k] = 1; imgDe(k).then((im) => { if (im) { acLocal["u" + k] = im.src; acFotoPintar(); } }); }
@@ -3765,24 +3765,42 @@ init();
       c.fillStyle = "#7A6A63"; c.font = "24px 'Proza Libre', Georgia, serif"; c.fillText("CVH · uso interno", W - pad, y + 102);
       return blobJpg(cv);
     }
+    // foto original guardada junto (Plínio, 08/12/2026): tocar na foto reabre o recorte na original para melhorar
+    async function originalDe(k) {
+      if (acLocal["f" + k]) return acLocal["f" + k];
+      const x = (S.acFotos || {})[k]; if (!x || !x.orig) return null;
+      try { const r = await ponte("lerPdf", x.orig), b = atob(r.base64), u8 = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i); const f = new File([u8], "original.jpg", { type: "image/jpeg" }); acLocal["f" + k] = f; return f; } catch (e) { return null; }
+    }
+    document.addEventListener("click", async (ev) => {
+      const im = ev.target.closest && ev.target.closest("#plaFotoVer img, #acFotoVer img"); if (!im) return;
+      const k = im.closest("#plaFotoVer") ? "pla" : "gel", f = await originalDe(k);
+      if (!f) { toast("Esta foto foi guardada antes de a original ficar salva. Para refazer o recorte, use Trocar a foto."); return; }
+      fotoAc(k, f, true);
+    });
     document.addEventListener("change", async (ev) => {
       const id = ev.target && ev.target.id; if (id !== "acFotoGel" && id !== "acFotoPla") return; const k = id === "acFotoGel" ? "gel" : "pla";
       const file = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (!file) return;
+      fotoAc(k, file, false);
+    });
+    async function fotoAc(k, file, refazer) {
       if ((!S.numero && !S.clinico) || !S.animal) { toast(S.clinico ? "Preencha o nome do animal antes das fotos, para a etiqueta sair completa." : "Preencha o número da doação e o nome do animal antes das fotos, para a etiqueta sair completa."); return; }
       const tx = $(k === "gel" ? "#acFotoGelTx" : "#acFotoPlaTx"); tx.textContent = "Guardando...";
       try {
         const tr = await tratarFoto(k, file); if (!tr) { acFotoPintar(); return; }
-        const bl = tr.blob; acLocal[k] = bl; acLocal["u" + k] = tr.url;
+        const bl = tr.blob; acLocal[k] = bl; acLocal["u" + k] = tr.url; acLocal["f" + k] = file;
+        // a original vai junto, uma vez por foto nova (o recorte refeito usa a mesma)
+        let orig = refazer ? ((S.acFotos || {})[k] || {}).orig || "" : "";
+        if (!orig) { try { const ro = await ponte("acFoto", { nome: (k === "gel" ? "ACD gel original " : "ACD plasma original ") + (S.clinico ? "atendimento" : S.numero) + " " + S.animal + ".jpg", b64: b64De(new Uint8Array(await file.arrayBuffer())) }); orig = ro.id; } catch (_) {} }
         // o tubo do plasma entra na ficha (triagem laboratorial); ficha assinada pede assinatura de novo
         if (k === "pla") { S.plasmaImg = await tuboPequeno(tr.url); touched("plasmaImg"); syncAll(); }
         if (k === "gel") { S.gelImg = await tuboPequeno(tr.url); touched("gelImg"); syncAll(); }
         const r1 = await ponte("acFoto", { nome: (k === "gel" ? "ACD gel " : "ACD plasma ") + (S.clinico ? "atendimento" : S.numero) + " " + S.animal + ".jpg", b64: b64De(new Uint8Array(await bl.arrayBuffer())) });
-        S.acFotos = Object.assign({}, S.acFotos || {}, { [k]: { id: r1.id } });
+        S.acFotos = Object.assign({}, S.acFotos || {}, { [k]: Object.assign({ id: r1.id }, orig ? { orig } : {}) });
         const folha = await montarFolha();
         if (folha) { const r2 = await ponte("acFoto", { nome: "ACD " + (S.clinico ? "atendimento" : S.numero) + " " + S.animal + ".jpg", b64: b64De(new Uint8Array(await folha.arrayBuffer())) }); S.acFoto = { id: r2.id, nome: r2.nome || "" }; acLocal.folha = URL.createObjectURL(folha); }
         dirty = true; $("#bSalvar").classList.add("dirty"); acFotoPintar(); toast("Foto guardada na folha do autocontrole.");
       } catch (e) { toast("Não consegui guardar a foto. " + ((e && e.message) || "")); acFotoPintar(); }
-    });
+    }
     acFotoPintar();
     // foto do monitor multiparamétrico: a leitura automática preenche os sinais vitais e o traçado da onda sai da própria foto
     function monPintar() {
