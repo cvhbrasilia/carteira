@@ -596,7 +596,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208133729">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208134628">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1895,7 +1895,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208133729';
+  var VERSAO = '20261208134628';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -10866,6 +10866,7 @@ function fxOrcForm() {
 }
 // taxa de transporte pedida pelo link do orçamento: a equipe confirma a clínica no cadastro e envia o valor (estimativa do Uber + 25%)
 async function telaFxTaxa(orcId, cliId, trocar) {
+  if (E.fxTxParaOrc !== orcId) { E.fxTxPara = ""; E.fxTxParaOrc = orcId; }
   E.modulo = 'fx'; E.fxTaxa = { orc: orcId, cli: cliId || '', trocar: !!trocar, busca: E.fxTaxa && E.fxTaxa.orc === orcId ? E.fxTaxa.busca || '' : '' };
   raiz.innerHTML = '<main class="tela"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div><p class="nota">Abrindo…</p></div></main>';
   let R, OD = null; try { [R, OD] = await Promise.all([api('fxTaxaVer', E.sessao, orcId, cliId || '', E.fxTaxa.busca || ''), api('fxOrcEditarDados', E.sessao, orcId).catch(() => null)]); } catch (e) { toast(e.message, 6000); return; }
@@ -10927,11 +10928,14 @@ function fxOrcVerHtml(D) {
 // depois de enviar o valor ao link: a mensagem completa para mandar (valores e link) e o link sozinho
 function fxTaxaMsgBloco(R) {
   if (!R.chave) return '';
-  const url = fxUrl('orcamento.html?o=' + R.chave), cam = R.camara ? +R.camara.valor || 0 : 0;
-  const tot = R.base == null ? null : Math.round((R.base + R.salvo * (R.comTestes ? 2 : 1) + cam) * 100) / 100, pix = tot == null ? null : Math.round((tot - (+R.pixDesc || 0)) * 100) / 100;
-  const msg = 'Olá! O orçamento da transfusão ' + fxDoDa(R.sexo, R.orcamento.paciente) + ' já está com o valor do transporte' + (R.destinatario === 'responsavel' ? '' : ', para conferir e repassar ao responsável') + '.' +
-    (tot != null ? '\n\nTotal ' + finR(tot) + ' no crédito em até 3 vezes ou ' + finR(pix) + ' no Pix.' : '') + '\n\nConfira e responda pelo link.\n\n' + url;
-  return '<div id="fxTxMsgBox" style="margin-top:16px"><h3>Mensagem para enviar</h3><textarea rows="7" readonly>' + esc(msg) + '</textarea><div class="fx-bts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-copiar" data-v="' + esc(msg) + '">Copiar a mensagem</button></div><div class="fx-bts" style="margin-top:8px"><button class="btn sec2" data-acao="fx-copiar" data-v="' + esc(url) + '">Copiar só o link</button></div></div>';
+  // sem o valor na mensagem: o orçamento pode mudar depois e o link mostra sempre o valor atual (Plínio, 08/12/2026).
+  // Dá para mandar ao médico veterinário ou direto ao responsável (o link do responsável abre a versão dele)
+  E.fxTxMsgR = R; const resp = (E.fxTxPara || (R.destinatario === 'responsavel' ? 'responsavel' : 'vet')) === 'responsavel';
+  const url = fxUrl('orcamento.html?o=' + R.chave + (resp && R.destinatario !== 'responsavel' ? '&r=1' : ''));
+  const msg = (resp ? 'Olá! Segue o orçamento da transfusão ' + fxDoDa(R.sexo, R.orcamento.paciente) + ', do CVH - Centro Veterinário de Hemoterapia, já com o valor do transporte.'
+    : 'Olá! O orçamento da transfusão ' + fxDoDa(R.sexo, R.orcamento.paciente) + ' já está com o valor do transporte, para conferir e repassar ao responsável.') + '\n\nConfira e responda pelo link.\n\n' + url;
+  return '<div id="fxTxMsgBox" style="margin-top:16px"><h3>Mensagem para enviar</h3><div class="fx-bts" style="margin-bottom:10px"><button class="btn' + (resp ? ' sec2' : '') + '" data-acao="fx-tx-para" data-v="vet">Para o médico veterinário</button><button class="btn' + (resp ? '' : ' sec2') + '" data-acao="fx-tx-para" data-v="responsavel">Para o responsável</button></div>' +
+    '<textarea rows="6" readonly>' + esc(msg) + '</textarea><div class="fx-bts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-copiar" data-v="' + esc(msg) + '">Copiar a mensagem</button></div><div class="fx-bts" style="margin-top:8px"><button class="btn sec2" data-acao="fx-copiar" data-v="' + esc(url) + '">Copiar só o link</button></div></div>';
 }
 // total do orçamento com o transporte (o valor do link da Stone é o do crédito)
 function fxTaxaTotal() { const R = E.fxTaxaR || {}, n = id => +String(($('#' + id) || {}).value || '').replace(',', '.') || 0; if (R.base == null) return null; return Math.round((R.base + n('fxTxV') * (R.comTestes ? 2 : 1) + (R.camara ? n('fxTxCam') : 0)) * 100) / 100; }
@@ -11631,6 +11635,7 @@ function orcTx(acao) {
   if (T.orcPend) { const a0 = acao; T.orcPend.then(() => orcTx(a0 === 'calculado' ? 'calculado' : a0)); return; }
   const o = { id: T.orcId || '', comp: T.comp, modo: T.comp === 'CH' ? (T.chModo === 'cirurgia' ? 'cirurgia' : 'transfusao') : T.sit, esp: T.esp, peso: T.peso, htAtual: T.comp === 'CH' ? htUsado(T) : '', htDesejado: T.comp === 'CH' ? (T.chModo !== 'cirurgia' ? T.des : T.resDes || '') : '', vol: r.vol != null ? Math.round(r.vol) : null, unidades: r.n != null ? r.n : null, paciente: pac, receptor: T.receptor || '', atendimento: at, semBolsa: !!E.txSemBolsa, acao, clinica: T.clinica || '', calc: T, hemo: Object.assign({}, numTx(htUsado(T)) != null ? { ht: numTx(htUsado(T)) } : {}, numTx(T.hb) != null ? { hb: numTx(T.hb) } : {}, numTx(T.plq) != null ? { plaquetas: numTx(T.plq) } : {}, numTx(T.tp) != null ? { tp: numTx(T.tp) } : {}, numTx(T.ttpa) != null ? { ttpa: numTx(T.ttpa) } : {}, numTx(T.fib) != null ? { fibrinogenio: numTx(T.fib) } : {}, T.hemo || {}) };
   const hA = T.hemoArq && !T.hemoArq.salvo ? T.hemoArq : null; if (hA) o.hemoArq = { b64: hA.b64, nome: hA.nome, mime: hA.mime };
+  { const m = $('#txMsg'); if (m && m.value.trim()) o.msgCalculo = m.value; }
   T.orcPend = api('estOrcamentoSalvar', E.sessao, o).then(x => { if (x && x.id) T.orcId = x.id; if (hA) { hA.salvo = true; if (x && x.id) hemoLerTudo(x.id, hA, T.esp); } }).catch(() => {}).finally(() => { T.orcPend = null; });
 }
 // hemograma guardado com o cálculo: a IA lê o laudo inteiro (todos os números e o cabeçalho) e completa o orçamento e a OS,
@@ -11826,7 +11831,7 @@ function telaTransfusao() {
       '<p class="nota">Os volumes são arredondados. Dá para ajustar o texto antes de copiar.</p>' +
       '<div class="acoes"><button class="btn" id="txCopiar">Copiar mensagem</button><a class="btn sec2" id="txZap" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>';
     const zap = () => { $('#txZap').href = 'https://wa.me/?text=' + encodeURIComponent($('#txMsg').value); };
-    zap(); $('#txMsg').oninput = zap;
+    zap(); $('#txMsg').oninput = () => { zap(); if (E.tx && E.tx.orcId) agendarOrcTx(); };
     $('#txCopiar').onclick = async () => { orcTx('copiou'); toast(await copiar($('#txMsg').value) ? 'Mensagem copiada. Orçamento registrado.' : 'Selecione o texto e copie manualmente.'); };
     $('#txZap').addEventListener('click', () => orcTx('whatsapp'));
     box.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => { T.tipo = b.dataset.tx; pinta(); });
@@ -15214,6 +15219,7 @@ const ACOES = {
   'cir-est': b => cirEstVer(b.dataset.v),
   'cir-rel': async b => { const R = cirRelatorio(vl('cirMes')); E.cirRel = R; if (b.dataset.v === 'xls') { b.disabled = true; try { await entregarDados('CVH ' + R.titulo + '.xlsx', xlsxBytes(cirXls(R)), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); } catch (e) { toast(e.message, 6000); } b.disabled = false; } else cirRelVer(R); },
   'cir-pdf': async b => { b.disabled = true; try { await cirPdf(E.cirRel, b.dataset.v === 'cel'); } catch (e) { toast(e.message, 6000); } b.disabled = false; },
+  'fx-tx-para': b => { E.fxTxPara = b.dataset.v; const box = $('#fxTxMsgBox'); if (box && E.fxTxMsgR) box.outerHTML = fxTaxaMsgBloco(E.fxTxMsgR); },
   'fx-orc-atualizar': async b => { const T = E.tx; if (!T || !T.orcId) return; b.disabled = true; clearTimeout(E.orcTimer); E.orcTimer = null; orcTx('calculado');
     for (let i = 0; i < 60 && T.orcPend; i++) { try { await T.orcPend; } catch (_) {} }
     b.disabled = false; toast('Orçamento ' + T.orcId + ' atualizado. O link já mostra os dados novos.', 6000); },
