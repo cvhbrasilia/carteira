@@ -618,7 +618,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208205123">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261208222853">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -1916,7 +1916,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--dourado);outline:none
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208205123';
+  var VERSAO = '20261208222853';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -10420,11 +10420,18 @@ setInterval(() => { document.querySelectorAll('em[data-desde]').forEach(el => { 
 setInterval(() => { document.querySelectorAll('em[data-ate]').forEach(el => { const ate = +el.dataset.ate, f = ate - Date.now();
   if (f <= 0) { el.textContent = 'Pronta para o processamento'; el.className = 'hj-ok'; el.removeAttribute('data-ate'); return; }
   el.textContent = el.dataset.pre + 'Processamento em ' + hjCron(f) + ' (' + hhmm(new Date(ate)) + ')'; }); }, 1000);
+// primeira doação (ou doador sem tipagem) ainda sem laudo de tipagem sanguínea (Plínio, 08/12/2026)
+function precisaTipagemLaudo(aid) {
+  const an = animalDe(aid); if (!an || ctnLaudo(aid)) return false;
+  const antes = ((E.d && E.d.registros) || []).some(r => r.tipo === 'doacao' && r.animalId === aid && r.excluido !== '1' && r.data < hoje());
+  return !tipoSang(an) || (!antes && an.origem !== 'hemoplus');
+}
 function hojeEtapas(x) {
   const c = hojeColeta(x), e = [], p0 = c && c.numero ? (E.ph.prod || {})[c.numero] : '', P = typeof p0 === 'string' ? (p0 ? { etapa: p0 } : null) : p0 || null, prod = P ? P.etapa : '';
   e.push(c ? (c.nc ? ['ne', 'Sem coleta'] : ['ok', 'Coleta registrada']) : x.rasc ? ['av', 'Ficha em andamento'] : ['ne', 'Ficha não iniciada']);
   if (c && !x.reg) e.push(['av', 'Ficha em andamento']);
   LABS_HJ.forEach(([k, n]) => { const st = hojeLab(x.aid, k); if (st === 'perg') e.push(['av', n + '?']); else if (st === 'pend') e.push(['av', 'Imprimir requisição ' + n]); });
+  if (c && !c.nc && precisaTipagemLaudo(x.aid)) e.push(['av', 'Realizou a tipagem sanguínea? Fazer o laudo']);
   // depois da coleta: espera (relógio até o processamento), processamento, micro-Ht do CH e estoque aguardando a liberação
   if (prod === 'concluida') {
     if (P.temCH && !P.microHt) e.push(['av', 'Falta a leitura do micro-Ht']);
@@ -10515,7 +10522,9 @@ async function abrirHojeAnimal(aid, passo) {
   const alH = alertasHojeHtml(aid), nAl = ((E.alertas && ativos(E.alertas)) || []).filter(a => a.animalId === aid).length;
   const labH = histH + (ex.length ? '<div class="hj-s"><h3>Exames para avaliar</h3>' + cExames(ex) + '</div>' : '');
   const obsH = obs.length && !triH ? '<div class="hj-s"><h3>Observações da última coleta (' + br(ant.data) + ')</h3>' + obs.map(o => '<p class="hj-p"><small>' + o[0] + '</small><b>' + esc(o[1]) + '</b></p>').join('') + '</div>' : '';
-  const Q = [['col', am ? 'Coleta' : 'Coleta do dia', '<div class="hj-r">' + cab + '</div>' + sitH + fichaH2 + citH + prodH + triH + obsH, 0],
+  // primeira doação (ou doador sem tipagem) e ainda sem laudo de tipagem sanguínea: o laudo é feito na primeira coleta (Plínio, 08/12/2026)
+  const tipH = !am && c && !c.nc && ((!ant && !hpAnt) || !tipoSang(an)) && !ctnLaudo(aid) ? '<div class="hj-s"><h3>Laudo de tipagem sanguínea</h3><p class="nota">' + (!ant && !hpAnt ? 'Primeira doação.' : 'Doador sem tipagem no painel.') + ' Realizou a tipagem sanguínea? Faça o laudo.</p>' + (pode('laudos') ? '<div class="mini-bts"><button class="btn" data-acao="hj-tipagem" data-id="' + aid + '">Fazer o laudo de tipagem</button></div>' : '') + '</div>' : '';
+  const Q = [['col', am ? 'Coleta' : 'Coleta do dia', '<div class="hj-r">' + cab + '</div>' + sitH + fichaH2 + citH + tipH + prodH + triH + obsH, 0],
     ['pend', 'Pendências', pendH, pend.length + (rev && rev.nota ? 1 : 0)], ['hist', 'Histórico laboratorial', labH, ex.length], ['al', 'Alertas laboratoriais', alH, nAl]].filter((q, i) => i === 0 || q[2]);
   const qa = Q.some(q => q[0] === E.hjPasta) ? E.hjPasta : 'col';
   abrirFolha(an.nome + (x.ag && x.ag.hora ? ' · ' + x.ag.hora : ''), '<div class="hj-pw">' + (Q.length > 1 ? '<div class="hj-pastas">' + Q.map(q => '<button type="button" class="pd-pasta' + (q[0] === qa ? ' on' : '') + '" data-acao="hj-pasta" data-v="' + q[0] + '">' + q[1] + (q[3] ? ' <small>' + q[3] + '</small>' : '') + '</button>').join('') + '</div>' : '') +
@@ -16145,6 +16154,7 @@ const ACOES = {
     } catch (e) { toast(e.message, 6000); b.disabled = false; }
   },
   'laudo-novo': b => abrirModulo('laudos', b.dataset.id),
+  'hj-tipagem': b => { fecharFolha(); E.laudoTipo = 'tipagem'; E.modulo = 'laudos'; abrirModulo('laudos', b.dataset.id); },
   'laudo-ed-abrir': async b => { b.disabled = true; try { const r = await api('laudoRascunhoAbrir', E.sessao, b.dataset.id), m = (E.rascunhos || []).find(x => x.id === b.dataset.id) || {}; E.laudoEdicao = { id: r.id, texto: r.texto }; if (m.receptor || !animalDe(m.animalId)) { E.laudoReceptor = !!m.receptor; abrirModulo('laudos', null); } else abrirModulo('laudos', m.animalId); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
   'laudo-ed-apagar': async b => { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Apagar mesmo?'; return; } try { await api('laudoRascunhoApagar', E.sessao, b.dataset.id); E.rascunhos = null; pintarRascunhos(E.animal); } catch (e) { toast(e.message, 5000); } },
   'laudo-corrigir': async b => { const r = (E.d.registros || []).concat(E.d.laudosReceptor || []).find(x => x.id === b.dataset.id); if (!r) return; b.disabled = true; try { const ed = (r.dados || {}).edicao, t = ed && ed.id ? await api('laudoEdicaoLer', E.sessao, ed.id) : { texto: edicaoDeAntigo(r.dados) }; E.laudoEdicao = { regId: r.id, texto: t.texto }; if (!$('#folha').hidden) fecharFolha(); if (r.animalId === 'receptor') { E.laudoReceptor = true; abrirModulo('laudos', null); } else abrirModulo('laudos', r.animalId); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
