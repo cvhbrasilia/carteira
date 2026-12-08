@@ -102,6 +102,13 @@ input[type=date]{min-height:46px}
 .cn-quem{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;background:var(--areia);color:var(--vinho);border:1px solid var(--bege)}
 .lin .t b .imp{color:var(--verm-bt,#A83D3D)}
 .filtros.lados{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}.filtros.lados button{min-width:0}
+.secs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.secs button{display:flex;flex-direction:column;justify-content:space-between;gap:10px;border:1px solid var(--areia2);background:#fff;border-radius:16px;padding:14px 12px;text-align:left;min-width:0;min-height:128px;color:var(--tinta)}
+.secs button:nth-child(4n+1),.secs button:nth-child(4n+4){background:var(--areia);border-color:var(--bege)}
+.secs .t b{display:block;color:var(--vinho);font-size:15.5px;line-height:1.25}.secs .t small{display:block;color:var(--tinta2);font-size:12px;margin-top:4px;line-height:1.3}
+.secs .n b{font-family:"Proza Libre",serif;font-size:22px;color:var(--vinho);margin-right:5px}.secs .n small{font-size:12px;color:var(--tinta2)}.secs .n.al b{color:var(--verm-bt,#A83D3D)}
+.tab{border-collapse:collapse;width:100%;font-size:13.5px}.tab th,.tab td{border-bottom:1px solid #f0e8df;padding:7px 6px;text-align:left}.tab th{color:var(--tinta2);font-weight:600;font-size:12px}
+input[type=month],input[type=time],input[type=email],input[type=tel],input[type=url]{width:100%;max-width:100%;min-width:0;padding:11px;border:1px solid var(--areia2);border-radius:10px;background:#fff;color:var(--tinta);min-height:46px}
 .cks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .cks label{display:flex;gap:8px;align-items:center;border:1px solid var(--areia2);border-radius:10px;padding:10px;margin:0;background:#fff;color:var(--tinta);font-size:14px}
 .cks input{width:20px;height:20px;flex:none}
@@ -129,13 +136,14 @@ function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElemen
 function abrirGaveta(t, h) { $("#gvT").textContent = t; $("#gvC").innerHTML = h; $("#gvC").scrollTop = 0; $("#gaveta").classList.add("on"); $("#veu").classList.add("on"); }
 function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classList.remove("on"); }
 const CTX = window.CVH_CTX || {};
-const S = { tela: "inicio", aba: CTX.aba === "chamados" ? "chamados" : "comunicados", D: null, fc: "ler", fh: "ativos", lado: "todos", q: "", id: null };
+const S = { tela: CTX.aba ? "sec" : "inicio", sec: CTX.aba || "", D: null, fc: "ler", fh: "ativos", lado: "todos", fs: "", q: "", id: null };
 const nb = (b) => (S.D.bancos || {})[b] || String(b || "").toUpperCase();
 const com = (id) => S.D.comunicados.find((c) => c.id === id), cha = (id) => S.D.chamados.find((h) => h.id === id);
 async function carregar(manter) { try { S.D = await cn("cnDados"); if (!manter) pintar(); return S.D; } catch (e) { $("#app").innerHTML = '<div class="cx">' + esc(e.message) + "</div>"; } }
-const topo = (t, sub) => '<div class="topo"><h1>' + esc(t) + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</h1>" + (S.tela !== "inicio" ? '<button class="voltar" data-a="ir" data-v="inicio">‹ Voltar</button>' : "") + "</div>";
-function pintar() { if (S.tela === "com") return telaCom(); if (S.tela === "cha") return telaCha(); return telaInicio(); }
-window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.tela !== "inicio") { S.tela = "inicio"; pintar(); return true; } return false; };
+const anterior = () => (S.tela === "sec" ? "inicio" : "sec");
+const topo = (t, sub) => '<div class="topo"><h1>' + esc(t) + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</h1>" + (S.tela !== "inicio" ? '<button class="voltar" data-a="ir" data-v="' + anterior() + '">‹ Voltar</button>' : "") + "</div>";
+function pintar() { if (S.tela === "com") return telaCom(); if (S.tela === "cha") return telaCha(); if (S.tela === "item") return telaItem(); if (S.tela === "sec") return S.sec === "comunicados" || S.sec === "chamados" ? telaInicio() : PARTES_UI[S.sec] ? telaParte() : telaHome(); return telaHome(); }
+window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.tela !== "inicio") { S.tela = anterior(); pintar(); return true; } return false; };
 const chips = (L) => L.filter(Boolean).map(([k, t]) => '<span class="chip ' + k + '">' + esc(t) + "</span>").join(" ");
 const SITK = { aberto: "al", andamento: "av", aguardando: "ne", resolvido: "ok" };
 // chamado: o que cabe a mim agora (quem atende responde o que está aberto; quem abriu responde o que espera por ele)
@@ -143,10 +151,9 @@ const vez = (h) => h.situacao !== "resolvido" && ((h.atende && h.situacao !== "a
 
 function telaInicio() {
   const D = S.D, eu = D.eu;
-  const abas = '<div class="filtros" style="margin:0 0 12px">' + [["comunicados", "Comunicados"], ["chamados", "Chamados"]].map(([k, t]) => '<button data-a="aba" data-v="' + k + '"' + (S.aba === k ? ' class="on"' : "") + ">" + t + "</button>").join("") + "</div>";
-  let h = topo("Conecta HBSVet", "Comunicados e chamados da rede HBSVet") + '<p class="nota" style="margin:-4px 0 12px"><span class="cn-quem">' + esc(eu.nome + " · " + eu.nomeBanco) + "</span></p>" + abas;
+  let h = S.sec === "comunicados" ? topo("Comunicados internos", "Com confirmação de leitura de cada banco") : topo("Chamados e solicitações", "Pedidos entre os bancos da rede, com conversa e situação");
   const q = semAc(S.q), busca = '<input type="search" id="busca" placeholder="Buscar" value="' + esc(S.q) + '">';
-  if (S.aba === "comunicados") {
+  if (S.sec === "comunicados") {
     const L = D.comunicados, ler = L.filter((c) => !c.arquivado && !c.lido), imp = L.filter((c) => !c.arquivado && c.importante), arq = L.filter((c) => c.arquivado);
     const F = { ler: (c) => !c.arquivado && !c.lido, todos: (c) => !c.arquivado, imp: (c) => !c.arquivado && c.importante, arq: (c) => c.arquivado };
     const lista = L.filter((c) => F[S.fc](c) && (!q || semAc(c.titulo + " " + c.texto + " " + c.autor).includes(q)));
@@ -223,14 +230,191 @@ function formCha(x) {
     '<div class="bts1" style="margin-top:14px"><button class="btn" data-a="salvarCha">' + (x.id ? "Salvar" : "Abrir chamado") + "</button></div>");
 }
 
+/* ── as demais partes da rede: um registro por item, com as respostas de cada banco ── */
+const PARTES_UI = {
+  treinamento: { t: "Treinamentos e capacitação", d: "Cursos, vídeos e materiais, com a conclusão de cada pessoa", novo: "Novo treinamento", tit: "Título", txt: "Descrição", para: true,
+    campos: [["link", "Link do material ou do vídeo", "url"], ["duracao", "Duração", "text"], ["prazo", "Concluir até", "date"]] },
+  evento: { t: "Calendário da rede", d: "Reuniões, cursos e datas importantes da rede", novo: "Novo evento", tit: "Título do evento", txt: "Detalhes", para: true,
+    campos: [["data", "Data", "date"], ["hora", "Horário", "time"], ["local", "Local ou link", "text"]] },
+  checklist: { t: "Checklists e rotinas", d: "Rotinas padrão da rede, com o registro de cada execução", novo: "Novo checklist", tit: "Nome do checklist", txt: "Orientações", para: true,
+    campos: [["periodo", "Repetir", "select", { diario: "Todo dia", semanal: "Toda semana", mensal: "Todo mês", livre: "Quando precisar" }], ["itens", "Itens (um por linha)", "lista"]] },
+  auditoria: { t: "Qualidade e auditorias", d: "Auditorias agendadas e o resultado de cada item", novo: "Agendar auditoria", tit: "Título", txt: "Observações", para1: "Banco auditado",
+    campos: [["data", "Data", "date"], ["escopo", "Escopo", "text"], ["itens", "Itens a verificar (um por linha)", "lista"]] },
+  indicador: { t: "Indicadores de desempenho", d: "Valor de cada banco mês a mês, comparado com a meta", novo: "Novo indicador", tit: "Nome do indicador", txt: "Como calcular", para: true,
+    campos: [["unidade", "Unidade", "text"], ["meta", "Meta", "text"], ["sentido", "Melhor quando o valor é", "select", { menor: "Menor", maior: "Maior" }]] },
+  sugestao: { t: "Sugestões e melhorias", d: "Ideias de qualquer pessoa da rede, com apoio e resposta da diretoria", novo: "Nova sugestão", tit: "Sugestão", txt: "Explique a ideia", campos: [] },
+  colaborador: { t: "Colaboradores e setores", d: "Quem é quem em cada banco da rede", novo: "Novo colaborador", tit: "Nome", txt: "Observações",
+    campos: [["setor", "Setor", "text"], ["funcao", "Função", "text"], ["telefone", "Telefone", "tel"], ["email", "E-mail", "email"]] },
+  nc: { t: "Ocorrências e não conformidades", d: "Registro, tratamento e ação corretiva", novo: "Registrar não conformidade", tit: "O que aconteceu", txt: "Descrição", para1: "Banco onde aconteceu",
+    campos: [["data", "Data da ocorrência", "date"], ["gravidade", "Gravidade", "select", { leve: "Leve", moderada: "Moderada", grave: "Grave" }], ["acao", "Ação imediata", "area"]] },
+};
+const ORDEM = ["comunicados", "chamados", "treinamento", "docs", "checklist", "auditoria", "evento", "indicador", "sugestao", "colaborador", "nc"];
+const itm = (id) => (S.D.itens || []).find((i) => i.id === id);
+const itensDe = (tipo) => (S.D.itens || []).filter((i) => i.tipo === tipo);
+const hojeIso = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+const dBr = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(iso || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
+const minhaResp = (i, tipo) => i.resp.find((r) => r.tipo === tipo && r.minha);
+const SITC = { ativo: "ok", nova: "al", analise: "av", aprovada: "ok", feita: "ok", recusada: "ne", aberta: "al", tratamento: "av", encerrada: "ok", agendada: "av", realizada: "ok", cancelada: "ne", cancelado: "ne", arquivado: "ne", inativo: "ne" };
+// o número de cada parte na tela inicial: o que espera por você
+function pendentes(k) {
+  const D = S.D, eu = D.eu, at = (i) => !["arquivado", "cancelado", "cancelada", "inativo"].includes(i.situacao);
+  if (k === "comunicados") return [D.comunicados.filter((c) => !c.arquivado && !c.lido).length, "para ler"];
+  if (k === "chamados") return [D.chamados.filter(vez).length, "para você"];
+  if (k === "treinamento") return [itensDe(k).filter((i) => at(i) && !minhaResp(i, "conclui")).length, "para fazer"];
+  if (k === "evento") return [itensDe(k).filter((i) => at(i) && (i.dados.data || "") >= hojeIso()).length, "próximos"];
+  if (k === "checklist") return [itensDe(k).filter(at).length, "em uso"];
+  if (k === "auditoria") return [itensDe(k).filter((i) => i.situacao === "agendada").length, "agendadas"];
+  if (k === "indicador") return [itensDe(k).filter(at).length, "em uso"];
+  if (k === "sugestao") return [itensDe(k).filter((i) => i.situacao === "nova" || i.situacao === "analise").length, "em aberto"];
+  if (k === "colaborador") return [itensDe(k).filter(at).length, "pessoas"];
+  if (k === "nc") return [itensDe(k).filter((i) => i.situacao !== "encerrada").length, "em aberto"];
+  return [null, ""];
+}
+function telaHome() {
+  const eu = S.D.eu, T = { comunicados: ["Comunicados internos", "Avisos da rede com confirmação de leitura"], chamados: ["Chamados e solicitações", "Técnico, financeiro e outros pedidos entre os bancos"], docs: ["Documentos e POPs", "Os documentos padrão da rede, em Documentos da qualidade"] };
+  $("#app").innerHTML = topo("Conecta HBSVet", "Comunicação da rede HBSVet") + '<p class="nota" style="margin:-4px 0 12px"><span class="cn-quem">' + esc(eu.nome + " · " + eu.nomeBanco) + "</span></p>" +
+    '<div class="secs">' + ORDEM.map((k) => { const [t, d] = T[k] || [PARTES_UI[k].t, PARTES_UI[k].d], [n, r0] = pendentes(k), rot = n === 1 ? ({ "agendadas": "agendada", "próximos": "próximo", "pessoas": "pessoa" })[r0] || r0 : r0;
+      return '<button data-a="' + (k === "docs" ? "docs" : "sec") + '" data-v="' + k + '"><span class="t"><b>' + esc(t) + "</b><small>" + esc(d) + "</small></span>" + (n != null ? '<span class="n' + (n && /ler|você|fazer/.test(rot) ? " al" : "") + '"><b>' + n + "</b><small>" + esc(rot) + "</small></span>" : "") + "</button>"; }).join("") + "</div>";
+}
+function subDe(i) {
+  const d = i.dados || {}, D = S.D;
+  if (i.tipo === "evento") return [dBr(d.data) + (d.hora ? " às " + d.hora : ""), d.local, nb(i.banco)];
+  if (i.tipo === "treinamento") return [d.duracao, d.prazo ? "concluir até " + dBr(d.prazo) : "", nb(i.banco)];
+  if (i.tipo === "colaborador") return [d.funcao, d.setor, d.telefone];
+  if (i.tipo === "auditoria") return [dBr(d.data), nb((i.para || [])[0]), d.escopo];
+  if (i.tipo === "nc") return [dBr(d.data), "em " + nb((i.para || [])[0]), i.autor];
+  if (i.tipo === "indicador") return [d.unidade ? "em " + d.unidade : "", d.meta ? "meta " + d.meta + (d.sentido === "maior" ? " ou mais" : " ou menos") : ""];
+  return [nb(i.banco), i.autor, dhBr(i.criado)];
+}
+function direita(i) {
+  const c = (t) => i.resp.filter((r) => r.tipo === t);
+  if (i.tipo === "treinamento") return [c("conclui").length, "concluíram"];
+  if (i.tipo === "evento") return [c("vou").length, "vão"];
+  if (i.tipo === "sugestao") return [c("voto").length, "apoios"];
+  if (i.tipo === "checklist") return [c("feito").filter((r) => r.banco === S.D.eu.banco).length, "registros"];
+  if (i.tipo === "indicador") { const v = c("valor").filter((r) => r.banco === S.D.eu.banco).sort((a, b) => b.dados.mes.localeCompare(a.dados.mes))[0]; return v ? [numBr(v.dados.valor), mesBr(v.dados.mes)] : ["–", "sem valor"]; }
+  if (i.tipo === "nc" || i.tipo === "auditoria") return [c("comentario").length, "comentários"];
+  return null;
+}
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const ultimosMeses = () => { const h = hojeIso(), L = []; let a = +h.slice(0, 4), m = +h.slice(5, 7); for (let k = 0; k < 13; k++) { L.push(a + "-" + String(m).padStart(2, "0")); m--; if (!m) { m = 12; a--; } } return L; };
+const numBr = (v) => String(v == null ? "" : v).replace(".", ",");
+const mesBr = (m) => { const x = /^(\d{4})-(\d\d)$/.exec(m || ""); return x ? MESES[+x[2] - 1] + "/" + x[1].slice(2) : ""; };
+function telaParte() {
+  const P = PARTES_UI[S.sec], D = S.D, eu = D.eu, sits = D.partes[S.sec].sit, q = semAc(S.q);
+  let L = itensDe(S.sec).filter((i) => (!S.fs || i.situacao === S.fs) && (!q || semAc(i.titulo + " " + i.texto + " " + i.autor + " " + JSON.stringify(i.dados)).includes(q)));
+  if (S.sec === "evento") L = L.sort((a, b) => String(a.dados.data || "").localeCompare(String(b.dados.data || "")));
+  const pode = D.partes[S.sec].cria === "todos" || eu.adm;
+  const linha = (i) => { const r = direita(i); return '<button class="lin" data-a="abrirItem" data-v="' + i.id + '"><div class="t"><b>' + esc(i.titulo) + "</b><small>" + esc(subDe(i).filter(Boolean).join(" · ")) + '</small><div style="margin-top:4px">' +
+    chips([[SITC[i.situacao] || "", sits[i.situacao] || i.situacao], i.tipo === "nc" && i.dados.gravidade === "grave" && ["al", "Grave"], i.tipo === "treinamento" && minhaResp(i, "conclui") && ["ok", "Você concluiu"], i.tipo === "evento" && minhaResp(i, "vou") && ["ok", "Você vai"]]) + "</div></div>" +
+    (r ? '<div class="d"><b>' + esc(r[0]) + "</b><small>" + esc(r[1]) + "</small></div>" : "") + "</button>"; };
+  let corpo;
+  if (S.sec === "colaborador") { const B = Object.keys(D.bancos); corpo = B.map((b) => { const X = L.filter((i) => i.banco === b); return '<h2 style="margin-top:12px">' + esc(nb(b)) + " · " + X.length + "</h2>" + (X.length ? X.map(linha).join("") : '<p class="vazio">Ninguém cadastrado ainda.</p>'); }).join(""); }
+  else if (S.sec === "evento") { const prox = L.filter((i) => (i.dados.data || "") >= hojeIso()), pas = L.filter((i) => (i.dados.data || "") < hojeIso()).reverse();
+    corpo = (prox.length ? prox.map(linha).join("") : '<p class="vazio">Nenhum evento marcado.</p>') + (pas.length ? '<h2 style="margin-top:14px">Já passaram</h2>' + pas.map(linha).join("") : ""); }
+  else corpo = L.length ? L.map(linha).join("") : '<p class="vazio">' + (itensDe(S.sec).length ? "Nada neste filtro." : "Nada cadastrado ainda.") + "</p>";
+  $("#app").innerHTML = topo(P.t, P.d) + (pode ? '<div class="bts1" style="margin:0 0 14px"><button class="btn" data-a="novoItem">' + esc(P.novo) + "</button></div>" : "") +
+    '<div class="cx"><input type="search" id="busca" placeholder="Buscar" value="' + esc(S.q) + '">' +
+    '<div class="filtros"><button data-a="fs" data-v=""' + (!S.fs ? ' class="on"' : "") + ">Todos</button>" + Object.entries(sits).map(([k, t]) => '<button data-a="fs" data-v="' + k + '"' + (S.fs === k ? ' class="on"' : "") + ">" + esc(t) + "</button>").join("") + "</div>" + corpo + "</div>";
+  const b = $("#busca"); if (b) b.addEventListener("input", () => { S.q = b.value; const pos = b.selectionStart; telaParte(); const n = $("#busca"); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} });
+}
+const nomesPorBanco = (R) => { const g = {}; R.forEach((r) => (g[r.banco] = g[r.banco] || []).push(r)); return Object.keys(g).length ? Object.keys(g).map((b) => '<p class="nota" style="margin:8px 0 2px"><b>' + esc(nb(b)) + "</b> · " + g[b].length + '</p><div class="nomes">' + g[b].map((r) => '<span class="chip ok">' + esc(r.nome) + "</span>").join("") + "</div>").join("") : '<p class="vazio">Ninguém ainda.</p>'; };
+function telaItem() {
+  const i = itm(S.id); if (!i) { S.tela = "sec"; return pintar(); }
+  const D = S.D, eu = D.eu, P = PARTES_UI[i.tipo], cfg = D.partes[i.tipo], d = i.dados || {}, para1 = (i.para || [])[0];
+  const ficha = P.campos.filter(([k, , tp]) => tp !== "lista" && tp !== "area" && tp !== "url" && d[k]).map(([k, rot, tp, op]) => "<div><small>" + esc(rot) + "</small><b>" + esc(tp === "date" ? dBr(d[k]) : tp === "select" ? (op || {})[d[k]] || d[k] : d[k]) + "</b></div>");
+  if (P.para1) ficha.unshift("<div><small>" + esc(P.para1) + "</small><b>" + esc(nb(para1)) + "</b></div>");
+  if (P.para) ficha.push("<div><small>Para</small><b>" + esc((i.para || []).length ? i.para.map(nb).join(", ") : "Todos os bancos") + "</b></div>");
+  const area = P.campos.filter(([, , tp]) => tp === "area").map(([k, rot]) => d[k] ? '<p class="nota" style="margin:10px 0 2px">' + esc(rot) + '</p><div class="cn-texto">' + esc(d[k]) + "</div>" : "").join("");
+  const podeSit = i.tipo === "sugestao" ? eu.adm && eu.banco === D.central : i.tipo === "nc" ? eu.adm && (eu.banco === para1 || eu.banco === i.banco) : i.meu;
+  let h = topo(i.titulo, nb(i.banco) + " · " + i.autor + " · " + dhBr(i.criado)) +
+    '<div class="cx"><div style="margin-bottom:8px">' + chips([[SITC[i.situacao] || "", cfg.sit[i.situacao] || i.situacao]]) + "</div>" +
+    (ficha.length ? '<div class="ficha">' + ficha.join("") + "</div>" : "") + (i.texto ? '<div class="cn-texto" style="margin-top:10px">' + esc(i.texto) + "</div>" : "") + area +
+    (i.tipo === "nc" && d.corretiva ? '<p class="nota" style="margin:10px 0 2px">Ação corretiva</p><div class="cn-texto">' + esc(d.corretiva) + "</div>" : "") +
+    (i.tipo === "treinamento" && d.link ? '<div class="bts1"><a class="btn sec" style="text-align:center;text-decoration:none" href="' + esc(/^https?:\/\//.test(d.link) ? d.link : "https://" + d.link) + '" target="_blank" rel="noopener">Abrir o material</a></div>' : "");
+  const alt = { treinamento: ["conclui", "Concluí o treinamento", "Desmarcar a conclusão"], evento: ["vou", "Vou participar", "Não vou mais"], sugestao: ["voto", "Apoiar a sugestão", "Tirar o apoio"] }[i.tipo];
+  if (alt) h += '<div class="bts1"><button class="btn' + (minhaResp(i, alt[0]) ? " sec" : "") + '" data-a="alternar" data-v="' + alt[0] + '">' + (minhaResp(i, alt[0]) ? alt[2] : alt[1]) + "</button></div>";
+  h += "</div>";
+  if (alt) h += '<div class="cx"><h2>' + ({ conclui: "Quem concluiu", vou: "Quem vai", voto: "Quem apoia" })[alt[0]] + "</h2>" + nomesPorBanco(i.resp.filter((r) => r.tipo === alt[0])) + "</div>";
+  if (i.tipo === "checklist") {
+    const F = i.resp.filter((r) => r.tipo === "feito" && r.banco === eu.banco).slice().reverse(), its = d.itens || [];
+    h += '<div class="cx"><h2>Registrar agora</h2>' + its.map((t, k) => '<label class="check"><input type="checkbox" class="ckIt" value="' + esc(t) + '"> ' + esc(t) + "</label>").join("") +
+      '<label>Observação (opcional)</label><input type="text" id="ckObs"><div class="bts1"><button class="btn" data-a="ckFeito">Registrar</button></div></div>' +
+      '<div class="cx"><h2>Registros do seu banco</h2>' + (F.length ? F.slice(0, 40).map((r) => '<div class="lin" style="cursor:default"><div class="t"><b>' + esc(dBr(r.dados.dia)) + " · " + esc(r.nome) + "</b><small>" + esc((r.dados.marcados || []).length + " de " + its.length + " itens" + (r.texto ? " · " + r.texto : "")) + "</small></div>" + (r.minha || eu.adm ? '<button class="btn sec peq" data-a="apResp" data-v="' + r.id + '">Apagar</button>' : "") + "</div>").join("") : '<p class="vazio">Nenhum registro ainda.</p>') + "</div>";
+  }
+  if (i.tipo === "auditoria") {
+    const R = i.resp.find((r) => r.tipo === "resultado"), its = d.itens || [], RES = { conforme: "Conforme", nao: "Não conforme", na: "Não se aplica" };
+    if (R) h += '<div class="cx"><h2>Resultado</h2>' + its.map((t, k) => { const x = (R.dados.itens || [])[k] || {}; return '<div class="lin" style="cursor:default"><div class="t"><b>' + esc(t) + "</b>" + (x.obs ? "<small>" + esc(x.obs) + "</small>" : "") + "</div>" + chips([[x.r === "conforme" ? "ok" : x.r === "nao" ? "al" : "ne", RES[x.r] || "Sem resposta"]]) + "</div>"; }).join("") + (R.texto ? '<p class="nota">' + esc(R.texto) + "</p>" : "") + '<p class="nota">Registrado por ' + esc(R.nome) + " em " + esc(dhBr(R.criado)) + "</p></div>";
+    if (i.meu && eu.adm && i.situacao !== "cancelada") h += '<div class="cx"><h2>' + (R ? "Refazer o resultado" : "Registrar o resultado") + "</h2>" + its.map((t, k) => { const x = R ? (R.dados.itens || [])[k] || {} : {};
+      return '<p style="margin:10px 0 4px"><b>' + esc(t) + '</b></p><div class="grade"><select class="auR" data-k="' + k + '">' + Object.entries(RES).map(([v, tt]) => '<option value="' + v + '"' + (x.r === v ? " selected" : "") + ">" + tt + "</option>").join("") + '</select><input type="text" class="auO" data-k="' + k + '" placeholder="Observação" value="' + esc(x.obs || "") + '"></div>'; }).join("") +
+      '<label>Conclusão</label><textarea id="auTxt" rows="3">' + esc(R ? R.texto : "") + '</textarea><div class="bts1"><button class="btn" data-a="auSalvar">Salvar o resultado</button></div></div>';
+  }
+  if (i.tipo === "indicador") {
+    const V = i.resp.filter((r) => r.tipo === "valor"), meses = [...new Set(V.map((r) => r.dados.mes))].sort().reverse().slice(0, 12), B = Object.keys(D.bancos), meta = +String(d.meta || "").replace(",", ".");
+    const cor = (v) => !d.meta || !isFinite(meta) ? "" : (d.sentido === "maior" ? +v >= meta : +v <= meta) ? "ok" : "al";
+    h += '<div class="cx"><h2>Valores por mês</h2>' + (meses.length ? '<div style="overflow-x:auto"><table class="tab"><tr><th>Mês</th>' + B.map((b) => "<th>" + esc(nb(b)) + "</th>").join("") + "</tr>" + meses.map((m) => "<tr><td>" + esc(mesBr(m)) + "</td>" + B.map((b) => { const r = V.find((x) => x.banco === b && x.dados.mes === m); return "<td>" + (r ? '<span class="chip ' + cor(r.dados.valor) + '">' + esc(numBr(r.dados.valor)) + "</span>" : "–") + "</td>"; }).join("") + "</tr>").join("") + "</table></div>" : '<p class="vazio">Nenhum valor registrado ainda.</p>') +
+      (eu.adm ? '<div class="grade" style="margin-top:10px"><div><label>Mês</label><select id="inMes">' + ultimosMeses().map((m, k) => '<option value="' + m + '"' + (k === 1 ? " selected" : "") + ">" + esc(mesBr(m)) + "</option>").join("") + '</select></div><div><label>Valor do ' + esc(eu.nomeBanco) + (d.unidade ? " (" + esc(d.unidade) + ")" : "") + '</label><input type="text" inputmode="decimal" id="inVal"></div></div><div class="bts1"><button class="btn" data-a="inSalvar">Registrar o valor</button></div>' : "") + "</div>";
+  }
+  if (cfg.resp.includes("comentario")) {
+    const C = i.resp.filter((r) => r.tipo === "comentario");
+    h += '<div class="cx"><h2>Comentários</h2>' + C.map((m) => '<div class="cn-msg' + (m.minha ? " minha" : "") + '"><div class="q"><b>' + esc(m.nome) + "</b> · " + esc(nb(m.banco)) + " · " + esc(dhBr(m.criado)) + "</div><p>" + esc(m.texto) + "</p>" + (m.minha ? '<div class="acs" style="grid-template-columns:1fr"><button class="btn sec peq" data-a="apResp" data-v="' + m.id + '">Apagar</button></div>' : "") + "</div>").join("") +
+      '<label>Comentar</label><textarea id="coTxt" rows="3"></textarea><div class="bts1"><button class="btn" data-a="comentar">Enviar</button></div></div>';
+  }
+  const hist = d.historico || [];
+  if (podeSit || hist.length) h += '<div class="cx"><h2>Situação</h2>' + (podeSit ? '<div class="' + (({ 1: "bts1", 3: "bts3" })[Object.keys(cfg.sit).length - 1] || "bts2") + '">' + Object.entries(cfg.sit).filter(([k]) => k !== i.situacao).map(([k, t]) => '<button class="btn sec" data-a="sitItem" data-v="' + k + '">' + esc(t) + "</button>").join("") + "</div>" : "") +
+    hist.slice().reverse().map((x) => '<p class="nota" style="margin-top:8px">' + esc(dhBr(x.em) + " · " + (cfg.sit[x.sit] || x.sit) + " · " + x.por + " (" + nb(x.banco) + ")" + (x.obs ? ": " + x.obs : "")) + "</p>").join("") + "</div>";
+  if (i.meu) h += '<div class="bts2"><button class="btn sec" data-a="editarItem">Editar</button><button class="btn sec" data-a="apagarItem">Apagar</button></div>';
+  $("#app").innerHTML = h;
+}
+function formItem(i) {
+  const tipo = i ? i.tipo : S.sec, P = PARTES_UI[tipo], D = S.D, eu = D.eu; i = i || { dados: {}, para: [] }; S.ed = i;
+  const campo = ([k, rot, tp, op]) => { const v = (i.dados || {})[k];
+    if (tp === "select") return "<label>" + esc(rot) + '</label><select class="fCampo" data-k="' + k + '">' + Object.entries(op).map(([x, t]) => '<option value="' + x + '"' + (v === x ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select>";
+    if (tp === "lista") return "<label>" + esc(rot) + '</label><textarea class="fCampo" data-k="' + k + '" data-lista="1" rows="6">' + esc((v || []).join("\n")) + "</textarea>";
+    if (tp === "area") return "<label>" + esc(rot) + '</label><textarea class="fCampo" data-k="' + k + '" rows="3">' + esc(v || "") + "</textarea>";
+    return "<label>" + esc(rot) + '</label><input type="' + (tp === "url" ? "text" : tp) + '" class="fCampo" data-k="' + k + '" value="' + esc(v || "") + '"' + (tp === "url" ? ' autocapitalize="none" placeholder="https://"' : "") + ">"; };
+  abrirGaveta(i.id ? "Editar" : P.novo,
+    (P.para1 ? "<label>" + esc(P.para1) + '</label><select id="fPara1">' + Object.keys(D.bancos).map((b) => '<option value="' + b + '"' + (b === ((i.para || [])[0] || (tipo === "nc" ? eu.banco : Object.keys(D.bancos).find((x) => x !== eu.banco))) ? " selected" : "") + ">" + esc(nb(b)) + "</option>").join("") + "</select>" : "") +
+    "<label>" + esc(P.tit) + '</label><input type="text" id="fTit" value="' + esc(i.titulo || "") + '">' + P.campos.map(campo).join("") +
+    "<label>" + esc(P.txt) + '</label><textarea id="fTxt" rows="5">' + esc(i.texto || "") + "</textarea>" +
+    (P.para ? '<label>Para</label><div class="cks">' + Object.keys(D.bancos).map((b) => '<label><input type="checkbox" class="fPara" value="' + b + '"' + (!(i.para || []).length || i.para.includes(b) ? " checked" : "") + "> " + esc(nb(b)) + "</label>").join("") + "</div>" : "") +
+    '<div class="bts1" style="margin-top:14px"><button class="btn" data-a="salvarItem">Salvar</button></div>');
+}
+async function acaoParte(a, v, b, trava, de) {
+  const i = S.id ? itm(S.id) : null;
+  if (a === "fs") { S.fs = v; return pintar(), true; }
+  if (a === "abrirItem") { S.id = v; S.tela = "item"; window.scrollTo(0, 0); return pintar(), true; }
+  if (a === "novoItem") return formItem(), true;
+  if (a === "editarItem") return formItem(JSON.parse(JSON.stringify(i))), true;
+  if (a === "salvarItem") { await trava(async () => { const dados = {}; $$(".fCampo").forEach((x) => { dados[x.dataset.k] = x.dataset.lista ? x.value.split("\n").map((y) => y.trim()).filter(Boolean) : x.value; });
+    const o = { id: S.ed.id, titulo: $("#fTit").value, texto: $("#fTxt").value, dados };
+    if ($("#fPara1")) o.para1 = $("#fPara1").value;
+    if ($(".fPara")) { const p = $$(".fPara").filter((x) => x.checked).map((x) => x.value); if (!p.length) throw new Error("Marque pelo menos um banco."); o.para = p.length === Object.keys(S.D.bancos).length ? [] : p; }
+    const tipo = S.ed.id ? S.ed.tipo : S.sec, r = await cn("cnItemSalvar", tipo, o); fecharGaveta(); toast("Salvo."); S.id = r.id; await de("item"); }); return true; }
+  if (a === "apagarItem") { await trava(async () => { if (!confirm("Apagar " + i.titulo + "?")) return; await cn("cnItemApagar", i.id); toast("Apagado."); await de("sec"); }); return true; }
+  if (a === "alternar") { await trava(async () => { await cn("cnResponder", i.id, v); await de(); }); return true; }
+  if (a === "comentar") { await trava(async () => { await cn("cnResponder", i.id, "comentario", $("#coTxt").value); toast("Comentário enviado."); await de(); }); return true; }
+  if (a === "apResp") { await trava(async () => { if (!confirm("Apagar este registro?")) return; await cn("cnRespostaApagar", v); await de(); }); return true; }
+  if (a === "ckFeito") { await trava(async () => { await cn("cnResponder", i.id, "feito", $("#ckObs").value, { marcados: $$(".ckIt").filter((x) => x.checked).map((x) => x.value) }); toast("Registrado."); await de(); }); return true; }
+  if (a === "auSalvar") { await trava(async () => { const its = (i.dados.itens || []).map((_, k) => ({ r: $('.auR[data-k="' + k + '"]').value, obs: $('.auO[data-k="' + k + '"]').value }));
+    await cn("cnResponder", i.id, "resultado", $("#auTxt").value, { itens: its }); toast("Resultado salvo. O banco auditado recebeu o aviso."); await de(); }); return true; }
+  if (a === "inSalvar") { await trava(async () => { await cn("cnResponder", i.id, "valor", "", { mes: $("#inMes").value, valor: $("#inVal").value }); toast("Valor registrado."); await de(); }); return true; }
+  if (a === "sitItem") { const precisa = i.tipo === "nc" && v === "encerrada";
+    abrirGaveta(S.D.partes[i.tipo].sit[v], '<label>' + (precisa ? "Ação corretiva" : "Observação (opcional)") + '</label><textarea id="siObs" rows="4">' + (precisa ? esc(i.dados.corretiva || "") : "") + '</textarea><div class="bts1" style="margin-top:14px"><button class="btn" data-a="sitOk" data-v="' + v + '">Confirmar</button></div>'); return true; }
+  if (a === "sitOk") { await trava(async () => { await cn("cnItemSituacao", i.id, v, $("#siObs").value); fecharGaveta(); toast("Situação mudada."); await de(); }); return true; }
+  return false;
+}
+
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b && ev.target.id === "veu") return fecharGaveta(); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v;
   const trava = async (fn) => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 8000); } finally { b.disabled = false; } };
   const de = async (tela) => { await carregar(true); if (tela) S.tela = tela; pintar(); };
+  if (await acaoParte(a, v, b, trava, de)) return;
   if (a === "fechar") return fecharGaveta();
   if (a === "ir") { S.tela = v; window.scrollTo(0, 0); return pintar(); }
-  if (a === "aba") { S.aba = v; S.q = ""; return pintar(); }
+  if (a === "sec") { S.sec = v; S.tela = "sec"; S.q = ""; S.fs = ""; window.scrollTo(0, 0); return pintar(); }
+  if (a === "docs") { try { window.parent.abrirDestino("documentos", "rede"); } catch (e) { toast("Abra o módulo Documentos da qualidade pelo painel."); } return; }
   if (a === "fc") { S.fc = S.fc === v && v !== "todos" ? "todos" : v; return pintar(); }
   if (a === "fh") { S.fh = S.fh === v && v !== "ativos" ? "ativos" : v; return pintar(); }
   if (a === "lado") { S.lado = v; return pintar(); }
@@ -243,20 +427,20 @@ document.addEventListener("click", async (ev) => {
     fecharGaveta(); toast(S.ed.id ? "Comunicado salvo." : "Comunicado publicado. Os bancos receberam o aviso.", 5000); S.id = r.id; await de("com"); });
   if (a === "li") return trava(async () => { await cn("cnLi", v); toast("Leitura confirmada."); await de(); });
   if (a === "arqCom") return trava(async () => { const c = com(S.id); await cn("cnComunicadoArquivar", c.id, c.arquivado); toast(c.arquivado ? "Comunicado de volta na lista." : "Comunicado arquivado."); await de(); });
-  if (a === "apagarCom") return trava(async () => { if (!confirm("Apagar este comunicado e as confirmações de leitura?")) return; await cn("cnComunicadoApagar", S.id); toast("Comunicado apagado."); await de("inicio"); });
+  if (a === "apagarCom") return trava(async () => { if (!confirm("Apagar este comunicado e as confirmações de leitura?")) return; await cn("cnComunicadoApagar", S.id); toast("Comunicado apagado."); await de("sec"); });
   if (a === "novoCha") return formCha();
   if (a === "editarCha") return formCha(Object.assign({}, cha(S.id)));
   if (a === "salvarCha") return trava(async () => {
     const o = { id: S.ed.id, tipo: $("#fTipo").value, prioridade: $("#fPrio").value, titulo: $("#fTit").value }; if (!S.ed.id) { o.para = $("#fPara").value; o.texto = $("#fTxt").value; }
-    const r = await cn("cnChamadoSalvar", o); fecharGaveta(); toast(S.ed.id ? "Chamado salvo." : "Chamado nº " + r.numero + " aberto. " + nb(o.para) + " recebeu o aviso.", 6000); S.id = r.id; S.aba = "chamados"; await de("cha"); });
+    const r = await cn("cnChamadoSalvar", o); fecharGaveta(); toast(S.ed.id ? "Chamado salvo." : "Chamado nº " + r.numero + " aberto. " + nb(o.para) + " recebeu o aviso.", 6000); S.id = r.id; S.sec = "chamados"; await de("cha"); });
   if (a === "responder") return trava(async () => { const t = $("#resp").value; await cn("cnChamadoResponder", S.id, t); toast("Mensagem enviada."); await de(); });
   if (a === "sit") return trava(async () => { await cn("cnChamadoSituacao", S.id, v); toast("Situação: " + S.D.situacoes[v].toLowerCase() + "."); await de(); });
-  if (a === "apagarCha") return trava(async () => { if (!confirm("Apagar este chamado e a conversa?")) return; await cn("cnChamadoApagar", S.id); toast("Chamado apagado."); await de("inicio"); });
+  if (a === "apagarCha") return trava(async () => { if (!confirm("Apagar este chamado e a conversa?")) return; await cn("cnChamadoApagar", S.id); toast("Chamado apagado."); await de("sec"); });
   if (a === "editarMsg") { const m = cha(S.id).msgs.find((y) => y.id === v); return abrirGaveta("Editar mensagem", '<textarea id="emTxt" rows="6">' + esc(m.texto) + '</textarea><div class="bts1" style="margin-top:14px"><button class="btn" data-a="salvarMsg" data-v="' + v + '">Salvar</button></div>'); }
   if (a === "salvarMsg") return trava(async () => { await cn("cnMsgEditar", v, $("#emTxt").value); fecharGaveta(); toast("Mensagem salva."); await de(); });
   if (a === "apagarMsg") return trava(async () => { if (!confirm("Apagar esta mensagem?")) return; await cn("cnMsgApagar", v); toast("Mensagem apagada."); await de(); });
 });
-carregar().then(() => { if (CTX.item && S.D) { const x = cha(CTX.item) || com(CTX.item); if (x) { S.id = CTX.item; S.tela = cha(CTX.item) ? "cha" : "com"; pintar(); } } });
+carregar().then(() => { if (CTX.item && S.D) { const x = cha(CTX.item) || com(CTX.item) || itm(CTX.item); if (x) { S.id = CTX.item; S.tela = cha(CTX.item) ? "cha" : com(CTX.item) ? "com" : "item"; if (S.tela === "item") S.sec = x.tipo; pintar(); } } });
 </script>
 <script>
 // Painel CVH · campo de digitação sempre visível acima do teclado do celular (vale para todas as telas e módulos).
