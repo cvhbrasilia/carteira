@@ -184,7 +184,7 @@ function pendencias() {
   const M = S.D.materiais, P = [];
   const z = M.filter((m) => m.nivel === "zerado"), c = M.filter((m) => m.nivel === "critico"), mi = M.filter((m) => m.nivel === "minimo");
   const venc = M.filter((m) => m.vencido > 0), ve30 = M.filter((m) => m.vencendo > 0), q = M.filter((m) => m.quarentena > 0);
-  const notas = S.D.notas.filter((n) => n.situacao !== "recebida");
+  const notas = S.D.notas.filter((n) => !["recebida", "ignorada"].includes(n.situacao) && !n.cancelada);
   if (z.length) P.push(["al", "Zerados", z]); if (c.length) P.push(["al", "Abaixo do crítico", c]); if (mi.length) P.push(["av", "Abaixo do mínimo", mi]);
   if (venc.length) P.push(["al", "Com lote vencido para descartar", venc]); if (ve30.length) P.push(["av", "Vencendo em 30 dias", ve30]); if (q.length) P.push(["av", "Em quarentena, esperando liberação", q]);
   return { P, notas };
@@ -247,14 +247,23 @@ function telaChegou() {
   const N = S.D.notas;
   $("#app").innerHTML = topo("Chegou material", "A nota entra primeiro e o estoque só muda na conferência da caixa") +
     '<div class="bts3" style="margin:0 0 14px"><button class="btn" data-a="xml">Enviar o XML</button><button class="btn cara" data-a="danfe">Ler o DANFE</button><button class="btn sec" data-a="semNota">Sem nota</button></div>' +
-    '<div class="cx"><h2>Notas</h2>' + (N.length ? N.map((n) => { const f = forn(n.fornecedor_id), s = n.situacao === "recebida" ? ["ok", "Recebida"] : n.situacao === "parcial" ? ["av", "Parcial"] : n.sem_ligacao ? ["al", "Ligar itens"] : ["av", "Esperando a caixa"];
-      return '<button class="lin" data-a="nota" data-v="' + n.id + '"><div class="t"><b>Nota ' + esc(n.numero) + " · " + esc(f.fantasia || f.razao || "Fornecedor") + "</b><small>" + esc([dataBr(n.emissao), n.n_itens + (n.n_itens === 1 ? " item" : " itens"), n.total ? dinheiro(n.total) : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d"><span class="chip ' + s[0] + '">' + s[1] + "</span></div></button>"; }).join("") : '<p class="vazio">Nenhuma nota ainda. Envie o XML que o fornecedor mandou por e-mail.</p>') + "</div>";
+    (S.D.sefaz ? '<p class="nota">SEFAZ: ' + (S.D.sefaz.erro ? "a última consulta não deu certo (" + esc(S.D.sefaz.erro) + ")" : "consultada em " + new Date(S.D.sefaz.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + (S.D.sefaz.xMotivo ? " · " + esc(S.D.sefaz.xMotivo) : "")) + (S.D.sefaz.notas ? " · " + S.D.sefaz.notas + (S.D.sefaz.notas === 1 ? " nota trazida" : " notas trazidas") + " até hoje" : "") + ".</p>" : "") +
+    '<div class="cx"><h2>Notas</h2>' + (N.length ? N.map((n) => { const f = forn(n.fornecedor_id), s = n.cancelada ? ["al", "Cancelada"] : n.situacao === "resumo" ? ["ne", "Anunciada pela SEFAZ"] : n.situacao === "ignorada" ? ["ne", "Fora do estoque"] : n.situacao === "recebida" ? ["ok", "Recebida"] : n.situacao === "parcial" ? ["av", "Parcial"] : n.sem_ligacao ? ["al", "Ligar itens"] : ["av", "Esperando a caixa"];
+      return '<button class="lin" data-a="nota" data-v="' + n.id + '"><div class="t"><b>Nota ' + esc(n.numero) + " · " + esc(f.fantasia || f.razao || "Fornecedor") + "</b><small>" + esc([dataBr(n.emissao), ["resumo", "ignorada"].includes(n.situacao) ? "" : n.n_itens + (n.n_itens === 1 ? " item" : " itens"), n.total ? dinheiro(n.total) : ""].filter(Boolean).join(" · ")) + '</small></div><div class="d"><span class="chip ' + s[0] + '">' + s[1] + "</span></div></button>"; }).join("") : '<p class="vazio">Nenhuma nota ainda. Envie o XML que o fornecedor mandou por e-mail.</p>') + "</div>";
 }
 async function abrirNota(id) {
   try { S.nota = await ins("insNota", id); S.conf = {}; S.tela = "nota"; window.scrollTo(0, 0); pintar(); } catch (e) { toast(e.message, 6000); }
 }
 function telaNota() {
   const n = S.nota, f = n.fornecedor || {}, rec = n.situacao === "recebida", sl = n.itens.filter((i) => !i.materialId && !i.ignorar).length;
+  if (n.situacao === "resumo" || n.situacao === "ignorada") { const R = (n.dados || {}).resumo || {};
+    $("#app").innerHTML = topo("Nota " + n.numero, (f.fantasia || f.razao || R.nome || "") + (n.emissao ? " · emitida em " + dataBr(n.emissao) : "")) +
+      '<div class="cx"><h2>' + (n.situacao === "resumo" ? "Anunciada pela SEFAZ" : "Fora do estoque") + "</h2>" +
+      ((n.dados || {}).cancelada ? '<p class="nota" style="color:#8A1D14"><b>Nota cancelada pelo fornecedor.</b></p>' : "") +
+      '<div class="lin"><div class="t"><b>' + esc(f.razao || R.nome || "Fornecedor") + "</b><small>" + esc(["CNPJ " + (f.cnpj || R.cnpj || ""), n.total ? dinheiro(n.total) : "", "chave " + n.chave].filter(Boolean).join(" · ")) + "</small></div></div>" +
+      (n.situacao === "resumo" ? '<p class="nota">A SEFAZ avisou desta nota só com o resumo. Os itens chegam com o XML: envie o XML que veio no e-mail do fornecedor ou leia o DANFE da caixa. Se a nota não é de material do estoque, tire da lista.</p><div class="bts2"><button class="btn" data-a="xml">Enviar o XML</button><button class="btn sec" data-a="ntIgnorar">Não é do estoque</button></div>'
+        : '<p class="nota">Tirada da lista' + (((n.dados || {}).ignorada || {}).por ? " por " + esc(n.dados.ignorada.por) : "") + ".</p><div class=\"bts1\"><button class=\"btn sec\" data-a=\"ntVoltar\">Voltar para a lista</button></div>") + "</div>";
+    return; }
   $("#app").innerHTML = topo("Nota " + n.numero, (f.fantasia || f.razao || "") + (n.emissao ? " · emitida em " + dataBr(n.emissao) : "")) +
     '<div class="cx"><h2>' + (rec ? "Recebida" : sl ? "Ligue os itens aos materiais" : "Confira a caixa") + "</h2>" +
     (rec ? '<p class="nota">Recebida em ' + dataBr(n.recebida_em) + (((n.dados || {}).recebimento || {}).por ? " por " + esc(n.dados.recebimento.por) : "") + ".</p>" : sl ? '<p class="nota">Cada item precisa ser ligado uma vez a um material do CVH. Nas próximas notas deste fornecedor, ele é reconhecido sozinho.</p>' : '<p class="nota">Leia os produtos da caixa para conferir, ajuste o que chegou e confirme. Lote e validade vêm da nota ou da etiqueta lida.</p><div class="bts1"><button class="btn cara" data-a="lerCaixa">Ler os produtos da caixa</button></div>') +
@@ -836,6 +845,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "snOk") { const m = mat(v); return trava(async () => { const r = await ins("insEntrada", { materialId: v, lote: ($("#snLote") || {}).value || "", validade: ($("#snVal") || {}).value || "", unidades: $("#snQtd").value, localId: $("#snLocal").value, motivo: $("#snMot").value, semLote: !m.controla_lote }); fecharGaveta(); toast(r.quarentena ? "Entrada feita. O lote está em quarentena até a liberação." : "Entrada feita."); await carregar(true); pintar(); }); }
   // notas
   if (a === "xml") return $("#arqXml").click();
+  if (a === "ntIgnorar" || a === "ntVoltar") return trava(async () => { await ins("insNotaIgnorar", S.nota.id, a === "ntVoltar"); toast(a === "ntVoltar" ? "A nota voltou para a lista." : "Nota tirada da lista. Dá para voltar abrindo a nota."); await carregar(true); await abrirNota(S.nota.id); });
   if (a === "danfe") return lerCodigo("Aponte para o código de barras do DANFE", async (k) => { try { const r = await ins("insLer", k); if (r.tipo !== "nota") return toast("Este código não é a chave de uma nota fiscal.", 5000); if (r.nota) return abrirNota(r.nota.id); toast("A nota " + r.chave.slice(25, 34).replace(/^0+/, "") + " ainda não entrou. Envie o XML que o fornecedor mandou por e-mail.", 8000); } catch (e) { toast(e.message); } });
   if (a === "ligar" || a === "ligarNovo") { lerCamposNota(); const it = S.nota.itens.find((x) => x.n === +v);
     if (a === "ligarNovo") { const nm = String(it.descricao || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()); return formMaterial({ nome: nm, categoria: "", unidade: "unidade", critico: false, controla_lote: true, minimo: 0, critico_qtd: 0, ideal: 0, local_id: "almox", apres: [] }, { item: it.n }); }
