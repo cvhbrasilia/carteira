@@ -58,7 +58,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208145721';
+  var VERSAO = '20261208150158';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -703,7 +703,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261208145721">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261208150158">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · CVH</title>
 <style>
@@ -919,7 +919,7 @@ function pintarCadastro() {
     // cirurgia com a câmara: a data, se já estiver marcada (senão o CVH busca depois)
     (O.cirurgia ? '<div class="cx"><h2>Cirurgia</h2><label>A cirurgia já tem data marcada?</label><div class="opc2"><button type="button" data-a="cirSim" class="' + (c.cirTem === true ? "on" : "") + '">Sim</button><button type="button" data-a="cirNao" class="' + (c.cirTem === false ? "on" : "") + '">Ainda não</button></div>' +
       (c.cirTem === true ? '<label for="c_cirurgia">Data e horário da cirurgia</label><input type="datetime-local" id="c_cirurgia" value="' + esc(c.cirurgia || "") + '">' : c.cirTem === false ? '<p style="font-size:14px;margin:8px 0 0">Tudo bem. O CVH combina a data com você depois.</p>' : "") + "</div>" : "") +
-    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
+    (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") + (O.semTestes && O.termo && O.termo.token && !O.termo.resp && /termo/.test(erro || "") ? '<a class="btn" style="display:block;text-align:center;text-decoration:none;margin:8px 0" href="' + esc(linkTermo("resp")) + '">Assinar o termo</a>' : "") +
     '<div class="bts"><button class="btn sec" data-a="voltar">Voltar</button><button class="btn" data-a="confirmar">Confirmar e ir para o pagamento</button></div>';
 }
 // transporte por meios próprios e termo de responsabilidade na escolha do pagamento (Plínio, 08/12/2026)
@@ -1081,7 +1081,9 @@ document.addEventListener("click", async (e) => {
     if (!O.pagaCli && String(c.cep || "").replace(/\D/g, "").length !== 8) { erro = "Preencha o CEP do endereço do responsável."; return pintar(); }
     if (!O.pagaCli && (!c.rua || !c.numero || !c.bairro || !c.cidade || String(c.uf || "").length !== 2)) { erro = "Complete o endereço do responsável (rua, número, bairro, cidade e UF)."; return pintar(); }
     if (O.pagaCli && !String(c.telefone || "").replace(/\D/g, "")) { erro = "Preencha o WhatsApp do responsável."; return pintar(); }
-    b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "aceitar", marcados: [...M], cadastro: Object.assign({}, c, { pagador: O.pagaCli ? "clinica" : "responsavel" }) }); O.resposta.aceitoEm = new Date().toISOString(); O.resposta.total = r.total; O.resposta.marcados = [...M]; tela = "pagamento"; } catch (x) { erro = x.message; b.disabled = false; }
+    b.disabled = true; try { const r = await srv("fxOrcResponder", K, { acao: "aceitar", marcados: [...M], cadastro: Object.assign({}, c, { pagador: O.pagaCli ? "clinica" : "responsavel" }) });
+      if (r && r.faltaTermo) { O.cadastro = Object.assign({}, O.cadastro, c); if (r.termo && O.termo) Object.assign(O.termo, r.termo); b.disabled = false; erro = "Cadastro guardado. Para seguir, falta assinar o termo de responsabilidade" + (O.termo && !O.termo.resp ? "" : " (o médico veterinário ainda não assinou)") + ". Depois das assinaturas, volte a este link e toque em aceitar de novo."; return pintar(); }
+      O.resposta.aceitoEm = new Date().toISOString(); O.resposta.total = r.total; O.resposta.marcados = [...M]; tela = "pagamento"; } catch (x) { erro = x.message; b.disabled = false; }
     return pintar();
   }
   if (a === "pix" || a === "credito") { b.disabled = true; try { if (O.meiosProprios && !O.cienteTransporte && !CIENTE_TR) { b.disabled = false; erro = "Marque que está ciente e assume a responsabilidade pela retirada e pelo transporte do hemocomponente."; return pintar(); } const r = await srv("fxOrcResponder", K, { acao: "pagamento", forma: a, cienteTransporte: CIENTE_TR }); O.resposta.pagamento = { forma: a, valor: r.pagamento.valor }; if (r.pagamento.linkBanco) O.linkBanco = r.pagamento.linkBanco; tela = "pago"; } catch (x) { erro = x.message; } return pintar(); }
