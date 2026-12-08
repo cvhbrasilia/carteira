@@ -60,7 +60,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208165313';
+  var VERSAO = '20261208172641';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -705,7 +705,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Requisição DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261208165313">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Requisição DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261208172641">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Requisição DEA+</title>
 <style>
@@ -757,7 +757,7 @@ const hora = (iso) => { if (!iso) return ""; const d = new Date(iso), p = (n) =>
 const TESTES = { tipagem: "tipagem sanguínea", prova: "prova de compatibilidade", coombs: "teste de Coombs" };
 const T = new URLSearchParams(location.search).get("r") || "";
 const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
-let tracos = 0, R = null, urg = "", editando = false, ED = { paciente: {}, responsavel: {} }, C = null;
+let tracos = 0, termoOk = false, R = null, urg = "", editando = false, ED = { paciente: {}, responsavel: {} }, C = null;
 // informações clínicas (Plínio, 05/12/2026): os exames aparecem conforme o hemocomponente pedido, já preenchidos com o que o CVH tem
 const LAB_COMP = { CH: [["ht", "Hematócrito", "%"], ["hb", "Hemoglobina", "g/dL"]], CP: [["plaquetas", "Contagem plaquetária", "x10³/µL"]], PFC: [["tp", "TP", "s"], ["ttpa", "TTPa", "s"]], CRIO: [["fibrinogenio", "Fibrinogênio", "mg/dL"]] };
 const TRI = [["sim", "Sim"], ["nao", "Não"]];
@@ -814,8 +814,13 @@ function pintar() {
     if (r.obsCvh) h += '<div class="cx"><h2>Observações do CVH</h2><p style="margin:0;white-space:pre-line">' + esc(r.obsCvh) + "</p></div>";
   }
   if (r.assinada) { h += '<div class="cx"><p class="ok">Requisição assinada eletronicamente por ' + esc(r.nome) + " (" + esc(r.crmv) + ") em " + esc(hora(r.assinadoEm)) + (r.urgencia ? ", " + String(URG_T[r.urgencia] || r.urgencia).toLowerCase() : "") + "." + (r.numeroOs ? " Requisição nº " + esc(r.numeroOs) + "." : "") + "</p><p><small>Obrigado. O documento fica guardado no atendimento do CVH.</small></p></div>"; $("#app").innerHTML = h; return; }
+  // termo de responsabilidade do atendimento junto da requisição: lê, marca e assina uma vez só (Plínio, 08/12/2026)
+  const TM = R.termo && !R.termo.vet && window.CVH_TERMO_TESTES ? R.termo : null, TTm = window.CVH_TERMO_TESTES;
+  if (TM) { if (!document.getElementById("ttCss")) document.head.insertAdjacentHTML("beforeend", '<style id="ttCss">' + TTm.css + '.cx .tt-item{margin:6px 0}.cx .tt p{text-align:justify}</style>');
+    h += '<div class="cx" id="rTermo"><h2>' + esc(TTm.titulo || "Termo de responsabilidade") + '</h2><div class="tt">' + TTm.html(TM.feito) + '</div><label style="display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-weight:600"><input type="checkbox" id="rTermoOk"' + (termoOk ? " checked" : "") + ' style="width:22px;height:22px;flex:none;margin:2px 0 0">Li e concordo com o termo de responsabilidade</label></div>'; }
+  else if (R.termo && R.termo.vet) h += '<div class="cx"><p class="ok">Termo de responsabilidade assinado por ' + esc(R.termo.vet.nome) + " em " + esc(hora(R.termo.vet.em)) + ".</p></div>";
   h += '<div class="cx"><h2>' + (r.fluxo ? "Assinatura" : "Médico veterinário que solicita") + '</h2>' + (r.fluxo ? "" : '<p><small>Confira os dados acima. Se quem assina não é o médico veterinário indicado, troque o nome e o CRMV: a solicitação fica no seu nome.</small></p>') +
-    (r.fluxo ? "" : '<label>Nome</label><input id="rNome" value="' + esc($("#rNome") ? $("#rNome").value : V.nome || "") + '"><label for="rCrmv">CRMV/UF</label><input id="rCrmv" value="' + esc($("#rCrmv") ? $("#rCrmv").value : V.crmv || "") + '" placeholder="CRMV-DF 0000"><label for="rEmCli">E-mail da clínica para receber os laudos (opcional)</label><input id="rEmCli" type="email" inputmode="email" autocapitalize="off" value="' + esc($("#rEmCli") ? $("#rEmCli").value : R.clinicaEmail || "") + '" placeholder="laudos@clinica.com.br">') + '<label>Rubrica (opcional)</label><div id="rAssBox"><canvas id="rAss" width="700" height="220" data-ass="Assinatura do médico veterinário" data-ass-limpar="#rLimpar"></canvas></div><button class="btn sec" id="rLimpar" type="button">Limpar</button><button class="btn" id="rOk" type="button">Assinar eletronicamente</button><p id="rSt"></p></div>';
+    (r.fluxo ? "" : '<label>Nome</label><input id="rNome" value="' + esc($("#rNome") ? $("#rNome").value : V.nome || "") + '"><label for="rCrmv">CRMV/UF</label><input id="rCrmv" value="' + esc($("#rCrmv") ? $("#rCrmv").value : V.crmv || "") + '" placeholder="CRMV-DF 0000"><label for="rEmCli">E-mail da clínica para receber os laudos (opcional)</label><input id="rEmCli" type="email" inputmode="email" autocapitalize="off" value="' + esc($("#rEmCli") ? $("#rEmCli").value : R.clinicaEmail || "") + '" placeholder="laudos@clinica.com.br">') + '<label>' + (TM ? "Assinatura (vale para a requisição e para o termo de responsabilidade)" : "Rubrica (opcional)") + '</label><div id="rAssBox"><canvas id="rAss" width="700" height="220" data-ass="Assinatura do médico veterinário" data-ass-limpar="#rLimpar"></canvas></div><button class="btn sec" id="rLimpar" type="button">Limpar</button><button class="btn" id="rOk" type="button">Assinar eletronicamente</button><p id="rSt"></p></div>';
   const ass = $("#rAss") ? $("#rAss").toDataURL() : null, tr = tracos;
   $("#app").innerHTML = h;
   const cv = $("#rAss"), cx = cv.getContext("2d"); cx.lineWidth = 3; cx.lineCap = "round"; cx.strokeStyle = "#2B202B"; let des = false;
@@ -834,13 +839,16 @@ function pintar() {
   document.querySelectorAll("[data-lab]").forEach((i) => i.oninput = () => { C.lab[i.dataset.lab] = i.value; });
   document.querySelectorAll("[data-tri]").forEach((b) => b.onclick = () => { const k = b.dataset.tri; C[k] = C[k] === b.dataset.v ? "" : b.dataset.v; if (k === "primeira" || k === "temDiag") { if (C.primeira !== "nao") { C.ultimaTransf = ""; C.histReacao = ""; } if (!C.temDiag) C.diagnostico = ""; const y = window.scrollY; pintar(); window.scrollTo(0, y); return; } b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === C[k])); b.parentElement.style.outline = ""; });
   if ($("#rEd")) $("#rEd").onclick = () => { editando = !editando; pintar(); };
+  if ($("#rTermoOk")) $("#rTermoOk").onchange = (e) => { termoOk = e.target.checked; $("#rTermo").style.outline = ""; };
   $("#rOk").onclick = async () => {
     const st = $("#rSt");
     const falta = (sel, msg) => { st.className = "erro"; st.textContent = msg; const el = document.querySelector(sel); if (el) { el.style.outline = "3px solid #7E287F"; el.style.outlineOffset = "4px"; el.scrollIntoView({ behavior: "smooth", block: "center" }); } };
     if (r.fluxo && !urg) { st.className = "erro"; st.textContent = "Toque em Rotina, Urgência ou Emergência, no bloco 5."; const ch = document.querySelector("[data-u]"); if (ch) { ch.parentElement.style.outline = "3px solid #7E287F"; ch.parentElement.style.outlineOffset = "4px"; ch.parentElement.style.borderRadius = "16px"; ch.parentElement.scrollIntoView({ behavior: "smooth", block: "center" }); } return; }
+    if (TM && !termoOk) return falta("#rTermo", "Marque que leu e concorda com o termo de responsabilidade.");
+    if (TM && tracos < 8) return falta("#rAssBox", "Assine no quadro. A assinatura vale para a requisição e para o termo.");
     $("#rOk").disabled = true; st.className = ""; st.textContent = "Enviando…";
     const edicao = Object.keys(ED.paciente).length || Object.keys(ED.responsavel).length ? ED : null;
-    try { await srv("reqAssinar", T, { nome: $("#rNome").value.trim(), crmv: $("#rCrmv").value.trim(), emailClinica: ($("#rEmCli") ? $("#rEmCli").value.trim() : ""), urgencia: urg, edicao, clinico: r.fluxo ? Object.assign({}, C, { histTransf: C.primeira === "sim" ? "nao" : C.primeira === "nao" ? "sim" : "" }) : undefined, assinatura: tracos >= 8 ? cv.toDataURL("image/png").split(",")[1] : "" }); abrir(); }
+    try { await srv("reqAssinar", T, { nome: $("#rNome").value.trim(), crmv: $("#rCrmv").value.trim(), emailClinica: ($("#rEmCli") ? $("#rEmCli").value.trim() : ""), urgencia: urg, edicao, clinico: r.fluxo ? Object.assign({}, C, { histTransf: C.primeira === "sim" ? "nao" : C.primeira === "nao" ? "sim" : "" }) : undefined, assinatura: tracos >= 8 ? cv.toDataURL("image/png").split(",")[1] : "", termoCiente: TM ? termoOk : undefined }); abrir(); }
     catch (e) { $("#rOk").disabled = false; st.className = "erro"; st.textContent = e.message || String(e); }
   };
 }
