@@ -123,6 +123,7 @@ input[type=date]{min-height:46px}
 .cb-op.on{border-color:#7E287F}.cb-op-t i{display:inline-flex;width:18px;height:18px;border:1.5px solid #D8B1D3;border-radius:50%;margin-right:7px;vertical-align:-3px;align-items:center;justify-content:center;font-style:normal;font-size:12px;color:#fff}.cb-op.on .cb-op-t i{background:#7E287F;border-color:#7E287F}
 .cb-op-n{font-weight:800;color:#7E287F}.cb-op-b{position:absolute;left:0;bottom:0;height:4px;background:#AE66A9;border-radius:0 4px 4px 0}.cb-op-q{grid-column:1/-1;font-size:11.5px;color:#9B5599}
 .cb-dia{align-self:center;margin:8px 0 4px}.cb-dia span{display:inline-block;background:#fff;border-radius:8px;padding:3px 10px;font-size:12px;color:#6B4A6A;box-shadow:0 1px 1px rgba(126,40,127,.06)}
+.chat-envio{position:relative;margin-top:6px;background:#fff;border:1px solid #E6D3E4;border-radius:10px;padding:8px 10px 10px;font-size:13px;color:#7E287F;overflow:hidden}.chat-envio i{position:absolute;left:0;bottom:0;height:4px;background:#7E287F;transition:width .3s}
 .chat-bar{display:grid;grid-template-columns:40px 40px minmax(0,1fr) 46px;gap:6px;align-items:end;padding:8px 0 max(6px,env(safe-area-inset-bottom))}
 .chat-ic{height:44px;border:1px solid #E6D3E4;background:#fff;border-radius:50%;font-size:22px;color:#7E287F;padding:0;line-height:1}
 .chat-bar textarea{min-height:44px;max-height:140px;resize:none;border-radius:22px;padding:11px 14px;font-size:16px;margin:0}
@@ -680,19 +681,30 @@ async function chatAtualizar() {
 // foto: reduz no aparelho antes de mandar (1600 px, JPEG); vídeo vai como está, com a capa
 const lerImg = (f) => new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error("Não consegui abrir a imagem.")); i.src = URL.createObjectURL(f); });
 async function reduzir(f, max, tipo, q) { const i = await lerImg(f), k = Math.min(1, max / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); return { blob: await new Promise((ok) => c.toBlob(ok, tipo || "image/jpeg", q || 0.82)), w: c.width, h: c.height }; }
-async function capaVideo(f) { try { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(f); await new Promise((ok, erro) => { v.onloadeddata = ok; v.onerror = erro; setTimeout(erro, 6000); }); v.currentTime = Math.min(0.5, (v.duration || 1) / 3); await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 2500); });
+async function capaVideo(f) { try { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(f); v.load(); await new Promise((ok, erro) => { v.onloadeddata = ok; v.onerror = erro; setTimeout(erro, 5000); }); v.currentTime = Math.min(0.5, (v.duration || 1) / 3); await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 2500); });
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); return { blob: await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.75)), w: c.width, h: c.height }; } catch (e) { return null; } }
-async function subir(blob, mime, nome) { const r = await cn("cnChatArquivoInicio", { mime, bytes: blob.size, nome }); const x = await fetch(r.url, { method: "PUT", headers: { "Content-Type": mime, "x-upsert": "true" }, body: blob }); if (!x.ok) throw new Error("O arquivo não subiu (" + x.status + "). Tente de novo."); return r.id; }
+// envio com barra de progresso: vídeo grande demora no celular, e sair da tela no meio perde o envio
+function barraEnvio(t, pc) { let b = $("#chatEnvio"); if (!b) { const bar = $(".chat-bar"); if (!bar) return; b = document.createElement("div"); b.id = "chatEnvio"; b.className = "chat-envio"; bar.before(b); }
+  if (t == null) { b.remove(); return; } b.innerHTML = "<span>" + esc(t) + (pc != null ? " · " + pc + "%" : "") + '</span><i style="width:' + (pc || 0) + '%"></i>'; }
+function subir(blob, mime, nome, rotulo) { return cn("cnChatArquivoInicio", { mime, bytes: blob.size, nome }).then((r) => new Promise((ok, erro) => {
+  const x = new XMLHttpRequest(); x.open("PUT", r.url); x.setRequestHeader("Content-Type", mime); x.setRequestHeader("x-upsert", "true");
+  x.upload.onprogress = (e) => { if (e.lengthComputable && rotulo) barraEnvio(rotulo, Math.round((100 * e.loaded) / e.total)); };
+  x.onload = () => (x.status >= 200 && x.status < 300 ? ok(r.id) : erro(new Error("O arquivo não subiu (" + x.status + "). Tente de novo.")));
+  x.onerror = () => erro(new Error("A internet caiu no meio do envio. Tente de novo.")); x.send(blob); })); }
 async function mandarArquivos(files, legenda) {
-  for (const f of files) { const mime = (f.type || "").toLowerCase();
-    toast((/^video/.test(mime) ? "Enviando o vídeo" : "Enviando") + "…", 60000);
-    if (/^image\//.test(mime)) { const r = await reduzir(f, 1600); const id = await subir(r.blob, "image/jpeg", f.name || "foto.jpg"); await cn("cnChatEnviar", CH.gid, { tipo: "foto", arquivo: id, texto: legenda || "", w: r.w, h: r.h }); }
-    else if (/^video\//.test(mime)) { if (f.size > 50 * 1048576) throw new Error("O vídeo tem " + Math.round(f.size / 1048576) + " MB. O limite é 50 MB."); const capa = await capaVideo(f); const id = await subir(f, mime, f.name || "video"); const pid = capa ? await subir(capa.blob, "image/jpeg", "capa.jpg") : "";
-      await cn("cnChatEnviar", CH.gid, { tipo: "video", arquivo: id, poster: pid, texto: legenda || "", w: capa ? capa.w : 0, h: capa ? capa.h : 0 }); }
-    else if (mime === "application/pdf") { const id = await subir(f, mime, f.name || "arquivo.pdf"); await cn("cnChatEnviar", CH.gid, { tipo: "arquivo", arquivo: id, texto: legenda || "" }); }
-    else throw new Error("Envie foto, vídeo ou PDF.");
-    legenda = ""; }
-  toast("Enviado.", 1500); await chatAtualizar();
+  try { ponte("sujo", true); } catch (e) {}
+  try {
+    for (const f of files) { const mime = (f.type || "").toLowerCase();
+      if (/^image\//.test(mime)) { barraEnvio("Enviando a foto", 0); const r = await reduzir(f, 1600); const id = await subir(r.blob, "image/jpeg", f.name || "foto.jpg", "Enviando a foto"); await cn("cnChatEnviar", CH.gid, { tipo: "foto", arquivo: id, texto: legenda || "", w: r.w, h: r.h }); }
+      else if (/^video\//.test(mime)) { if (f.size > 50 * 1048576) throw new Error("O vídeo tem " + Math.round(f.size / 1048576) + " MB. O limite é 50 MB: corte o vídeo ou grave em resolução menor.");
+        barraEnvio("Preparando o vídeo", null); const capa = await capaVideo(f); const id = await subir(f, mime, f.name || "video", "Enviando o vídeo (" + Math.round(f.size / 1048576) + " MB). Não saia desta tela");
+        const pid = capa ? await subir(capa.blob, "image/jpeg", "capa.jpg") : "";
+        await cn("cnChatEnviar", CH.gid, { tipo: "video", arquivo: id, poster: pid, texto: legenda || "", w: capa ? capa.w : 0, h: capa ? capa.h : 0 }); }
+      else if (mime === "application/pdf") { const id = await subir(f, mime, f.name || "arquivo.pdf", "Enviando o PDF"); await cn("cnChatEnviar", CH.gid, { tipo: "arquivo", arquivo: id, texto: legenda || "" }); }
+      else throw new Error("Envie foto, vídeo ou PDF.");
+      legenda = ""; }
+    barraEnvio(null); toast("Enviado.", 1500); await chatAtualizar(); const box = $("#chatMsgs"); if (box) box.scrollTop = box.scrollHeight;
+  } catch (e) { barraEnvio(null); throw e; } finally { try { ponte("sujo", false); } catch (e) {} }
 }
 const entradaArq = document.createElement("input"); entradaArq.type = "file"; entradaArq.multiple = true; entradaArq.accept = "image/*,video/*,application/pdf"; entradaArq.hidden = true; document.body.appendChild(entradaArq);
 const entradaCam = document.createElement("input"); entradaCam.type = "file"; entradaCam.accept = "image/*"; entradaCam.setAttribute("capture", "environment"); entradaCam.hidden = true; document.body.appendChild(entradaCam);
