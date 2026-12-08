@@ -3438,12 +3438,28 @@ function aplicarFitaDea(r, fonte) {
   o.res = r.res; o.grau = r.grau; o.leitura = { razao: Math.round(r.razao * 100) / 100, res: r.res, grau: r.grau };
   FITA_DEA.r = r; FITA_DEA.fonte = fonte; estado.fotos.dea = desenharFita(r, fonte, o.res); return true;
 }
+// fita do Coombs inteira: recorte da foto real, endireitado, do começo do cabo ao fim da membrana, sem reconstruir nem clarear (Plínio, 08/12/2026)
+function recortarFitaReal(r, fonte) {
+  fonte = r.fonte || fonte; const g = r.fita, P = FITA_P;
+  const ini = g.sC - (P.ini + P.cabo) * g.U - 0.1 * g.U, fim = Math.max(g.sC + P.fim * g.U, g.sFim) + 0.1 * g.U, alt = g.h * 1.06;
+  const nw = fonte.naturalWidth || fonte.width, fw = Math.min(2600, nw), fh = Math.round((fonte.naturalHeight || fonte.height) * fw / nw), esc = fw / 900;
+  const fc = document.createElement("canvas"); fc.width = fw; fc.height = fh; const fx = fc.getContext("2d"); fx.drawImage(fonte, 0, 0, fw, fh); const fp = fx.getImageData(0, 0, fw, fh).data;
+  const passo = Math.max(0.25, 1 / esc), W = Math.round((fim - ini) / passo), H = Math.max(20, Math.round(alt / passo)), cs = 1 / g.k, sn = g.m / g.k;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const cx = cv.getContext("2d"), img = cx.createImageData(W, H), D = img.data;
+  for (let u = 0; u < W; u++) for (let v = 0; v < H; v++) {
+    const sv = ini + u * passo, off = (v + 0.5 - H / 2) * passo, X0 = sv / g.k, Y0 = g.m * X0 + g.b0, X = (X0 - sn * off) * esc, Y = (Y0 + cs * off) * esc;
+    const x0 = Math.max(0, Math.min(fw - 2, Math.floor(X))), y0 = Math.max(0, Math.min(fh - 2, Math.floor(Y))), ax = Math.min(1, Math.max(0, X - x0)), ay = Math.min(1, Math.max(0, Y - y0)), o = (v * W + u) * 4;
+    for (let c = 0; c < 3; c++) { const i = (y0 * fw + x0) * 4 + c; D[o + c] = (fp[i] * (1 - ax) + fp[i + 4] * ax) * (1 - ay) + (fp[i + fw * 4] * (1 - ax) + fp[i + fw * 4 + 4] * ax) * ay; }
+    D[o + 3] = 255;
+  }
+  cx.putImageData(img, 0, 0); return { url: cv.toDataURL("image/jpeg", 0.92), w: W, h: H };
+}
 // fita do Coombs (DAT) como a do DEA 1 (Plínio, 08/12/2026): a foto vai inteira, o painel acha a fita, lê o resultado e desenha só a fita
 const FITA_COOMBS = { r: null, fonte: null };
 function aplicarFitaCoombs(r, fonte) {
   if (!r || !r.ok || estado.tipo !== "coombs") return false; const t = estado.t;
   t.res = r.res; t.grau = r.grau || ""; t.leitura = { razao: Math.round(r.razao * 100) / 100, res: r.res, grau: r.grau };
-  FITA_COOMBS.r = r; FITA_COOMBS.fonte = fonte; estado.fotos.coombs = desenharFita(r, fonte, r.res, "coombs"); return true;
+  FITA_COOMBS.r = r; FITA_COOMBS.fonte = fonte; estado.fotos.coombs = recortarFitaReal(r, fonte); return true;
 }
 async function fotoCoombs(file) {
   const st = $("#st"); st.className = "st"; st.textContent = "Lendo a fita…";
@@ -4200,7 +4216,7 @@ function ligar() {
     if (a === "corte-inteira") usarCorte(true);
     if (a === "corte-cancelar") $("#corte").hidden = true;
     if (a === "plg") { const s0 = plasmaSel(estado.t), c = b.dataset.c; if (c === "normal") { PLASMA_TIPOS.forEach(([k]) => (s0[k] = "")); s0.outros = ""; s0.normal = true; } else { s0[c] = b.dataset.v === "Não" ? "" : b.dataset.v; s0.normal = false; } plasmaAtualizar(estado.t); mudou(true); }
-    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; if (c === "plasma") espelharPlasma(estado.t); if (c === "res" && estado.tipo === "coombs" && FITA_COOMBS.r) { try { estado.fotos.coombs = desenharFita(FITA_COOMBS.r, FITA_COOMBS.fonte, v, "coombs"); } catch (_) {} } kitsNoLaudo(); mudou(true); }
+    if (a === "tg") { const c = b.dataset.c; let v = b.dataset.v; if (c === "metodo") v = v === "Em gel" ? "gel" : "imuno"; if (c === "plasma") estado.t.plasmaManual = true; estado.t[c] = v; if (c === "plasma") espelharPlasma(estado.t); kitsNoLaudo(); mudou(true); }
     if (a === "ts") { setCaminho(estado.t, b.dataset.c, b.dataset.v); if (b.dataset.c === "dea1.res" && FITA_DEA.r) { try { estado.fotos.dea = desenharFita(FITA_DEA.r, FITA_DEA.fonte, b.dataset.v); } catch (_) {} } kitsNoLaudo(); mudou(true); }
     if (a === "pv") { const P = estado.t.provas[+b.dataset.i]; P[b.dataset.c] = b.dataset.v;
       if (b.dataset.c === "htDe" && b.dataset.v === "Bolsa" && !String(P.ht || "").trim() && P.doador && !estado.t.doadorExterno) { try { const m = await ponte("htBolsas"); const h = m[String(P.doador).trim()]; if (h) P.ht = String(h).replace(".", ","); } catch (_) {} }
