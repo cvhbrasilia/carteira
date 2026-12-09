@@ -1708,15 +1708,18 @@ function lerIdexxLaudo(paginas) {
     responsavel: cli.replace(/\s*\(.*$/, "").trim(), chip, nome: campoLx(t, "Nome do paciente").replace(/^\d{2,5}\s*[-.]\s*\d{1,2}\s+/, "").replace(/\s+\d{2,5}\s*[-.]\s*\d{1,2}$/, ""), codigo: ((campoLx(t, "Nome do paciente").match(/^(\d{2,5}\s*[-.]\s*\d{1,2})\s|\s(\d{2,5}\s*[-.]\s*\d{1,2})$/) || []).slice(1).find(Boolean) || "").replace(/\s/g, "").replace(".", "-"), especie: campoLx(t, "Esp[ée]cie"), raca: campoLx(t, "Ra[çc]a"),
     sexo: campoLx(t, "Sexo"), peso: (campoLx(t, "Peso").match(/[\d.,]+/) || [""])[0], idade: campoLx(t, "Idade"), doutor: campoLx(t, "Doutor").replace(/^\d[\d\s-]*$/, ""),
   };
-  const secoes = []; let sec = null; const notas = [], linhasRes = [];
+  const secoes = []; let sec = null, naNota = false; const notas = [], linhasRes = [];
   for (const l of L) {
     const s = l.t.trim(); if (!s) continue;
     const ms = s.match(RX_SECAO);
-    if (ms) { const d = String(ms[2]).padStart(2, "0"), m = String(MESES_LX[ms[3].toLowerCase()] || 0).padStart(2, "0"); sec = { equip: ms[1].trim(), data: `${ms[4]}-${m}-${d}`, hora: ms[5], itens: [], pg: l.pg, y: l.y }; secoes.push(sec); continue; }
+    if (ms) { const d = String(ms[2]).padStart(2, "0"), m = String(MESES_LX[ms[3].toLowerCase()] || 0).padStart(2, "0"); sec = { equip: ms[1].trim(), data: `${ms[4]}-${m}-${d}`, hora: ms[5], itens: [], pg: l.pg, y: l.y }; secoes.push(sec); naNota = false; continue; }
     if (/^(Impresso|P[áa]gina \d|Exame\s+Resultados|Cliente:|Nome do paciente|Esp[ée]cie:|Ra[çc]a:|\(\d{15}\))/i.test(s)) continue;
     // cabeçalho repetido ou nome do paciente quebrado em duas linhas (ex.: "LOGAN   Doutor: ...")
     if (/(Doutor|Cliente|Nome do paciente|Esp[ée]cie|Ra[çc]a|Sexo|Peso|Idade|Telefone|Tel\.)\s*:/i.test(s) || /\(?\d{2}\)?\s*-?\d{4,5}-?\d{4}\s*$/.test(s)) continue;
-    if (/^\d{1,2}\.\s+\S/.test(s)) { notas.push(s.replace(/^\d{1,2}\.\s+/, "")); continue; }
+    if (/^\d{1,2}\.\s+\S/.test(s)) { notas.push(s.replace(/^\d{1,2}\.\s+/, "")); naNota = true; continue; }
+    // nota que quebrou em mais de uma linha no PDF (ex.: "... perda de" + "sangue oculta.")
+    if (naNota && notas.length && !RX_LINHA.test(s) && !RX_QUALI.test(s) && (/^[a-zà-ÿ]/.test(s) || !/[.!?]$/.test(notas[notas.length - 1]))) { notas[notas.length - 1] += " " + s; continue; }
+    naNota = false;
     if (!sec) continue;
     const m = s.match(RX_LINHA);
     if (m && !/^(Seq|Complexidade|Tamanho)/i.test(m[1])) {
