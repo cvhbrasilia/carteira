@@ -4295,9 +4295,13 @@ async function lerHistorico(doc, nome) {
       for (const L of ctx.tipagensLaudo) {
         try {
           const ex = exameTipagemDeLaudo(L); if (!ex) continue;
-          if (estado.exames.some((e) => e.chave === ex.chave)) continue;
-          const e = processarItens("Laudo de tipagem de " + ex.data, "laudo-tipagem-" + L.id, null, ex); if (!e) continue; n++;
-          for (const fo of L.fotos || []) {
+          // laudo que já estava no histórico: acompanha o resultado e recebe as fotos que faltavam (ex.: cartão do DAL incluído depois, Plínio 09/12/2026)
+          const ja = estado.exames.find((e) => e.chave === ex.chave);
+          if (ja) { ja.tipagem = ex.tipagem; ja.fotos = ja.fotos || []; }
+          const faltam = (L.fotos || []).filter((fo) => !ja || !ja.fotos.some((f) => f.tipo === "tipagem" && f.sistema === fo.alvo));
+          if (ja && !faltam.length) continue;
+          const e = ja || processarItens("Laudo de tipagem de " + ex.data, "laudo-tipagem-" + L.id, null, ex); if (!e) continue; n++;
+          for (const fo of faltam) {
             try { const r = await ponte("lerPdf", fo.id), url = "data:image/jpeg;base64," + r.base64, im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
               let foto = { titulo: fo.alvo === "dal" ? "Tipagem DAL" : "Tipagem DEA 1", tipo: "tipagem", sistema: fo.alvo, inteira: url, w: im.naturalWidth, h: im.naturalHeight, corte: { x: 0, y: 0, w: 1, h: 1 }, alinhado: true };
               if (fo.alvo === "dal") { const pc = await pocosDaFoto(url).catch(() => null); if (pc) foto = Object.assign(foto, { inteira: pc.url, w: pc.w, h: pc.h }); }
