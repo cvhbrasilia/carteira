@@ -274,18 +274,17 @@ function lembrarAmostra(coleta, k) {
 S.ph = { lib: {}, ped: {}, citopet: {}, souRT: false, rtNome: "" };
 function carregarPH() { return est("estHojeDados").then((r) => { S.ph = r || S.ph; if (S.prodAberta) abrirProducao(S.prodAberta); }).catch(() => {}); }
 function repouso(coleta) {
-  const d = doacao(coleta) || {}; let ref = null;
+  const dd = doacao(coleta), d = dd || {}; let ref = null;
   const porFim = !!(d.fim && /^\d{1,2}:\d{2}$/.test(d.fim) && d.data);
   if (porFim) ref = new Date(d.data + "T" + d.fim.padStart(5, "0") + ":00");
-  else if (d.assinadoEm) ref = new Date(d.assinadoEm);
-  // ficha ainda sem o fim da triagem e sem assinatura (logo depois da coleta): conta da hora da coleta, para a trava valer desde já (Plínio, 09/12/2026)
   const P = (S.prod.find((x) => x.coleta === coleta) || {}), PD = P.dados || {};
-  if (!ref || isNaN(ref)) ref = PD.coletaEm ? new Date(PD.coletaEm) : horaColeta(coleta) || (P.criado ? new Date(P.criado) : null);
-  if (!ref || isNaN(ref)) return null;
   // sem plaquetas (marcado na produção, ou gato), o repouso é de 1 h
   const semCP = !!PD.semPlaquetas || gatoColeta(coleta), horas = semCP ? 1 : 2;
+  const base = { porFim, horas, semCP, semCPPor: PD.semPlaquetasPor || "", lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
+  // o tempo só começa a contar com o fim da triagem preenchido na ficha (Plínio, 09/12/2026); até lá a centrifugação fica travada
+  if (!ref || isNaN(ref)) return dd ? Object.assign(base, { semFim: true, ref: null, ate: null, falta: Infinity }) : null;
   const ate = new Date(ref.getTime() + horas * 36e5);
-  return { ref, porFim, ate, horas, semCP, semCPPor: PD.semPlaquetasPor || "", falta: ate.getTime() - Date.now(), lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
+  return Object.assign(base, { ref, ate, falta: ate.getTime() - Date.now() });
 }
 const hm = (t) => p2(t.getHours()) + ":" + p2(t.getMinutes());
 function travaHtml(coleta) {
@@ -293,9 +292,10 @@ function travaHtml(coleta) {
   if (R.lib) return '<p class="nota"><span class="chip av">Liberada antes das 2 h</span> por ' + esc(R.lib.por) + (R.lib.motivo ? ". Motivo: " + esc(R.lib.motivo) : "") + (R.lib.pedidoPor ? " (pedido de " + esc(R.lib.pedidoPor) + ")" : "") + "</p>";
   if (R.falta <= 0) return "";
   // quando completar as 2 h, a tela libera sozinha
-  clearTimeout(S.tTrava); S.tTrava = setTimeout(() => { if (S.prodAberta === coleta) abrirProducao(coleta); }, Math.min(R.falta + 1500, 2147483000));
-  const min = Math.ceil(R.falta / 6e4), falta = min >= 60 ? Math.floor(min / 60) + " h " + p2(min % 60) + " min" : min + " min";
-  return '<div class="trava"><b>Repouso mínimo de ' + R.horas + ' h' + (R.semCP ? ' (sem plaquetas)' : '') + '</b><small>' + (R.porFim ? 'Fim da triagem às ' : doacao(coleta) && doacao(coleta).assinadoEm ? 'Ficha assinada às ' : 'Coleta às ') + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>" +
+  clearTimeout(S.tTrava); if (!R.semFim) S.tTrava = setTimeout(() => { if (S.prodAberta === coleta) abrirProducao(coleta); }, Math.min(R.falta + 1500, 2147483000));
+  const min = R.semFim ? 0 : Math.ceil(R.falta / 6e4), falta = min >= 60 ? Math.floor(min / 60) + " h " + p2(min % 60) + " min" : min + " min";
+  return '<div class="trava"><b>Repouso mínimo de ' + R.horas + ' h' + (R.semCP ? ' (sem plaquetas)' : '') + '</b><small>' + (R.semFim ? 'O tempo começa a contar quando o fim da triagem for preenchido na ficha de doação.</small>'
+    : 'Fim da triagem às ' + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>") +
     (R.semCP ? (R.semCPPor ? '<small>Sem plaquetas, marcado por ' + esc(R.semCPPor) + '.</small>' : '') : '<button class="btn sec" data-a="pSemCP" style="margin:6px 0">Não vai ter plaquetas (espera de 1 h)</button>') +
     (R.ped ? '<small class="ped">Pedido de liberação enviado por ' + esc(R.ped.por) + " às " + esc(String(R.ped.em).slice(11, 16)) + ". Motivo: " + esc(R.ped.motivo) + (S.ph.souRT ? "" : ". Aguardando " + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + ".") + "</small>" : "") +
     (S.ph.souRT ? '<label>Motivo (opcional)</label><input type="text" id="libMot" maxlength="300" value="' + esc(R.ped ? R.ped.motivo : "") + '"><button class="btn" data-a="pLiberar">Liberar agora</button>'
