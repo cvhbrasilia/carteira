@@ -43,6 +43,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(95,19,15,.25);bor
 .an-nm b i{font-style:normal;color:var(--verm)}
 .cmp{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--tinta2)}
 .opc{display:flex;gap:6px;flex-wrap:wrap}.opc button{flex:1;min-width:64px;border:1px solid var(--areia2);background:#fff;color:var(--vinho);border-radius:10px;padding:9px 10px;font:inherit;font-size:14.5px;cursor:pointer}
+.so-ex{margin-top:10px;border-top:1px dashed var(--areia2);padding-top:10px}.so-ex .btn{width:100%}.so-ex.on{border:2px solid #A83D3D;border-radius:10px;padding:10px;margin-top:10px}.so-ex .ct{display:block;color:#A83D3D;font-size:15px;margin:2px 0 4px}.so-ex .gt{font-size:12px;font-weight:700;color:var(--vinho);margin-top:6px;text-transform:uppercase;letter-spacing:.04em}
 .cito{margin-top:10px;border-top:1px dashed var(--areia2);padding-top:10px}.cito .ct{display:block;color:var(--vinho);font-size:15px;margin-bottom:6px}.cito .obr{font-style:normal;font-size:12px;color:#A83D3D;font-weight:700}
 .opc button[aria-pressed=true]{background:var(--verm-bt,#A83D3D);color:#fff;border-color:var(--verm-bt,#A83D3D);font-weight:700}.add input{flex:1}
 .rap{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -374,10 +375,15 @@ const CITO = [
   ["temp", "Temperatura", ["Quente", "Fria"]], ["dor", "Dor", ["Presente", "Ausente"]],
 ];
 const temCito = (r) => r.exames.some((x) => exParte(x).id === "cito");
+const citoDe = (a, r) => soEx(a) ? a.soEx.includes("cito") : temCito(r);
 const citoValor = (c, k) => k === "coleta" && c.coleta === "Outra" ? (String(c.coletaOutra || "").trim() || "Outra") : String(c[k] || "").trim();
 const exameDe = (lab, id) => { for (const G of LABS[lab].grupos) for (const it of G.itens) if (it[0] === id) return it; return null; };
 // exame guardado como "id" ou "id:local da coleta" (cavitário e cultura)
 const exParte = (x) => { const i = String(x).indexOf(":"); return i < 0 ? { id: String(x), local: "" } : { id: String(x).slice(0, i), local: String(x).slice(i + 1) }; };
+// exames só de um animal (Plínio, 09/12/2026): o animal sai separado no fim da folha, em vermelho, só com esses exames
+const soEx = (a) => Array.isArray(a && a.soEx);
+const grupoDe = (lab, id) => ((LABS[lab] || {}).grupos || []).find((G) => G.itens.some((it) => it[0] === id));
+const exNomeSo = (lab, id) => { const n = exNome(lab, id), G = grupoDe(lab, id); return G && /medula/i.test(G.g) && !/medula/i.test(n) ? n.replace(/ \(inclui.*\)$/, "") + " em medula óssea" : n; };
 const exNome = (lab, x) => { const p = exParte(x), it = exameDe(lab, p.id); return it ? it[1] + (p.local ? " (" + p.local + ")" : it[2] ? " (local: ______________)" : "") : p.id; };
 
 // ---------- base ----------
@@ -512,7 +518,8 @@ function blocoTopo(r, y) {
   L.forEach(([rot, val, o], k) => el.push(rot ? campos(PGX + 11, y + 18 + k * 13.5, wE - 22, [[rot, val, o]], tam) : T(PGX + 11, y + 18 + k * 13.5, val, tam, { c: COR.TEXTO })));
   el.push(E.selo(xD, y, wD, h, { s: COR.BORDO, lw: 1, r: 6 }));
   el.push(T(xD + 12, y + 15, "EXAMES SOLICITADOS", 8, { b: true, c: COR.VERMELHO }));
-  el.push(T(xD + 12, y + 25, "os mesmos para todos os animais desta folha", 7.5, { i: true, c: COR.MARROM2 }));
+  { const nN = r.animais.filter((a) => !soEx(a)).length, nS = r.animais.length - nN;
+    el.push(T(xD + 12, y + 25, !nS ? "os mesmos para todos os animais desta folha" : nN === 1 ? "para o animal 1 desta folha" : "para os animais 1 " + (nN === 2 ? "e" : "a") + " " + nN + " desta folha", 7.5, { i: true, c: COR.MARROM2 })); }
   let yy = y + 40;
   itens.forEach((ls) => { el.push(E.circ(xD + 15, yy - 3.2, 1.6, { f: COR.BORDO })); ls.forEach((l, k) => el.push(T(xD + 22, yy + k * lh, l, 9.5, { b: true, c: COR.TEXTO }))); yy += ls.length * lh + 3.5; });
   if (obs.length) { yy += 2; obs.forEach((l, k) => el.push(T(xD + 12, yy + k * 10.5, l, 8.5, { c: COR.TXT2 }))); }
@@ -548,7 +555,7 @@ function citoLayout(a, max) {
   return { L, obs, h: L.length || obs.length ? 24 + L.length * 13.5 + obs.length * 11.5 + 4 : 0 };
 }
 function cardAnimal(a, i, y, r) {
-  const el = [], x = PGX, w = PGW, nw = 34, ci = r && temCito(r) ? citoLayout(a, w - nw - 24) : { h: 0 };
+  const el = [], x = PGX, w = PGW, nw = 34, ci = r && citoDe(a, r) ? citoLayout(a, w - nw - 24) : { h: 0 }, so = soEx(a);
   // borda forte e número grande: cada animal fica separado do outro, sem chance de trocar o tubo
   const tx = x + nw + 12, max = w - nw - 24;
   // o número da doação vai junto do nome (STIVE 345-2), para o laboratório copiar assim no laudo
@@ -562,8 +569,14 @@ function cardAnimal(a, i, y, r) {
     ehGato(a.especie) ? [["TIPO SANGUÍNEO", a.grupo ? "Grupo " + a.grupo : "", { b: true }]] : [["DEA 1", pm(a.dea), { b: true }], ["DAL", pm(a.dal), { b: true }]]].filter((L) => L.some((x) => x[1]));
   linhas.forEach((L, k) => el.push(campos(tx, y + 33 + k * 14.25, max, L, 9.5)));
   // com citologia, o quadro da lesão começa logo depois da última linha de dados do animal
-  const base = ci.h ? Math.max(44, 33 + linhas.length * 14.25 - 4) : CARD_H0, CARD_H = base + ci.h;
-  el.unshift(E.selo(x, y, w, CARD_H, { s: COR.BORDO, lw: 1.4, r: 7 }), E.lin(x + nw, y + 6, x + nw, y + CARD_H - 6, { s: COR.BEGE, lw: 0.8 }), T(x + nw / 2, y + base / 2 + 7, String(i + 1), 20, { b: true, c: COR.BORDO, a: "m" }));
+  // exames só deste animal: em vermelho, logo abaixo dos dados (sai colorido também na folha timbrada)
+  const exL = so ? a.soEx.flatMap((id) => quebrar(exNomeSo(r.lab, id), 10.5, true, max - 14)) : [], y0 = y + 33 + linhas.length * 14.25 + 4;
+  if (so) { const t0 = T(tx, y0 + 6, "EXAMES SÓ DESTE ANIMAL", 7.5, { b: true, c: COR.VERMELHO }); t0.cor = 1; el.push(t0);
+    exL.forEach((l, k) => { const c = E.circ(tx + 3, y0 + 18 + k * 13 - 3.4, 1.8, { f: COR.VERMELHO }), t = T(tx + 10, y0 + 18 + k * 13, l, 10.5, { b: true, c: COR.VERMELHO }); c.cor = 1; t.cor = 1; el.push(c, t); }); }
+  const base0 = so ? Math.max(CARD_H0, y0 - y + 18 + exL.length * 13) : CARD_H0;
+  const base = ci.h ? Math.max(44, (so ? base0 : 33 + linhas.length * 14.25 - 4)) : base0, CARD_H = base + ci.h;
+  const borda = E.selo(x, y, w, CARD_H, { s: so ? COR.VERMELHO : COR.BORDO, lw: so ? 2.2 : 1.4, r: 7 }); if (so) borda.cor = 1;
+  el.unshift(borda, E.lin(x + nw, y + 6, x + nw, y + CARD_H - 6, { s: COR.BEGE, lw: 0.8 }), T(x + nw / 2, y + base / 2 + 7, String(i + 1), 20, { b: true, c: COR.BORDO, a: "m" }));
   if (ci.h) {
     let yy = y + base - 2;
     el.push(E.lin(tx, yy, x + w - 12, yy, { s: COR.BEGE, lw: 0.8 }));
@@ -706,10 +719,14 @@ function paginasReq(r, imprimir) {
     const tt = "Requisição de exames", tam = 20, tb = tuboTitulo(PGX + largura(tt, tam, true) + 12, y, PGX + PGW, tam, 88); y += tb.dy;
     el.push(T(PGX, y + tam * 0.86, tt, tam, { b: true, c: COR.BORDO })); el.push(...tb.el); y += Math.max(tam * 0.86 + 12, tb.h + 4);
     const to = blocoTopo(r, y); el.push(...to.el); y += to.h + 10;
-    const n = r.animais.length;
+    const n = r.animais.length, ORD = [...r.animais.filter((a) => !soEx(a)), ...r.animais.filter(soEx)];
     el.push(T(PGX, y + 8, "ANIMAIS" + (n ? " (" + n + ")" : ""), 8, { b: true, c: COR.VERMELHO })); y += 14;
     // cartões de altura variável (com a citologia ficam maiores): entram enquanto couberem; o primeiro da folha entra sempre
-    for (let k = 0; i < n; k++, i++) { const c = cardAnimal(r.animais[i], i, y, r); if (k && y + c.h > PG.YMAX - ASS) break; el.push(...c.el); y += c.h + CARD_G; }
+    // animais com exames só deles vão para o fim, separados por uma faixa vermelha
+    for (let k = 0; i < n; k++, i++) { const a = ORD[i], sep = soEx(a) && (!i || !soEx(ORD[i - 1])) ? 30 : 0, c = cardAnimal(a, i, y + sep, r); if (k && y + sep + c.h > PG.YMAX - ASS) break;
+      if (sep) { const l1 = E.lin(PGX, y + 12, PGX + PGW, y + 12, { s: COR.VERMELHO, lw: 1.2, d: [4, 3] }), t1 = T(PGX + PGW / 2, y + 16, "  EXAMES DIFERENTES · FAZER SÓ O QUE ESTÁ INDICADO NO ANIMAL  ", 8.5, { b: true, c: COR.VERMELHO, a: "m" }), fd = E.ret(PGX + PGW / 2 - 175, y + 5, 350, 15, { f: "#FFFFFF" });
+        [l1, t1].forEach((o) => o.cor = 1); el.push(l1, fd, t1); }
+      el.push(...c.el); y += sep + c.h + CARD_G; }
     if (!n) { el.push(E.selo(PGX, y, PGW, CARD_H, { s: COR.LINHA, lw: 0.8, r: 7 })); el.push(T(PGX + PGW / 2, y + CARD_H / 2 + 4, "Nenhum animal nesta requisição", 10, { c: COR.MARROM2, a: "m" })); }
     el.push(...blocoAssinatura(r, PG.YMAX - ASS + 2).el);
     pags.push(el);
@@ -723,7 +740,7 @@ function cinza(h) {
   const g = l < 120 ? Math.round(l * 0.45) : l; return "#" + p2(g.toString(16)).repeat(3);
 }
 function emCinza(pags) {
-  return pags.map((els) => els.map((e) => { const o = Object.assign({}, e); if (o.k === "i" && o.id === "selo") o.id = "seloCinza"; if (o.f) o.f = cinza(o.f); if (o.s) o.s = cinza(o.s); if (o.segs) o.segs = o.segs.map((g) => Object.assign({}, g, { c: cinza(g.c) })); return o; }));
+  return pags.map((els) => els.map((e) => { const o = Object.assign({}, e); if (o.cor) return o; if (o.k === "i" && o.id === "selo") o.id = "seloCinza"; if (o.f) o.f = cinza(o.f); if (o.s) o.s = cinza(o.s); if (o.segs) o.segs = o.segs.map((g) => Object.assign({}, g, { c: cinza(g.c) })); return o; }));
 }
 
 // ---------- telas ----------
@@ -764,7 +781,11 @@ function cartaoAnimal(a, i, r) {
       <label class="larga">Microchip<input data-i="${i}" data-f="microchip" value="${esc(a.microchip)}" inputmode="numeric"></label>
       ${gato ? `<div class="larga cmp"><span>Tipo sanguíneo</span>${opc(i, "grupo", a.grupo, [["A", "A"], ["B", "B"], ["AB", "AB"]])}</div>`
         : `<div class="cmp"><span>DEA 1</span>${opc(i, "dea", a.dea, [["+", "Positivo"], ["-", "Negativo"]])}</div><div class="cmp"><span>DAL</span>${opc(i, "dal", a.dal, [["+", "Positivo"], ["-", "Negativo"]])}</div>`}
-    </div></details>${ehProt(r) ? `<div class="obs-tc">Outro exame do TECSA${gato ? "" : `<span class="opc tx">${TX.map((x) => `<button type="button" data-a="tx" data-i="${i}" data-v="${x.c}" aria-pressed="${txTem(a, x.c)}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>`}<input data-i="${i}" data-f="codExame" value="${esc(a.codExame || "")}" maxlength="160" placeholder="${gato ? "opcional, código do exame" : "ou digite outro código"}"></div><label class="obs-tc">Observação desta amostra<input data-i="${i}" data-f="obs" value="${esc(a.obs || "")}" maxlength="160" placeholder="opcional"></label>` : ""}${temCito(r) ? citoForm(a, i) : ""}</div>`;
+    </div></details>${ehProt(r) ? `<div class="obs-tc">Outro exame do TECSA${gato ? "" : `<span class="opc tx">${TX.map((x) => `<button type="button" data-a="tx" data-i="${i}" data-v="${x.c}" aria-pressed="${txTem(a, x.c)}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>`}<input data-i="${i}" data-f="codExame" value="${esc(a.codExame || "")}" maxlength="160" placeholder="${gato ? "opcional, código do exame" : "ou digite outro código"}"></div><label class="obs-tc">Observação desta amostra<input data-i="${i}" data-f="obs" value="${esc(a.obs || "")}" maxlength="160" placeholder="opcional"></label>` : ""}${ehProt(r) ? "" : soExForm(a, i, r)}${citoDe(a, r) ? citoForm(a, i) : ""}</div>`;
+}
+function soExForm(a, i, r) {
+  if (!soEx(a)) return `<div class="so-ex"><button type="button" class="btn sec mini" data-a="soex" data-i="${i}">Exames diferentes só para este animal</button></div>`;
+  return `<div class="so-ex on"><b class="ct">Exames só deste animal</b><p class="nota" style="margin:0 0 4px">Ele não faz os exames da folha. Sai separado, no fim da folha, em vermelho.</p>${LABS[r.lab].grupos.map((G) => `<div class="gt">${esc(G.g)}</div><div class="exs">${G.itens.map((it) => `<label class="ex"><input type="checkbox" data-sx="${it[0]}" data-i="${i}"${a.soEx.includes(it[0]) ? " checked" : ""}><span>${esc(it[1])}</span></label>`).join("")}</div>`).join("")}<button type="button" class="btn sec mini" data-a="soex" data-i="${i}" style="margin-top:8px">Voltar aos exames da folha</button></div>`;
 }
 function citoForm(a, i) {
   const c = a.cito || {};
@@ -817,14 +838,15 @@ function renderPrevia() {
 function validar(r) {
   if (!r.animais.length) return "Acrescente pelo menos um animal.";
   { const k = r.animais.findIndex((a) => !String(a.nome || "").trim()); if (k >= 0) return "Escreva o nome do animal " + (k + 1) + "."; }
-  if (!r.exames.length) return "Marque pelo menos um exame.";
-  if (temCito(r)) { const k = r.animais.findIndex((a) => !String((a.cito || {}).local || "").trim()); if (k >= 0) return "Escreva a localização da lesão de " + (r.animais[k].nome || "animal " + (k + 1)) + " (obrigatório na análise citológica)."; }
+  { const k = r.animais.findIndex((a) => soEx(a) && !a.soEx.length); if (k >= 0) return "Marque o exame de " + (r.animais[k].nome || "animal " + (k + 1)) + " ou toque em Voltar aos exames da folha."; }
+  if (!r.exames.length && r.animais.some((a) => !soEx(a))) return "Marque pelo menos um exame.";
+  { const k = r.animais.findIndex((a) => citoDe(a, r) && !String((a.cito || {}).local || "").trim()); if (k >= 0) return "Escreva a localização da lesão de " + (r.animais[k].nome || "animal " + (k + 1)) + " (obrigatório na análise citológica)."; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.data)) return "Informe a data da coleta.";
   return "";
 }
 async function salvar(impresso) {
   const r = estado.r, st = $("#st"), erro = validar(r); if (erro) { st.className = "st erro"; st.textContent = erro; return null; }
-  const o = { id: r.id, lab: r.lab, data: r.data, origem: r.origem, vetId: r.vetId, animais: r.animais.map((a) => { const b = Object.assign({}, a); delete b.novo; delete b.aberto; return b; }), exames: r.exames, obs: r.obs, impresso: !!impresso, encaixe: ehProt(r) ? (r.juntar || r.encaixe || "") : "" };
+  const o = { id: r.id, lab: r.lab, data: r.data, origem: r.origem, vetId: r.vetId, animais: r.animais.map((a) => { const b = Object.assign({}, a); delete b.novo; delete b.aberto; return b; }), exames: r.exames.length ? r.exames : [...new Set(r.animais.flatMap((a) => a.soEx || []))], obs: r.obs, impresso: !!impresso, encaixe: ehProt(r) ? (r.juntar || r.encaixe || "") : "" };
   const s = await req("reqSalvar", o);
   const i = estado.lista.findIndex((x) => x.id === s.id); if (i >= 0) estado.lista[i] = s; else estado.lista.push(s);
   r.id = s.id; r.impressoEm = s.impressoEm; r.impressoPor = s.impressoPor; r.animais.forEach((a) => delete a.novo); marcarSujo(false);
@@ -861,6 +883,7 @@ function ligar() {
     if (a === "set") { const an = r.animais[+b.dataset.i]; if (!an) return; const f = b.dataset.f, v = b.dataset.v; an[f] = an[f] === v && f !== "especie" ? "" : v; if (f === "especie") { an.dea = ""; an.dal = ""; an.grupo = ""; an.raca = ""; } an.aberto = true; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "tx") { const an = r.animais[+b.dataset.i], x = TX.find((t) => t.c === b.dataset.v); if (!an || !x) return; txPoe(an, x, !txTem(an, x.c)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "txTodos") { const x = TX.find((t) => t.c === b.dataset.v); if (!x) return; const caes = r.animais.filter((an) => !ehGato(an.especie)), on = !caes.every((an) => txTem(an, x.c)); caes.forEach((an) => txPoe(an, x, on)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "soex") { const an = r.animais[+b.dataset.i]; if (!an) return; if (soEx(an)) delete an.soEx; else an.soEx = []; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "encaixe") { r.encaixe = b.dataset.v; r.juntar = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "juntar") { r.juntar = b.dataset.v; r.encaixe = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
@@ -894,7 +917,10 @@ function ligar() {
     if (t.dataset.loc) { const i = r.exames.findIndex((x) => exParte(x).id === t.dataset.loc); if (i >= 0) r.exames[i] = t.dataset.loc + (t.value.trim() ? ":" + t.value.replace(/:/g, " ").trim() : ""); marcarSujo(true); return agendarPrevia(); }
   });
   document.addEventListener("change", (ev) => {
-    const t = ev.target, r = estado.r; if (!r || !t.dataset.ex) return;
+    const t = ev.target, r = estado.r; if (!r) return;
+    if (t.dataset.sx) { const an = r.animais[+t.dataset.i]; if (!an || !soEx(an)) return; const ordem = LABS[r.lab].grupos.flatMap((G) => G.itens.map((it) => it[0]));
+      an.soEx = an.soEx.filter((x) => x !== t.dataset.sx); if (t.checked) an.soEx.push(t.dataset.sx); an.soEx.sort((x, y) => ordem.indexOf(x) - ordem.indexOf(y)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (!t.dataset.ex) return;
     const id = t.dataset.ex; r.exames = r.exames.filter((x) => exParte(x).id !== id);
     if (t.checked) { // na ordem do formulário do laboratório
       const ordem = LABS[r.lab].grupos.flatMap((G) => G.itens.map((it) => it[0])); r.exames.push(id); r.exames.sort((a, b) => ordem.indexOf(exParte(a).id) - ordem.indexOf(exParte(b).id));
