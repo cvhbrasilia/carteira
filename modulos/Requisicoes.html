@@ -770,7 +770,7 @@ function cartaoAnimal(a, i, r) {
   return `<div class="an${a.novo ? " novo" : ""}"><div class="an-top"><b class="n">${i + 1}</b><div class="an-nm"><b>${esc(a.nome || "Animal sem nome")}${a.numero ? ` <i>${esc(a.numero)}</i>` : ""}</b><small>${esc(resumo || "Toque em Dados do animal para preencher")}${tip ? " · " + esc(tip) : ""}${a.novo ? " · coleta nova" : ""}</small></div>
     <span class="an-bt"><button type="button" data-a="sobe" data-v="${i}" aria-label="Subir"${i ? "" : " disabled"}>↑</button><button type="button" data-a="desce" data-v="${i}" aria-label="Descer"${i < r.animais.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-a="tira" data-v="${i}" aria-label="Tirar">✕</button></span></div>
     <details data-i="${i}"${a.aberto ? " open" : ""}><summary>Dados do animal</summary><div class="grade">
-      <label>Nome<input data-i="${i}" data-f="nome" value="${esc(a.nome)}" autocapitalize="characters"></label>
+      <label>Nome<input data-i="${i}" data-f="nome" value="${esc(a.nome)}" autocapitalize="characters"${a.animalId ? "" : ` list="anL" autocomplete="off"`}></label>
       <label>Nº da doação<input data-i="${i}" data-f="numero" value="${esc(a.numero)}" placeholder="ex.: 345-2"></label>
       <div class="larga cmp"><span>Espécie</span>${opc(i, "especie", a.especie, [["Canina", "Cão"], ["Felina", "Gato"]])}</div>
       <div class="larga cmp"><span>Sexo</span>${opc(i, "sexo", a.sexo, [["Macho", "Macho"], ["Fêmea", "Fêmea"]])}</div>
@@ -913,7 +913,12 @@ function ligar() {
     const t = ev.target, r = estado.r; if (!r) return;
     if (t.dataset.c) { r[t.dataset.c] = t.value; marcarSujo(true); if (t.dataset.c === "data" || t.dataset.c === "lab") { if (t.dataset.c === "lab") r.exames = LABS[r.lab].rotina.slice(); if (t.dataset.c === "data") r.animais.forEach((a) => { const an = animalDe(a.animalId); if (an && an.nascimento) a.idade = idadeEm(an.nascimento, r.data); }); return telaEditor(); } return agendarPrevia(); }
     if (t.dataset.cf) { const a = r.animais[+t.dataset.i]; if (a) { (a.cito = a.cito || {})[t.dataset.cf] = t.value; marcarSujo(true); agendarPrevia(); } return; }
-    if (t.dataset.f) { const a = r.animais[+t.dataset.i]; if (a) { a[t.dataset.f] = t.dataset.f === "nome" ? t.value.toUpperCase() : t.value; if (t.dataset.f === "nascimento") { a.idade = t.value ? idadeEm(t.value, r.data) : ""; const id = document.querySelector(`[data-i="${t.dataset.i}"][data-f="idade"]`); if (id) { id.value = a.idade; id.readOnly = !!t.value; } } marcarSujo(true); agendarPrevia(); } return; }
+    if (t.dataset.f) { const a = r.animais[+t.dataset.i];
+      // animal digitado que já tem cadastro (ex.: doador que não coletou hoje): ao escolher o nome, puxa os dados do cadastro
+      if (a && t.dataset.f === "nome" && !a.animalId && t.value.trim()) { const q = semAc(t.value.trim()), ach = ANIMAIS.filter((x) => semAc(x.nome) === q), an = ach.find((x) => !r.animais.some((y) => y.animalId === x.id));
+        if (an) { const d = DOACOES.find((x) => x.animalId === an.id && x.data === r.data), nv = Object.assign(cabAnimal(an, r.data, d ? d.numero : (a.numero || "")), a.soEx ? { soEx: a.soEx } : {}, a.cito ? { cito: a.cito } : {}, { aberto: true });
+          r.animais[+t.dataset.i] = nv; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; } }
+      if (a) { a[t.dataset.f] = t.dataset.f === "nome" ? t.value.toUpperCase() : t.value; if (t.dataset.f === "nascimento") { a.idade = t.value ? idadeEm(t.value, r.data) : ""; const id = document.querySelector(`[data-i="${t.dataset.i}"][data-f="idade"]`); if (id) { id.value = a.idade; id.readOnly = !!t.value; } } marcarSujo(true); agendarPrevia(); } return; }
     if (t.dataset.loc) { const i = r.exames.findIndex((x) => exParte(x).id === t.dataset.loc); if (i >= 0) r.exames[i] = t.dataset.loc + (t.value.trim() ? ":" + t.value.replace(/:/g, " ").trim() : ""); marcarSujo(true); return agendarPrevia(); }
   });
   document.addEventListener("change", (ev) => {
