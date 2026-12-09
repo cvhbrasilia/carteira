@@ -57,7 +57,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261209202611';
+  var VERSAO = '20261209210159';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -702,7 +702,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy.webmanifest?v=20261209202611">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="motoboy-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=2"><link rel="icon" type="image/png" href="motoboy-192.png?v=2"><link rel="manifest" href="motoboy.webmanifest?v=20261209210159">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy</title>
 <style>
@@ -2416,10 +2416,13 @@ function roteiroFotosCarro(fim) {
   passo(0);
 }
 function folhaKm(o) {
+  // sem o hodômetro (Configurações do painel): só confirma; a distância sai do GPS e da rota no mapa
+  const semH = D.cfg.hodometro === false && !fio();
+  if (semH) { o = Object.assign({}, o, { sugestao: null, foto: null, sub: String(o.sub || "").replace(/\s*(Digite|Informe) a quilometragem[^.]*\.?/i, "").replace(/ e fotografe o hodômetro\.?/i, ".").trim() }); }
   const ul = ultima(), sug = o.sugestao != null;
   modal("<h2>" + esc(o.titulo) + "</h2>" + (o.sub ? "<p><small>" + o.sub + "</small></p>" : "") + (o.extra || "") +
     (sug ? '<div id="kSug"><label>Quilometragem do hodômetro</label><button class="btn grande" id="kOkSug">Confirmar ' + fKm(o.sugestao) + ' km</button><button class="btn sec" style="width:100%" id="kEd">O hodômetro mostra outro valor</button></div>' : "") +
-    '<div id="kEdBox"' + (sug ? ' style="display:none"' : "") + '><label>Quilometragem do hodômetro</label><input type="text" inputmode="decimal" class="kmin" id="kKm" placeholder="' + (ul ? esc(fKm(ul.km)) : "000000") + '">' + (ul ? '<p style="text-align:center"><small>Última leitura ' + fKm(ul.km) + " km às " + hhmm(ul.em) + "</small></p>" : "") + "</div>" +
+    (semH ? "" : '<div id="kEdBox"' + (sug ? ' style="display:none"' : "") + '><label>Quilometragem do hodômetro</label><input type="text" inputmode="decimal" class="kmin" id="kKm" placeholder="' + (ul ? esc(fKm(ul.km)) : "000000") + '">' + (ul ? '<p style="text-align:center"><small>Última leitura ' + fKm(ul.km) + " km às " + hhmm(ul.em) + "</small></p>" : "") + "</div>") +
     (o.foto ? '<label class="foto-bt">' + esc(o.fotoRot || "Fotografar o hodômetro") + (o.foto === "obrig" ? "" : " (opcional)") + '<input type="file" accept="image/*" capture="environment" id="kFoto"></label><div id="kTh"></div>' : "") +
     '<div id="kMsg"></div><div class="bts" id="kActs"' + (sug ? ' style="display:none"' : "") + '><button class="btn" id="kOk">' + esc(o.botao || "Salvar") + "</button></div>");
   let foto = null, confirmou = false, ocupado = false;
@@ -2427,7 +2430,7 @@ function folhaKm(o) {
   const mostrarEd = () => { if ($("#kSug")) $("#kSug").style.display = "none"; $("#kEdBox").style.display = ""; $("#kActs").style.display = ""; setTimeout(() => $("#kKm").focus(), 50); };
   if ($("#kEd")) $("#kEd").onclick = mostrarEd;
   const enviar = async (usaSug) => {
-    if (ocupado) return; const km = usaSug ? o.sugestao : parseKm($("#kKm").value), msg = $("#kMsg");
+    if (ocupado) return; if (semH) return salvar(null, ""); const km = usaSug ? o.sugestao : parseKm($("#kKm").value), msg = $("#kMsg");
     if (km == null || km < 0) { msg.innerHTML = '<div class="errbox">Informe a quilometragem do hodômetro.</div>'; if (usaSug) mostrarEd(); return; }
     if (o.foto === "obrig" && !foto) { msg.innerHTML = '<div class="errbox">A fotografia do hodômetro é obrigatória neste momento.</div>'; if (usaSug) mostrarEd(); return; }
     const av = []; let just = "", pedeJust = false;
@@ -2447,7 +2450,7 @@ function folhaKm(o) {
   };
   if ($("#kOkSug")) $("#kOkSug").onclick = () => enviar(true);
   $("#kOk").onclick = () => enviar(false);
-  $("#kKm").onkeydown = (e) => { if (e.key === "Enter") enviar(false); };
+  if ($("#kKm")) $("#kKm").onkeydown = (e) => { if (e.key === "Enter") enviar(false); };
 }
 
 /* ── ações ── */
