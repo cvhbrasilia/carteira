@@ -270,7 +270,7 @@ function lembrarAmostra(coleta, k) {
     '<div class="bts">' + (nome ? '<button type="button" class="btn sec" data-a="copiar" data-v="' + esc(nome) + '">Copiar o nome</button>' : '') + '<button type="button" class="btn" data-ok>OK</button></div></div>';
   document.body.appendChild(ov); ov.querySelector("[data-ok]").onclick = () => ov.remove();
 }
-// repouso mínimo de 2 h antes de centrifugar, contado do fim da triagem registrado na ficha (sem ele, da assinatura da ficha)
+// repouso mínimo de 2 h antes de centrifugar (1 h sem plaquetas), contado do fim da triagem registrado na ficha (sem ele, da assinatura da ficha; sem ela, da hora da coleta)
 S.ph = { lib: {}, ped: {}, citopet: {}, souRT: false, rtNome: "" };
 function carregarPH() { return est("estHojeDados").then((r) => { S.ph = r || S.ph; if (S.prodAberta) abrirProducao(S.prodAberta); }).catch(() => {}); }
 function repouso(coleta) {
@@ -278,9 +278,14 @@ function repouso(coleta) {
   const porFim = !!(d.fim && /^\d{1,2}:\d{2}$/.test(d.fim) && d.data);
   if (porFim) ref = new Date(d.data + "T" + d.fim.padStart(5, "0") + ":00");
   else if (d.assinadoEm) ref = new Date(d.assinadoEm);
+  // ficha ainda sem o fim da triagem e sem assinatura (logo depois da coleta): conta da hora da coleta, para a trava valer desde já (Plínio, 09/12/2026)
+  const P = (S.prod.find((x) => x.coleta === coleta) || {}), PD = P.dados || {};
+  if (!ref || isNaN(ref)) ref = PD.coletaEm ? new Date(PD.coletaEm) : horaColeta(coleta) || (P.criado ? new Date(P.criado) : null);
   if (!ref || isNaN(ref)) return null;
-  const ate = new Date(ref.getTime() + 2 * 36e5);
-  return { ref, porFim, ate, falta: ate.getTime() - Date.now(), lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
+  // sem plaquetas (marcado na produção, ou gato), o repouso é de 1 h
+  const semCP = !!PD.semPlaquetas || gatoColeta(coleta), horas = semCP ? 1 : 2;
+  const ate = new Date(ref.getTime() + horas * 36e5);
+  return { ref, porFim, ate, horas, semCP, semCPPor: PD.semPlaquetasPor || "", falta: ate.getTime() - Date.now(), lib: S.ph.lib[coleta] || null, ped: S.ph.ped[coleta] || null };
 }
 const hm = (t) => p2(t.getHours()) + ":" + p2(t.getMinutes());
 function travaHtml(coleta) {
@@ -290,7 +295,8 @@ function travaHtml(coleta) {
   // quando completar as 2 h, a tela libera sozinha
   clearTimeout(S.tTrava); S.tTrava = setTimeout(() => { if (S.prodAberta === coleta) abrirProducao(coleta); }, Math.min(R.falta + 1500, 2147483000));
   const min = Math.ceil(R.falta / 6e4), falta = min >= 60 ? Math.floor(min / 60) + " h " + p2(min % 60) + " min" : min + " min";
-  return '<div class="trava"><b>Repouso mínimo de 2 h</b><small>' + (R.porFim ? 'Fim da triagem às ' : 'Ficha assinada às ') + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>" +
+  return '<div class="trava"><b>Repouso mínimo de ' + R.horas + ' h' + (R.semCP ? ' (sem plaquetas)' : '') + '</b><small>' + (R.porFim ? 'Fim da triagem às ' : doacao(coleta) && doacao(coleta).assinadoEm ? 'Ficha assinada às ' : 'Coleta às ') + hm(R.ref) + '. A centrifugação fica liberada às <b>' + hm(R.ate) + "</b> (faltam " + falta + ").</small>" +
+    (R.semCP ? (R.semCPPor ? '<small>Sem plaquetas, marcado por ' + esc(R.semCPPor) + '.</small>' : '') : '<button class="btn sec" data-a="pSemCP" style="margin:6px 0">Não vai ter plaquetas (espera de 1 h)</button>') +
     (R.ped ? '<small class="ped">Pedido de liberação enviado por ' + esc(R.ped.por) + " às " + esc(String(R.ped.em).slice(11, 16)) + ". Motivo: " + esc(R.ped.motivo) + (S.ph.souRT ? "" : ". Aguardando " + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + ".") + "</small>" : "") +
     (S.ph.souRT ? '<label>Motivo (opcional)</label><input type="text" id="libMot" maxlength="300" value="' + esc(R.ped ? R.ped.motivo : "") + '"><button class="btn" data-a="pLiberar">Liberar agora</button>'
       : R.ped ? "" : '<label>Motivo para liberar antes</label><input type="text" id="libMot" maxlength="300" placeholder="ex.: só CH e PFC, sem plaquetas"><button class="btn sec" data-a="pPedirLib">Pedir liberação a ' + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + "</button>") + "</div>";
@@ -2145,7 +2151,8 @@ document.addEventListener("click", async (ev) => {
   try {
     b.disabled = true;
     if (a === "pSalvar" && v === "peso_st") { const p = num($("#pPesoST").value); if (p == null || p <= 0) throw new Error("Informe o peso do conjunto em gramas."); await salvarProd(c, "centrifugacao", { pesoST: p, htST: $("#pHtST") ? num($("#pHtST").value) : undefined, volumeST: num((doacao(c) || {}).volume) }, "Peso do ST registrado."); }
-    if (a === "pMarca") { if (travada(c)) throw new Error("Repouso mínimo de 2 h ainda não completou."); await salvarProd(c, "centrifugacao", { [v]: new Date().toISOString() }); }
+    if (a === "pMarca") { if (travada(c)) throw new Error("O repouso mínimo ainda não completou."); await salvarProd(c, "centrifugacao", { [v]: new Date().toISOString() }); }
+    if (a === "pSemCP") { if (!confirm("Esta coleta não vai ter plaquetas? O repouso passa a ser de 1 h.")) return; const p0 = S.prod.find((x) => x.coleta === c) || {}; await salvarProd(c, p0.etapa || "centrifugacao", { semPlaquetas: true }, "Sem plaquetas: repouso de 1 h."); return; }
     if (a === "pPedirLib") { const m = ($("#libMot").value || "").trim(); if (m.length < 3) throw new Error("Explique o motivo do pedido."); const r = await est("estLiberacaoPedir", c, m, (doacao(c) || {}).animalId || ""); S.ph.lib = r.lib; S.ph.ped = r.ped; toast("Pedido enviado."); abrirProducao(c); }
     if (a === "pLiberar") { const r = await est("estLiberar", c, ($("#libMot").value || "").trim()); S.ph.lib = r.lib; S.ph.ped = r.ped; toast("Produção liberada."); abrirProducao(c); }
     if (a === "pAvanca") await salvarProd(c, v, {});
