@@ -57,7 +57,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261208235011';
+  var VERSAO = '20261209002755';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -1094,7 +1094,7 @@ function pintar() {
   const est = (D.unidades || []).filter((u) => u.local === A.local && ["disponivel", "reservada", "bloqueada", "quarentena"].includes(u.situacao));
   const ordem = ["CH", "PFC", "CRIO", "CP", "PPC"];
   h += '<div class="cx" id="estoqueLocal"><h2>Estoque na ' + esc(A.local) + " · " + est.length + (est.length === 1 ? " bolsa" : " bolsas") + "</h2>" + (est.length ? est.sort((a, b) => ordem.indexOf(a.componente) - ordem.indexOf(b.componente) || String(a.validade).localeCompare(String(b.validade))).map((u) =>
-    '<div class="bolsa">' + linhaBolsa(u) + "<small>" + esc(u.equipamento || "") + (u.situacao === "reservada" ? ' <span class="tag">reservada' + (u.reserva ? " · " + esc(u.reserva) : "") + "</span>" : "") + (u.situacao === "bloqueada" ? ' <span class="tag al">bloqueada, não usar</span>' : "") + (u.situacao === "quarentena" ? ' <span class="tag al">aguardando a liberação dos exames pelo CVH, não usar</span>' : "") + '</small><div class="bts">' +
+    '<div class="bolsa" data-a="bolsaMenu" data-v="' + esc(u.id) + '" style="cursor:pointer">' + linhaBolsa(u) + "<small>" + esc(u.equipamento || "") + (u.situacao === "reservada" ? ' <span class="tag">reservada' + (u.reserva ? " · " + esc(u.reserva) : "") + "</span>" : "") + (u.situacao === "bloqueada" ? ' <span class="tag al">bloqueada, não usar</span>' : "") + (u.situacao === "quarentena" ? ' <span class="tag al">aguardando a liberação dos exames pelo CVH, não usar</span>' : "") + '</small><div class="bts">' +
     (!OP ? "" : interna && !["bloqueada", "quarentena"].includes(u.situacao) && !vencidaU(u) ? '<button class="btn peq" data-a="retirar" data-v="' + esc(u.id) + '">Retirar para uso</button>' : "") + (!OP ? "" : u.situacao === "reservada" ? '<button class="btn sec peq" data-a="cancReserva" data-v="' + esc(u.id) + '">Cancelar reserva</button>' : "") + (OP && u.componente === "CP" ? '<button class="btn sec peq" data-a="descartar" data-v="' + esc(u.id) + '">Descartar</button>' : "") + '<button class="btn sec peq" data-a="ocorrencia" data-v="' + esc(u.id) + '">Ocorrência</button></div></div>').join("") : '<p class="vazio">Nenhuma bolsa no estoque.</p>') + "</div>";
   const feitas = (D.unidades || []).filter((u) => u.situacao === "utilizada");
   if (feitas.length && OP) h += '<div class="cx"><h2>Acompanhamento das transfusões</h2><p class="vazio" style="text-align:left;margin:0 0 4px"><small>Depois da transfusão, marque se houve reação e o hematócrito de controle. Leva menos de um minuto e pode ser completado depois.</small></p>' +
@@ -1530,6 +1530,14 @@ function cancelarUso(uid) {
   const u = uniDe(uid), feita = u && u.situacao === "utilizada";
   modal("<h2>Cancelar e devolver ao estoque</h2><p>" + esc(uid) + "</p>" + (feita ? '<label class="op"><input type="checkbox" id="cSem"> Confirmo que a bolsa não foi usada e que as condições de retorno estão atendidas (Transfundido tocado por engano).</label>' : "<p>Use só se a transfusão não começou e a bolsa está íntegra.</p>") + '<p><small>Depois de cancelar, leia o QR do equipamento e tire a foto da bolsa guardada.</small></p><div class="bts"><button class="btn perigo" data-a="cancelarOk" data-v="' + esc(uid) + '">Cancelar e devolver</button><button class="btn sec" data-a="fechar">Voltar</button></div>');
 }
+// toque na bolsa do estoque: o que fazer com ela (Plínio, 08/12/2026); o administrador registra a bolsa que já voltou ao CVH
+function bolsaMenu(uid) {
+  const u = uniDe(uid); if (!u) return; const pode = !["bloqueada", "quarentena"].includes(u.situacao) && !vencidaU(u), bt = (a, t, sec) => '<button class="btn' + (sec ? " sec" : "") + '" style="flex:1 1 calc(50% - 8px)" data-a="' + a + '" data-v="' + esc(uid) + '">' + t + "</button>";
+  modal("<h2>" + esc(uid) + "</h2>" + '<div class="bolsa">' + linhaBolsa(u) + "</div>" + (u.situacao === "reservada" ? '<p class="tag av">Reservada' + (u.reserva ? " para " + esc(u.reserva) : "") + "</p>" : "") +
+    '<div class="bts">' + (OP && pode ? bt("retirar", "Retirar para uso") : "") + (OP && u.situacao === "reservada" ? bt("cancReserva", "Cancelar reserva", true) : "") + bt("ocorrencia", "Ocorrência", true) + (OP && u.componente !== "CP" ? bt("devolver", "Devolver ao CVH", true) : "") + "</div>" +
+    (OP && OP.adm ? '<p style="margin-top:14px"><small>A bolsa já voltou e está no CVH? Registre aqui e ela entra de novo no estoque do CVH, com a reserva que tinha.</small></p><div class="bts">' + bt("devolvidaCVH", "Já está no CVH") + "</div>" : "") +
+    '<div class="bts"><button class="btn sec" style="flex:1" data-a="fechar">Fechar</button></div>');
+}
 function devolver(uid) {
   const u = uniDe(uid);
   modal("<h2>Devolver ao CVH</h2>" + '<div class="bolsa">' + linhaBolsa(u) + '</div><p>Use quando o CVH pedir a bolsa de volta ou quando ela não for mais ficar aqui.</p><label>Seu primeiro nome</label><input type="text" id="mNome" value="' + esc(nomeSalvo()) + '"><div class="bts"><button class="btn" data-a="devOk" data-v="' + esc(uid) + '">Confirmar a saída da bolsa</button><button class="btn sec" data-a="fechar">Voltar</button></div>');
@@ -1611,6 +1619,8 @@ document.addEventListener("click", async (ev) => {
     if (a === "transfOk") return transfOk(v, b);
     if (a === "cancelar") return cancelarUso(v);
     if (a === "cancelarOk") { const c = $("#cSem"); if (c && !c.checked) return toast("Marque a confirmação."); b.disabled = true; await srv("intCancelarRetirada", v, { semUso: !!c }); fechar(); await carregar(); toast("Retirada cancelada. Agora leia o QR do equipamento.", 6000); return lerEquip(v); }
+    if (a === "bolsaMenu") return bolsaMenu(v);
+    if (a === "devolvidaCVH") { b.disabled = true; try { await srv("intDevolvidaCVH", v); fechar(); toast("Bolsa " + v + " registrada de volta no estoque do CVH.", 6000); return carregar(); } catch (e) { b.disabled = false; toast(e.message || String(e)); } return; }
     if (a === "devolver") return devolver(v);
     if (a === "cancReserva") { const u = uniDe(v); return modal('<h2>Cancelar reserva</h2><div class="bolsa">' + linhaBolsa(u) + '</div><p>A reserva' + (u.reserva ? " <b>" + esc(u.reserva) + "</b>" : "") + ' deixa de valer. A bolsa continua aqui no estoque da ' + esc(D.aparelho.local) + ' para outro paciente. O CVH recebe um aviso.</p><label>Motivo (opcional)</label><input type="text" id="crMot" placeholder="Ex.: paciente não precisou, alta, óbito"><div class="bts"><button class="btn" data-a="cancReservaOk" data-v="' + esc(v) + '">Cancelar a reserva</button><button class="btn sec" data-a="fechar">Voltar</button></div>'); }
     if (a === "cancReservaOk") { b.disabled = true; try { await srv("intCancelarReserva", v, ($("#crMot") || {}).value || ""); fechar(); somOk(); toast("Reserva cancelada. A bolsa continua no estoque daqui.", 5000); await carregar(); } catch (e) { b.disabled = false; toast(e.message, 6000); } return; }
