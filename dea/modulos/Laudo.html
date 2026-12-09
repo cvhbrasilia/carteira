@@ -1793,7 +1793,7 @@ function lerCitopetLaudo(paginas) {
   const rtm = t.match(/Respons[áa]vel\s+(.+?)\s+(CRMV[\s-]*[A-Z]{2}\s*\d+)/i);
   const cab = { responsavel: cp("Propriet[áa]rio", "Veterin[áa]rio|Sexo|Idade"), chip: "", nome, codigo: cod, especie: cp("Esp[ée]cie", "Ra[çc]a"), raca: cp("Ra[çc]a", "Sexo"),
     sexo: cp("Sexo", "Idade"), peso: "", idade: cp("Idade", "Propriet[áa]rio"), doutor: cp("Veterin[áa]rio", "Data da Coleta") };
-  const linhas = [], notas = [], graf = []; let grupoSec = "", obs = false, ultY = null;
+  const linhas = [], notas = [], graf = [], quali = []; let grupoSec = "", obs = false, ultY = null, titulo = "", qUlt = null;
   const add = (rot, op, v, un, pct, rmin, rmax, sec) => {
     const mp = CIT_MAPA.find((x) => x.re.test(rot.trim())), f = mp ? mp.f : 1, cv = (x) => x == null || !isFinite(x) ? null : Math.round(x * f * 1e6) / 1e6;
     const k = (mp ? mp.nome : rot.trim()); if (linhas.some((l) => l.k === k)) return;
@@ -1808,6 +1808,12 @@ function lerCitopetLaudo(paginas) {
     if (/^Imagem d/i.test(s) && ultY && ultY.pg === l.pg && ultY.y - l.y > 80) graf.push({ pg: l.pg, yTopo: ultY.y - 6, yFim: l.y + 9, foto: true });
     if (/^(Qd\.|Tel:|Data e hora|Imagem d|P[áa]gina \d|Cliente:|Animal:|Sexo:|Veterin[áa]rio:|N[úu]mero:|M[ée]dic[ao] Veterin)/i.test(s)) { obs = false; continue; }
     ultY = l;
+    // exames com resultado em texto (Plínio, 09/12/2026: pesquisa de Leishmania em medula óssea): o título do exame e a linha "Resultado:"
+    if (/^(Pesquisa|Citologia|Mielograma|Cultura|Parasitol|Hemoparasit|Exame|Teste|Raspado|Tricograma)\b/i.test(s) && !/:/.test(s)) { titulo = s; grupoSec = ""; obs = false; qUlt = null; continue; }
+    const rq = s.match(/^Resultado:\s*(.*)$/i);
+    if (rq) { qUlt = { nome: titulo || "Resultado", texto: rq[1].trim() }; quali.push(qUlt); obs = false; continue; }
+    if (qUlt && !grupoSec && /^[a-zà-ÿ]/.test(s)) { qUlt.texto += " " + s; continue; }
+    qUlt = null;
     let m = s.match(/^Observa[çc][õo]es:\s*(.*)$/i), corpo = m ? m[1] : obs ? s : null;
     if (m) obs = true;
     if (corpo != null) {
@@ -1819,6 +1825,10 @@ function lerCitopetLaudo(paginas) {
     const r = s.match(RX_CIT);
     if (r && grupoSec) add(r[1], r[2], nBr(r[3]), r[4], r[5] != null ? nBr(r[5]) : null, r[6] != null ? nBr(r[6]) : null, r[7] != null ? nBr(r[7]) : null, grupoSec);
   }
+  // resultado em texto: na tabela vai a conclusão curta; a frase inteira do laboratório vai nas observações
+  quali.forEach((q) => { const tx = q.texto.replace(/\s+/g, " ").trim(); if (!tx) return;
+    const curto = /n[ãa]o (foram |foi )?(observad|encontrad|detectad)|negativ|aus[êe]ncia/i.test(tx) ? "Não observado" : /(foram|foi) (observad|encontrad)|positiv|presen[çc]a/i.test(tx) ? "Observado" : tx.length <= 30 ? tx : "Ver observação";
+    if (!linhas.some((l) => l.k === q.nome)) linhas.push({ k: q.nome, nome: q.nome, grupo: "Outros", texto: curto, equip: "Citopet" }); notas.push(q.nome + ": " + tx); });
   if (!linhas.length) throw new Error("Não encontrei resultados neste PDF do Citopet.");
   linhas.sort((a, b) => GRUPO_ORD.indexOf(a.grupo) - GRUPO_ORD.indexOf(b.grupo));
   return { cab, secoes: [], linhas, notas, data: isoDe(col) || "", hora: "", equip: "Citopet", graf, lab: "citopet",
