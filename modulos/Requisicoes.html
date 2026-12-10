@@ -424,9 +424,16 @@ const INICIO_REQ = "2026-11-25";
 const ANIMAIS = CTX.animais || [], DOACOES = CTX.doacoes || [], VETS = CTX.vets || [];
 const animalDe = (id) => ANIMAIS.find((a) => a.id === id);
 const vetPadrao = () => VETS.find((v) => v.padrao === "1") || VETS[0] || null;
+// nº da doação corrigido na ficha depois de salvar a requisição: a requisição acompanha a ficha (Plínio, 10/12/2026),
+// a não ser que o número tenha sido mudado à mão na própria requisição (numeroFicha guarda o que veio da ficha)
+function seguirFicha(j, a) {
+  const nf = String(a.numero || "").trim(); if (!nf) return;
+  if (String(j.numero || "").trim() !== nf && (!j.numeroFicha || String(j.numero || "").trim() === String(j.numeroFicha).trim() || !String(j.numero || "").trim())) { j.numero = nf; j.sujoFicha = 1; }
+  j.numeroFicha = nf;
+}
 function cabAnimal(an, data, numero) {
   const t = semAc(an.tipoSanguineo || ""), gato = ehGato(an.especie);
-  return { animalId: an.id, nome: an.nome || "", numero: String(numero || ""), especie: an.especie || "", raca: an.raca || "", sexo: an.sexo || "", nascimento: an.nascimento || "", idade: an.nascimento ? idadeEm(an.nascimento, data) : (an.idade || ""), resp: an.resp || "", microchip: an.microchip || "",
+  return { animalId: an.id, nome: an.nome || "", numero: String(numero || ""), numeroFicha: String(numero || ""), especie: an.especie || "", raca: an.raca || "", sexo: an.sexo || "", nascimento: an.nascimento || "", idade: an.nascimento ? idadeEm(an.nascimento, data) : (an.idade || ""), resp: an.resp || "", microchip: an.microchip || "",
     dea: gato ? "" : /dea 1 pos/.test(t) ? "+" : /dea 1 neg/.test(t) ? "-" : "", dal: gato ? "" : /^pos/i.test(an.dal || "") ? "+" : /^neg/i.test(an.dal || "") ? "-" : "", grupo: gato && /^(A|B|AB)$/.test(an.tipoSanguineo || "") ? an.tipoSanguineo : "" };
 }
 const ehGato = (e) => /fel|gat/i.test(e || "");
@@ -451,7 +458,7 @@ function tecsaDoDia(data) {
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId));
-    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; r.animais.push(a); } else { if (!j.numero) j.numero = a.numero; if (!j.etq) j.etq = a.etq; } });
+    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; r.animais.push(a); } else { seguirFicha(j, a); if (!j.etq) j.etq = a.etq; } });
     return r;
   }
   return novaReq({ data, origem: "tecsa:" + data, lab: "tecsa", exames: LABS.tecsa.rotina.slice(), animais });
@@ -463,7 +470,7 @@ function reqDoDia(data) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraCitopet(data, a.animalId));
     // coleta nova no mesmo dia depois de salvar: entra no fim da folha
-    animais.forEach((a) => { if (!r.animais.some((x) => x.animalId === a.animalId)) { a.novo = true; r.animais.push(a); } });
+    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; r.animais.push(a); } else seguirFicha(j, a); });
     return r;
   }
   return novaReq({ data, origem: "doacao:" + data, animais });
@@ -876,7 +883,7 @@ function ligar() {
     if (a === "nova") { estado.r = novaReq(); return telaEditor(); }
     if (a === "dia") { estado.r = reqDoDia(b.dataset.v); return telaEditor(); }
     if (a === "diaTecsa") { estado.r = tecsaDoDia(b.dataset.v); return telaEditor(); }
-    if (a === "abrir") { const s = estado.lista.find((x) => x.id === b.dataset.v); if (!s) return; estado.r = novaReq(JSON.parse(JSON.stringify(s))); if (!estado.r.vetId) estado.r.vetId = (vetPadrao() || {}).id || ""; return telaEditor(); }
+    if (a === "abrir") { const s = estado.lista.find((x) => x.id === b.dataset.v); if (!s) return; estado.r = novaReq(JSON.parse(JSON.stringify(s))); if (!estado.r.vetId) estado.r.vetId = (vetPadrao() || {}).id || ""; (estado.r.animais || []).forEach((j) => { const d = DOACOES.find((x) => x.animalId === j.animalId && x.data === estado.r.data); if (d) seguirFicha(j, d); }); return telaEditor(); }
     if (a === "voltar") return telaLista();
     if (a === "modo") { estado.modo = b.dataset.v; document.querySelectorAll("#modo-prev button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === estado.modo))); return renderPrevia(); }
     if (!r) return;
