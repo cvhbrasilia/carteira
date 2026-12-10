@@ -59,7 +59,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261210195342';
+  var VERSAO = '20261210205637';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -898,7 +898,7 @@ window.CVH_CONTINGENCIA = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy.webmanifest?v=20261210195342">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy.webmanifest?v=20261210205637">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy</title>
 <style>
@@ -2389,6 +2389,17 @@ async function trajEnviar() {
   if (!TRAJ.buf.length || !TRAJ.id) return; const L = TRAJ.buf.splice(0, TRAJ.buf.length);
   try { await srv("motoTrajeto", TRAJ.id, TRAJ.tipo, L); } catch (e) { TRAJ.buf = L.concat(TRAJ.buf).slice(-3000); }
 }
+// mapa ao vivo do painel (Plínio, 10/12/2026): durante o expediente, com o app aberto, a posição vai a cada 5 segundos.
+// Na pausa pessoal e fora do expediente nada é enviado; o servidor guarda só a posição atual (sem histórico).
+const POS = { watch: null, envio: 0 };
+function posSync() {
+  const e = expAberto(), on = !!e && estadoExp(e) !== "pessoal" && !!navigator.geolocation;
+  if (on && POS.watch == null) {
+    try { POS.watch = navigator.geolocation.watchPosition((p) => { const t = Date.now(); if (t - POS.envio < 5000) return; POS.envio = t; const c = p.coords;
+      srv("motoPosicao", [+c.latitude.toFixed(6), +c.longitude.toFixed(6), t, Math.round(c.accuracy || 0), c.heading == null || isNaN(c.heading) ? null : Math.round(c.heading), c.speed == null || isNaN(c.speed) ? null : c.speed]).catch(() => {}); }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }); } catch (_) {}
+  }
+  if (!on && POS.watch != null) { try { navigator.geolocation.clearWatch(POS.watch); } catch (_) {} POS.watch = null; }
+}
 function trajSync() {
   const al = trajAlvo(), chave = al ? al.id + ":" + al.tipo : "";
   if (al && !lsGet("cvh_moto_traj_ciente", false) && !$("#modal").classList.contains("on")) {
@@ -2403,7 +2414,7 @@ function trajSync() {
   if (!al || !navigator.geolocation) { TRAJ.id = ""; return; }
   TRAJ.id = al.id; TRAJ.tipo = al.tipo;
   try { TRAJ.watch = navigator.geolocation.watchPosition((p) => { TRAJ.buf.push([+p.coords.latitude.toFixed(6), +p.coords.longitude.toFixed(6), Date.now(), Math.round(p.coords.accuracy)]); }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 }); } catch (e) {}
-  if (!TRAJ.t) TRAJ.t = setInterval(trajEnviar, 30000);
+  if (!TRAJ.t) TRAJ.t = setInterval(trajEnviar, 10000);
 }
 // trajeto acima do previsto sem motivo: o app pergunta (uma por vez)
 function trajPerguntar() {
@@ -2728,6 +2739,9 @@ function painelApp(sempre) {
   return tem ? '<a class="btn sec" style="display:block;text-align:center;text-decoration:none;margin-top:12px" href="painel.html">Abrir o Painel CVH</a>' : "";
 }
 async function carregar(silencio) {
+  // o app do motoboy da DEA+ que ficou no endereço do CVH (teste de novembro) foi desligado em 10/12/2026: a DEA+ usa o painel dela
+  if (!window.CVH_MARCA && (() => { try { return localStorage.getItem("cvh_moto_c") === "dea"; } catch (_) { return false; } })()) {
+    $("#app").innerHTML = '<div class="cx"><h2>Este app da DEA+ foi desativado</h2><p>Use o app <b>Motoboy</b> com o logo da DEA+, que fica no painel da DEA+. Os registros feitos aqui não vão mais para lugar nenhum.</p><p>Toque e segure o ícone deste app na tela de início e escolha <b>Remover</b> ou <b>Desinstalar</b>.</p></div>'; return; }
   if (!K) { $("#app").innerHTML = '<div class="cx"><h2>Aparelho não ativado</h2><p>Copie o link de ativação enviado pela administração e cole aqui. Também dá para abrir o link no navegador e adicionar à tela de início de novo.</p><input type="text" id="atvLink" placeholder="Cole o link aqui" style="width:100%;font-size:16px;padding:12px;border:1px solid #E2C8E1;border-radius:10px;margin:8px 0"><button class="btn" id="atvBt" style="width:100%">Ativar este celular</button>' + painelApp(true) + '</div>';
     // o app da tela de início do iPhone tem memória separada do navegador: o link colado aqui ativa o próprio app
     $("#atvBt").onclick = () => { const v = $("#atvLink").value.trim(), m = /[?&]k=([A-Za-z0-9]+)/.exec(v), k = m ? m[1] : /^[A-Za-z0-9]{16,}$/.test(v) ? v : ""; if (!k) { alert("Esse não parece um link de ativação."); return; } try { localStorage.setItem("cvh_moto_k", k); const s2 = /[?&]s=(recepcao|internacao)/.exec(v); if (s2) localStorage.setItem("cvh_int_setor", s2[1]); } catch (e) {} K = k; carregar(); };
@@ -2741,7 +2755,7 @@ async function carregar(silencio) {
     if (novos.length) { ULT = novos[novos.length - 1].id; lsSet("cvh_moto_ult", ULT); if (antes) { const c = novos.filter((x) => x.nivel === "critico"); if (c.length) alarme(c[c.length - 1].titulo, c[c.length - 1].corpo); else { somAviso(); toast(novos[novos.length - 1].titulo + " · " + novos[novos.length - 1].corpo, 8000); } } }
     if (antes) for (const r of D.remessas || []) { const r0 = (antes.remessas || []).find((x) => x.id === r.id) || {}; if (r.recebida_em && !r0.recebida_em) { somOk(); toast("Código de barras lido pela Intensivet · caixa " + r.id, 8000); } }
     if (!$("#modal").classList.contains("on")) pintar();
-    trajSync(); trajPerguntar();
+    trajSync(); trajPerguntar(); posSync();
   } catch (e) {
     if (/APARELHO/.test(e.message)) { try { localStorage.removeItem("cvh_moto_k"); } catch (_) {} K = ""; return carregar(); }
     if (!silencio) toast(e.message || String(e), 6000);

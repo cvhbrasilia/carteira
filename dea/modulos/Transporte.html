@@ -821,8 +821,8 @@ function telaCfg() {
 }
 // painel próprio da DEA+ (outro projeto): não tem Fiorino
 const SEM_FIO = window.CVH_MARCA === "DEA+";
-const ABAS_CVH = [["moto", "Motoboys"]].concat(SEM_FIO ? [] : [["fio", "Fiorino"]]).concat([ ["uber", "Uber"], ["ped", "Pedidos do CVH"], ["dest", "Clínicas e destinos"], ["rel", "Relatórios"], ["cfg", "Configurações"]]);
-const ABAS = [["hoje", "Rotas do dia"], ["ped", "Pedidos do CVH"], ["par", "Paradas"], ["reg", "Registros das rotas"], ["dest", "Clínicas e destinos"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["rel", "Relatórios"], ["moto", "Motoboys"], ["fio", "Fiorino"], ["cfg", "Configurações"]];
+const ABAS_CVH = [["vivo", "Ao vivo"], ["moto", "Motoboys"]].concat(SEM_FIO ? [] : [["fio", "Fiorino"]]).concat([ ["uber", "Uber"], ["ped", "Pedidos do CVH"], ["dest", "Clínicas e destinos"], ["rel", "Relatórios"], ["cfg", "Configurações"]]);
+const ABAS = [["vivo", "Ao vivo"], ["hoje", "Rotas do dia"], ["ped", "Pedidos do CVH"], ["par", "Paradas"], ["reg", "Registros das rotas"], ["dest", "Clínicas e destinos"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["rel", "Relatórios"], ["moto", "Motoboys"], ["fio", "Fiorino"], ["cfg", "Configurações"]];
 function pintar() {
   if (!S.D) return;
   const n = S.at.filter((a) => ["pronta", "preparo"].includes(a.etapa)).length;
@@ -838,9 +838,94 @@ function pintar() {
   const cts = [...new Set((S.D.contas || []).map((x) => x.conta))];
   const verConta = cts.length ? '<div class="filtros" style="margin:6px 0 0">' + ["cvh"].concat(cts).map((k) => '<button class="' + (S.D.conta === k ? "on" : "") + '" data-a="contaVer" data-v="' + esc(k) + '">' + esc(k.toUpperCase()) + "</button>").join("") + "</div>" : "";
   $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : SEM_FIO ? "Motoboy, rotas, pedidos, doadores, serviços gerais e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + (ext ? ABAS.filter(([k]) => k !== "ped" && k !== "fio") : ABAS_CVH).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
-    (S.fuelTipo = null, { hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, uber: telaUber, cfg: telaCfg }[S.aba] || telaHoje)();
+    (S.fuelTipo = null, { vivo: telaVivo, hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, uber: telaUber, cfg: telaCfg }[S.aba] || telaHoje)();
   tiqueRelogios();
+  if (S.aba === "vivo") vvIniciar(); else vvParar();
 }
+/* ── Ao vivo (Plínio, 10/12/2026): mapa com a posição de cada motoboy, o caminho do deslocamento e as paradas do dia, atualizado sozinho ── */
+const VV = { mapa: null, timer: null, tique: null, M: {}, P: {}, base: null, fit: false, dados: null, seguir: "" };
+const VV_CSS = '<style>.vv-mapa{height:calc(100vh - 300px);min-height:420px;border-radius:18px;overflow:hidden;border:1px solid #E2C8E1;box-shadow:0 6px 24px rgba(126,40,127,.10);background:#F5ECF4}' +
+  '.vv-m{position:relative;width:46px;height:46px}.vv-m .an{position:absolute;inset:-10px;border-radius:50%;background:rgba(126,40,127,.25);animation:vvPulso 2s ease-out infinite}.vv-m .bo{position:absolute;inset:0;border-radius:50%;background:#7E287F;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}' +
+  '.vv-m .bo svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.vv-m .se{position:absolute;left:50%;top:-14px;width:0;height:0;margin-left:-7px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:11px solid #7E287F;transform-origin:7px 37px}' +
+  '.vv-m .no{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#7E287F;color:#fff;font:700 12px/1 var(--f,sans-serif);padding:4px 8px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.25)}.vv-m.velho .bo{background:#9A8099}.vv-m.velho .an{display:none}' +
+  '@keyframes vvPulso{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.6);opacity:0}}' +
+  '.vv-p{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 13px/1 var(--f,sans-serif);border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}.vv-p.pendente{background:#fff;color:#7E287F;border-color:#D8B1D3}.vv-p.em_deslocamento{background:#7E287F;color:#fff}.vv-p.no_local{background:#AE66A9;color:#3B0F3C}.vv-p.concluido{background:#5E7D4F;color:#fff}' +
+  '.vv-b{width:34px;height:34px;border-radius:10px;background:#7E287F;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}.vv-b svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
+  '.vv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:12px}.vv-c{background:#fff;border:1px solid #E2C8E1;border-radius:16px;padding:12px 14px;text-align:left;font:inherit;cursor:pointer;display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:center}' +
+  '.vv-c.on{border-color:#7E287F;box-shadow:0 0 0 2px rgba(126,40,127,.25)}.vv-c i{width:42px;height:42px;border-radius:50%;background:#7E287F;display:flex;align-items:center;justify-content:center}.vv-c i svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.vv-c.fora i{background:#D8B1D3}' +
+  '.vv-c b{display:block;color:#7E287F;font-size:15px}.vv-c span{display:block;font-size:13px;color:#2B1C2B;margin-top:2px}.vv-c small{display:block;font-size:12px;color:#8A5288;margin-top:2px}.vv-c em{font-style:normal;font-weight:800;color:#7E287F}' +
+  '.vv-leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 2px 0;font-size:12px;color:#6B526A}.vv-leg span{display:inline-flex;align-items:center;gap:6px}.vv-leg i{width:12px;height:12px;border-radius:50%;display:inline-block}.leaflet-container{font-family:var(--f,sans-serif)}</style>';
+const VV_MOTO = '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3"/><circle cx="18.5" cy="16.5" r="3"/><path d="M8.5 16.5h5l3-6h-4.5M13 7h3l2.5 9.5M5.5 16.5l3-5h4"/></svg>';
+const VV_CASA = '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z"/><path d="M9 20v-6h6v6"/></svg>';
+function telaVivo() {
+  return VV_CSS + '<div id="vvMapa" class="vv-mapa"></div><div class="vv-leg"><span><i style="background:#7E287F"></i>A caminho</span><span><i style="background:#AE66A9"></i>No local</span><span><i style="background:#fff;border:2px solid #D8B1D3"></i>Pendente</span><span><i style="background:#5E7D4F"></i>Concluída</span><span id="vvAt"></span></div><div class="vv-cards" id="vvCards"></div>';
+}
+function vvCarregarLeaflet() {
+  if (window.L && L.map) return Promise.resolve();
+  if (!document.getElementById("vvCss")) { const l = document.createElement("link"); l.id = "vvCss"; l.rel = "stylesheet"; l.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(l); }
+  return new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; sc.onload = ok; sc.onerror = () => erro(new Error("Não consegui abrir o mapa. Confira a internet.")); document.head.appendChild(sc); });
+}
+async function vvIniciar() {
+  vvParar(); const el = $("#vvMapa"); if (!el) return;
+  try { await vvCarregarLeaflet(); } catch (e) { el.innerHTML = '<p class="nota" style="padding:20px">' + esc(e.message) + "</p>"; return; }
+  if (!$("#vvMapa")) return;
+  VV.M = {}; VV.P = {}; VV.base = null; VV.fit = false;
+  VV.mapa = L.map(el, { zoomControl: true, attributionControl: true }).setView([-15.79, -47.88], 12);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { maxZoom: 19, subdomains: "abcd", attribution: "© OpenStreetMap · © CARTO" }).addTo(VV.mapa);
+  await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 4000); VV.tique = setInterval(vvCartoes, 1000);
+}
+function vvParar() { clearInterval(VV.timer); clearInterval(VV.tique); VV.timer = VV.tique = null; if (VV.mapa) { try { VV.mapa.remove(); } catch (_) {} VV.mapa = null; } }
+const vvDist = (a, b) => { const R = 6371, r = (x) => x * Math.PI / 180, dLa = r(b[0] - a[0]), dLo = r(b[1] - a[1]), h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const vvRumo = (a, b) => { const r = (x) => x * Math.PI / 180, y = Math.sin(r(b[1] - a[1])) * Math.cos(r(b[0])), x = Math.cos(r(a[0])) * Math.sin(r(b[0])) - Math.sin(r(a[0])) * Math.cos(r(b[0])) * Math.cos(r(b[1] - a[1])); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
+// o marcador desliza até a posição nova (sem saltos), como nos apps de corrida
+function vvMover(mk, de, para, ms) { const t0 = performance.now(); const passo = (t) => { const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; mk.setLatLng([de[0] + (para[0] - de[0]) * e, de[1] + (para[1] - de[1]) * e]); if (k < 1) mk._vvA = requestAnimationFrame(passo); }; cancelAnimationFrame(mk._vvA); mk._vvA = requestAnimationFrame(passo); }
+async function vvAtualizar() {
+  if (!VV.mapa) return; let D;
+  try { D = await trp("trpAoVivo"); } catch (e) { const a = $("#vvAt"); if (a) a.textContent = "Sem conexão, tentando de novo…"; return; }
+  if (!VV.mapa) return; VV.dados = D; VV.dif = Date.now() - D.agora; const mapa = VV.mapa, B = [];
+  if (D.base && D.base.lat != null && !VV.base) { VV.base = L.marker([D.base.lat, D.base.lng], { icon: L.divIcon({ className: "", html: '<div class="vv-b">' + VV_CASA + "</div>", iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 100 }).addTo(mapa).bindTooltip(esc(D.base.nome || "Base"), { direction: "top", offset: [0, -14] }); }
+  if (VV.base) B.push(VV.base.getLatLng());
+  // paradas do dia, numeradas na ordem de cada motoboy
+  const vistos = new Set(), nOrd = {};
+  for (const p of D.paradas) { if (p.lat == null || p.lng == null) continue; vistos.add(p.id); nOrd[p.motoboy] = (nOrd[p.motoboy] || 0) + 1; const n = nOrd[p.motoboy];
+    const html = '<div class="vv-p ' + esc(p.status) + '">' + (p.status === "concluido" ? "✓" : n) + "</div>", tip = "<b>" + esc(p.nome) + "</b><br>" + esc({ pendente: "Pendente", em_deslocamento: "Motoboy a caminho", no_local: "Motoboy no local", concluido: "Concluída" }[p.status] || p.status) + (p.prioridade === "urgente" ? " · urgente" : "");
+    let mk = VV.P[p.id]; if (!mk) { mk = VV.P[p.id] = L.marker([p.lat, p.lng], { zIndexOffset: 200 }).addTo(mapa).bindTooltip("", { direction: "top", offset: [0, -14] }); }
+    if (mk._vvH !== html) { mk.setIcon(L.divIcon({ className: "", html, iconSize: [30, 30], iconAnchor: [15, 15] })); mk._vvH = html; } mk.setTooltipContent(tip); B.push(mk.getLatLng()); }
+  for (const id of Object.keys(VV.P)) if (!vistos.has(id)) { mapa.removeLayer(VV.P[id]); delete VV.P[id]; }
+  // motoboys: posição, caminho feito no deslocamento e a linha até o destino
+  for (const m of D.motoboys) { let o = VV.M[m.token]; const pos = m.pos && m.pos[0] ? [m.pos[0], m.pos[1]] : null;
+    if (!pos) { if (o) { ["mk", "linha", "alvo"].forEach((k) => o[k] && mapa.removeLayer(o[k])); delete VV.M[m.token]; } continue; }
+    const velho = !m.pos[2] || (D.agora - m.pos[2]) > 180000, rumo = m.pos[4] != null ? m.pos[4] : o && o.ult && vvDist(o.ult, pos) > 0.008 ? vvRumo(o.ult, pos) : o ? o.rumo : null;
+    const html = '<div class="vv-m' + (velho ? " velho" : "") + '"><span class="an"></span>' + (rumo != null ? '<span class="se" style="transform:rotate(' + Math.round(rumo) + 'deg)"></span>' : "") + '<span class="bo">' + VV_MOTO + '</span><span class="no">' + esc(String(m.nome || "Motoboy").split(" ")[0]) + "</span></div>";
+    if (!o) { o = VV.M[m.token] = { mk: L.marker(pos, { zIndexOffset: 1000 }).addTo(mapa), ult: pos };
+      o.linha = L.polyline([], { color: "#7E287F", weight: 5, opacity: .85, lineCap: "round", lineJoin: "round" }).addTo(mapa);
+      o.alvo = L.polyline([], { color: "#7E287F", weight: 3, opacity: .7, dashArray: "2 9", lineCap: "round" }).addTo(mapa);
+      o.mk.on("click", () => { VV.seguir = VV.seguir === m.token ? "" : m.token; vvCartoes(); }); }
+    else if (vvDist(o.ult, pos) > 0.0005) vvMover(o.mk, [o.mk.getLatLng().lat, o.mk.getLatLng().lng], pos, 1600);
+    if (o.mkH !== html) { o.mk.setIcon(L.divIcon({ className: "", html, iconSize: [46, 46], iconAnchor: [23, 23] })); o.mkH = html; }
+    o.ult = pos; o.rumo = rumo;
+    o.linha.setLatLngs(m.rastro && m.rastro.length ? m.rastro.concat([pos]) : []);
+    o.alvo.setLatLngs(m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null ? [pos, [m.atual.lat, m.atual.lng]] : []);
+    B.push(L.latLng(pos)); }
+  for (const tk of Object.keys(VV.M)) if (!D.motoboys.some((m) => m.token === tk && m.pos)) { ["mk", "linha", "alvo"].forEach((k) => VV.M[tk][k] && mapa.removeLayer(VV.M[tk][k])); delete VV.M[tk]; }
+  if (VV.seguir && VV.M[VV.seguir]) mapa.panTo(VV.M[VV.seguir].ult, { animate: true, duration: 1 });
+  else if (!VV.fit && B.length) { VV.fit = true; if (B.length === 1) mapa.setView(B[0], 15); else mapa.fitBounds(L.latLngBounds(B), { padding: [50, 50], maxZoom: 15 }); }
+  vvCartoes();
+}
+function vvCartoes() {
+  const box = $("#vvCards"), D = VV.dados; if (!box || !D) return;
+  const agora = Date.now() - (VV.dif || 0), ha = (t) => { const s = Math.max(0, Math.round((agora - t) / 1000)); return s < 10 ? "agora" : s < 60 ? "há " + s + " s" : s < 3600 ? "há " + Math.round(s / 60) + " min" : "há " + Math.floor(s / 3600) + " h"; };
+  const hm = (x) => x ? new Date(x).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+  box.innerHTML = D.motoboys.length ? D.motoboys.map((m) => { const p = m.pos, a = m.atual; let st, extra = "";
+    if (a && a.status === "em_deslocamento") { st = "A caminho de <em>" + esc(a.nome) + "</em>";
+      if (p && a.lat != null) { const km = vvDist([p[0], p[1]], [a.lat, a.lng]) * 1.3, v = p[5] && p[5] > 2 ? p[5] * 3.6 : 28, min = Math.max(1, Math.round(km / v * 60)); extra = String(Math.round(km * 10) / 10).replace(".", ",") + " km · chega em cerca de " + min + " min"; } }
+    else if (a && a.status === "no_local") st = "No local: <em>" + esc(a.nome) + "</em>" + (a.chegada_em ? " desde " + hm(a.chegada_em) : "");
+    else st = m.expediente ? "Em expediente, sem deslocamento agora" : "Fora do expediente";
+    const pend = D.paradas.filter((x) => x.motoboy === m.token && x.status === "pendente").length;
+    return '<button class="vv-c' + (VV.seguir === m.token ? " on" : "") + (m.expediente ? "" : " fora") + '" data-a="vvSeguir" data-v="' + esc(m.token) + '"><i>' + VV_MOTO + "</i><div><b>" + esc(m.nome || "Motoboy") + "</b><span>" + st + "</span>" + (extra ? "<small>" + extra + "</small>" : "") + "<small>" + (p && p[2] ? "Localização " + ha(p[2]) : "Sem localização ainda") + (pend ? " · " + pend + (pend === 1 ? " parada pendente" : " paradas pendentes") : "") + "</small></div></button>"; }).join("") : '<p class="nota">Nenhum motoboy ativo.</p>';
+  const at = $("#vvAt"); if (at) at.textContent = "Atualiza sozinho a cada poucos segundos" + (VV.seguir ? " · seguindo " + esc((D.motoboys.find((m) => m.token === VV.seguir) || {}).nome || "") : "");
+}
+
 /* links dos celulares (Mini Estação e Motoboy): sempre à mão para entrar, copiar ou enviar */
 let ORIGEM = "", ORIGEM_AT = ""; ponte("origem").then((o) => { ORIGEM = o || ""; try { pintar(); } catch (_) {} }).catch(() => {});
 // requisição e acompanhamento: endereço público próprio (fora do app da carteira)
@@ -945,6 +1030,7 @@ document.addEventListener("click", async (ev) => {
     if (a === "pEditar") { const p = S.D.paradas.find((x) => x.id === v); return abrirGaveta("Editar parada", formParada(p)); }
     if (a === "pCancelar") { $("#pForm").innerHTML = '<label>Motivo (opcional)</label><textarea id="pMot" rows="2"></textarea><p class="nota">O registro fica no histórico como cancelado e o motoboy é avisado.</p><div class="bts"><button class="btn perigo" data-a="pCancelarOk" data-v="' + v + '">Cancelar parada</button></div>'; return; }
     if (a === "pOtimizar") return otimizar(v);
+    if (a === "vvSeguir") { VV.seguir = VV.seguir === v ? "" : v; if (VV.seguir && VV.M[v] && VV.mapa) VV.mapa.setView(VV.M[v].ult, 16, { animate: true }); vvCartoes(); return; }
     if (a === "contaVer") { await ponte("contaVer", v); S.P = null; if (v !== "cvh" && (S.aba === "ped" || S.aba === "fio")) S.aba = "hoje"; await recarregar(); toast(v === "cvh" ? "Vendo o Motoboy do CVH." : "Vendo a conta " + v.toUpperCase() + ". O que você fizer aqui vale para ela.", 5000); return; }
     if (a === "contaApagar") { const n0 = String(v).toUpperCase(); if (prompt("Para apagar tudo o que a conta " + n0 + " criou no Motoboy, digite " + n0) !== n0) return toast("Nada foi apagado."); b.disabled = true;
       try { const r = await trp("trpContaApagar", v); await recarregar(); toast("Conta " + n0 + " apagada: " + r.motoboys + " motoboys, " + r.destinos + " destinos, " + r.paradas + " paradas, " + r.expedientes + " expedientes, " + r.abastecimentos + " abastecimentos, " + r.fotos + " fotos.", 9000); } catch (e) { b.disabled = false; toast(e.message, 7000); } return; }
