@@ -2492,99 +2492,30 @@ function blocoIdent(x, y, w, tam0) {
     ...(ehTriagem() ? [["Finalidade", "Exame de triagem", true]] : [["M.V. solicitante", solicitanteTxt()], ehCvh() ? ["", cvhTxt] : ["Clínica veterinária", X.clinica]]),
     ["Microchip", P.microchip, false, true], ["Tipo sanguíneo", ts, true, true], [X.doacao ? "Doação" : "Amostra", X.doacao ? (w > 400 || estado.tipo === "tipagem" ? "" : "nº " + X.doacao) : X.amostra ? "nº " + X.amostra : "", false, true], X.labNome ? [estado.misto ? "Laboratórios" : "Laboratório", (estado.misto ? "IDEXX no CVH e " : "") + X.labNome + (X.labNumero ? " · nº " + X.labNumero : ""), false, true] : ["Equipamento", X.equip, false, true]]
     .filter((e) => !e[3] || String(e[1] || "").trim());
-  // A4: quatro colunas, e o que é longo ocupa duas; se passar de quatro linhas, tenta cinco colunas com a letra um pouco menor.
-  // Celular: duas. Campo de uma coluna pode subir para completar uma linha que ficou com espaço.
-  const arranjo = (cols, tam) => {
-  const maxSpan = w > 400 ? 2 : cols, gap = w > 400 ? 12 : 10, wm = (w - 24 - gap * (cols - 1)) / cols, larg = (k) => k * wm + (k - 1) * gap, linhas = [];
-  let usadas = cols;
-  const its = [], por = (it) => its.push(it), poe = (it) => { it.col = usadas; usadas += it.span; linhas[linhas.length - 1].push(it); };
-  // microchip e tipo sanguíneo na mesma linha quando os dois cabem (menos linhas no cabeçalho); o tipo começa no início de uma coluna, se der
-  const iMc = itens.findIndex((e) => e[0] === "Microchip"), iTs = itens.findIndex((e) => e[0] === "Tipo sanguíneo");
-  let parTs = null;
-  if (iMc >= 0 && iTs >= 0 && String(itens[iMc][1] || "").trim() && String(itens[iTs][1] || "").trim()) {
-    const wr1 = largura("Microchip: ", tam, true), w1 = wr1 + largura(String(itens[iMc][1]).trim(), tam, false), wr2 = largura("Tipo sanguíneo: ", tam, true), w2 = wr2 + largura(String(itens[iTs][1]).trim(), tam, true);
-    let dx = -1; for (let c = 1; c < cols; c++) { const ini = c * (wm + gap); if (ini >= w1 + gap && ini + w2 <= larg(cols)) { dx = ini; break; } }
-    if (dx < 0 && w1 + 16 + w2 <= larg(cols)) dx = w1 + 16;
-    if (dx >= 0) parTs = { dx, r: "Tipo sanguíneo:", wr: wr2, txt: String(itens[iTs][1]).trim() };
-  }
-  itens.forEach(([rot, val, forte], idx) => {
-    if (parTs && idx === iTs) return;
-    if (parTs && idx === iMc) { const v = String(val || "").trim(); por({ r: "Microchip:", wr: largura("Microchip: ", tam, true), b: false, vazio: false, span: cols, ls: [v], par: parTs }); return; }
-    const r = rot ? rot + ":" : "", wr = rot ? largura(r + " ", tam, true) : 0, v = String(val || "").trim(), txt = rot ? v || vazio : v, b = !!forte && !!v && !!rot;
-    let span = 1; while (span < maxSpan && wr + largura(txt, tam, b) > larg(span)) span++;
-    // no A4, o que não cabe em duas colunas vai para três em vez de quebrar a linha
-    while (span < cols && wr + largura(txt, tam, b) > larg(span)) span++;
-    const cabe = wr + largura(txt, tam, b) <= larg(span);
-    if (!rot) { let sp = 1; while (sp < maxSpan && largura(v, tam, true) > larg(sp)) sp++; por({ r: v, wr: 0, b: false, vazio: false, span: sp, ls: [""] }); return; }
-    por({ r, wr, b, vazio: !!rot && !v, span, ls: cabe ? [txt] : quebrar(txt, tam, b, Math.max(60, larg(span) - wr)) });
-  });
-  while (its.length) {
-    if (usadas + its[0].span > cols) {
-      // sobrou espaço na linha: um dos próximos campos curtos completa a linha
-      const k = usadas > 0 && usadas < cols ? its.findIndex((o, n) => n > 0 && n <= 4 && usadas + o.span <= cols) : -1;
-      if (k > 0) { poe(its.splice(k, 1)[0]); continue; }
-      linhas.push([]); usadas = 0;
-    }
-    poe(its.shift());
-  }
-  return { linhas, wm, gap, tam, n: linhas.reduce((a, l) => a + Math.max(...l.map((i) => i.ls.length)), 0) };
-  };
-  if (w > 400) {
-    // o microchip é dado do animal: vai junto com paciente, raça, idade e peso, antes do responsável
-    { const im = itens.findIndex((e) => e[0] === "Microchip"), ip = itens.findIndex((e) => e[0] === "Responsável"); if (im > ip && ip >= 0) itens.splice(ip, 0, itens.splice(im, 1)[0]); }
-    const fluxo = (tam) => { const L = [[]], gmin = 14, livre = w - 24; let usado = 0;
-      itens.forEach(([rot, val, forte]) => { const r = rot ? rot + ":" : "", wr = rot ? largura(r + " ", tam, true) : 0, v = String(val || "").trim(), txt = rot ? v || vazio : v, b = !!forte && !!v && !!rot;
-        const it = rot ? { r, wr, txt, b, vazio: !v } : { r: v, wr: 0, txt: "", b: false, vazio: false }; it.lw = rot ? wr + largura(txt, tam, b) : largura(v, tam, true);
-        if (L[L.length - 1].length && usado + gmin + it.lw > livre) { L.push([]); usado = 0; }
-        usado += (L[L.length - 1].length ? gmin : 0) + it.lw; L[L.length - 1].push(it); });
-      return { L, tam }; };
-    let F = fluxo(tam0 + 0.5); for (const t2 of [tam0, tam0 - 0.5]) { if (F.L.length <= 4) break; F = fluxo(t2); }
-    // mesmas linhas, mas equilibradas: os campos são divididos na ordem de modo que todas as linhas fiquem parecidas de cheias
-    { const livre = w - 24;
-      const dividir = (its, n) => { const larg = (i, j) => its.slice(i, j).reduce((a2, o) => a2 + o.lw, 0) + 14 * (j - i - 1);
-        const memo = {}, melhor = (i, k) => { const ch = i + "," + k; if (ch in memo) return memo[ch];
-          if (k === 1) { const l = larg(i, its.length); return (memo[ch] = l <= livre ? { c: (livre - l) ** 2, cortes: [] } : null); }
-          let r = null; for (let j = i + 1; j <= its.length - (k - 1); j++) { const l = larg(i, j); if (l > livre) break; const sub = melhor(j, k - 1); if (!sub) continue; const c = (livre - l) ** 2 + sub.c; if (!r || c < r.c) r = { c, cortes: [j, ...sub.cortes] }; }
-          return (memo[ch] = r); };
-        const m = n > 1 ? melhor(0, n) : null; if (!m) return null; const L2 = []; let i0 = 0; [...m.cortes, its.length].forEach((j) => { L2.push(its.slice(i0, j)); i0 = j; }); return L2; };
-      const its = F.L.flat(), n = F.L.length, im = its.findIndex((o) => o.r === "Microchip:");
-      // dados do animal (até o microchip) nas duas primeiras linhas; responsável, datas e solicitante nas outras
-      const A2 = n === 4 && im > 0 ? dividir(its.slice(0, im + 1), 2) : null, B2 = A2 ? dividir(its.slice(im + 1), 2) : null;
-      if (A2 && B2) F.L = [...A2, ...B2]; else { const L2 = dividir(its, n); if (L2) F.L = L2; } }
-    const { L, tam } = F, lh = tam + 7, h = 16 + L.length * lh;
-    el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
-    // cada linha ocupa a largura toda: o espaço que sobra é dividido entre os campos
-    L.forEach((l, li) => { const yy = y + 10 + tam + li * lh, tot = l.reduce((a, i) => a + i.lw, 0), g = l.length > 1 ? Math.min(l.length >= 3 ? 140 : 46, (w - 24 - tot) / (l.length - 1)) : 0; let cx = x + 12;
-      l.forEach((it) => { if (it.r) el.push(T(cx, yy, it.r, tam, { b: true, c: COR.OURO })); if (it.txt) el.push(T(cx + it.wr, yy, it.txt, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO })); cx += it.lw + g; }); });
-    return { el, h };
-  }
-  // celular: dados do animal em duas linhas (paciente, espécie, raça e peso; sexo, idade e microchip) e o resto em três colunas
-  if (w <= 400) {
-    const tam = tam0 - 0.6, lh = tam + 6, cw = w - 24, gap = 8, med = (rot, val, b) => (rot ? largura(rot + ": ", tam, true) : 0) + largura(String(val || "").trim() || vazio, tam, !!b);
-    const pega = (rot) => itens.find((e) => e[0] === rot), L1 = ["Paciente", "Espécie", "Raça", "Peso"].map(pega), L2 = ["Sexo", "Idade", "Microchip"].map(pega);
-    const cab = (L, un) => L.every(Boolean) && L.every((e, i) => med(e[0], e[1], e[2]) <= (un[i] / 12) * cw - gap);
-    if (cab(L1, [3, 3, 3, 3]) && cab(L2, [3, 3, 6])) {
-      const usados = new Set([...L1, ...L2]), resto = itens.filter((e) => !usados.has(e)), linhas = [L1.map((e, i) => [e, i * 3, 3]), L2.map((e, i) => [e, i * 3, i === 2 ? 6 : 3])];
-      const span = (e) => { for (const u of [4, 8, 12]) if (med(e[0], e[1], e[2]) <= (u / 12) * cw - gap) return u; return 12; };
-      const fila = resto.map((e) => ({ e, u: span(e) })); let lin = [], usado = 12;
-      while (fila.length) { let k = 0; if (usado + fila[0].u > 12) { k = usado < 12 ? fila.findIndex((o, n) => n > 0 && n <= 4 && usado + o.u <= 12) : -1; if (k < 0) { lin = []; linhas.push(lin); usado = 0; k = 0; } } const o = fila.splice(k, 1)[0]; lin.push([o.e, usado, o.u]); usado += o.u; }
-      const h = 13 + linhas.length * lh; el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
-      linhas.forEach((l, li) => { const yy = y + 8 + tam + li * lh; l.forEach(([[rot, val, forte], u0]) => { const cx = x + 12 + (u0 / 12) * cw, v = String(val || "").trim(), b = !!forte && !!v && !!rot;
-        if (!rot) { el.push(T(cx, yy, v, tam, { b: true, c: COR.OURO })); return; }
-        const wr = largura(rot + ": ", tam, true); el.push(T(cx, yy, rot + ":", tam, { b: true, c: COR.OURO }), T(cx + wr, yy, v || vazio, tam, { b, i: !v, c: !v ? COR.MARROM2 : b ? COR.BORDO : COR.TEXTO })); }); });
-      return { el, h };
-    }
-  }
-  let A = w > 400 ? arranjo(4, tam0) : arranjo(3, tam0 - 0.6);
-  const { linhas, wm, gap, tam } = A, lh = tam + 5.2;
-  const alt = linhas.map((l) => Math.max(...l.map((i) => i.ls.length)) * lh), h = 13 + alt.reduce((a, c) => a + c, 0);
+  // padrão da OS (Plínio, 05/12/2026 e 10/12/2026): 3 colunas fixas com "Rótulo: valor", em blocos separados por um fio:
+  // animal; responsável; médico veterinário, clínica, datas e laboratório. O que é longo ocupa 2 ou 3 colunas, na ordem.
+  const ANIMAL = ["Paciente", "Espécie", "Raça", "Sexo", "Idade", "Peso", "Microchip", "Tipo sanguíneo", "Doação", "Amostra"], RESP = ["Responsável", "CPF"];
+  const ORD3 = ["M.V. solicitante", "Clínica veterinária", "Clínica", "Finalidade"];
+  const its3 = itens.map(([rot, val, forte]) => rot ? [rot, val, forte] : ["Clínica", val, false]);
+  const blocos = [its3.filter((e) => ANIMAL.includes(e[0])), its3.filter((e) => RESP.includes(e[0])),
+    its3.filter((e) => !ANIMAL.includes(e[0]) && !RESP.includes(e[0])).map((e, k) => [e, k]).sort((a, b) => ((ORD3.indexOf(a[0][0]) + 1 || 99) - (ORD3.indexOf(b[0][0]) + 1 || 99)) || a[1] - b[1]).map((e) => e[0])].filter((b) => b.length);
+  const tam = w > 400 ? tam0 : tam0 - 0.6, lh = tam + 5.2, gap = w > 400 ? 14 : 10, cw = w - 24, wm = (cw - gap * 2) / 3, larg = (k) => k * wm + (k - 1) * gap, sep = 11;
+  const montados = blocos.map((B) => { const linhas = []; let col = 3;
+    B.forEach(([rot, val, forte]) => { const r = rot + ":", wr = largura(r + " ", tam, true), v = String(val || "").trim(), txt = v || vazio, b = !!forte && !!v, med = wr + largura(txt, tam, b);
+      let span = 1; while (span < 3 && med > larg(span)) span++;
+      const ls = med <= larg(span) ? [txt] : quebrar(txt, tam, b, Math.max(60, larg(span) - wr));
+      if (col + span > 3) { linhas.push([]); col = 0; }
+      linhas[linhas.length - 1].push({ r, wr, b, vazio: !v, ls, col }); col += span; });
+    return linhas.map((l) => ({ l, h: Math.max(...l.map((it) => it.ls.length)) * lh })); });
+  const h = 13 + montados.reduce((a, L) => a + L.reduce((a2, ln) => a2 + ln.h, 0), 0) + sep * (montados.length - 1);
   el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
   let yy = y + 8 + tam;
-  linhas.forEach((l, li) => { l.forEach((it) => { const cx = x + 12 + it.col * (wm + gap);
-      if (it.r) el.push(T(cx, yy, it.r, tam, { b: true, c: COR.OURO }));
-      it.ls.forEach((t2, k) => el.push(T(cx + it.wr, yy + k * lh, t2, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO })));
-      if (it.par) el.push(T(cx + it.par.dx, yy, it.par.r, tam, { b: true, c: COR.OURO }), T(cx + it.par.dx + it.par.wr, yy, it.par.txt, tam, { b: true, c: COR.BORDO })); });
-    yy += alt[li]; });
+  montados.forEach((L, bi) => {
+    if (bi) { const yl = ((yy - lh + 3) + (yy + sep - tam)) / 2; el.push(E.lin(x + 12, yl, x + w - 12, yl, { s: COR.LINHA, lw: 0.6 })); yy += sep; }
+    L.forEach(({ l, h: hl }) => { l.forEach((it) => { const cx = x + 12 + it.col * (wm + gap);
+        el.push(T(cx, yy, it.r, tam, { b: true, c: COR.OURO }));
+        it.ls.forEach((t2, k) => el.push(T(cx + it.wr, yy + k * lh, t2, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO }))); });
+      yy += hl; }); });
   return { el, h };
 }
 // título de seção com fio, como no laudo da IDEXX

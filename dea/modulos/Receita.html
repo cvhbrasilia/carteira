@@ -1717,26 +1717,25 @@ function blocoIdent(x, y, w, comEndereco) {
   const itens = [["Paciente", P.nome, true], ["Espécie", P.especie], ["Raça", P.raca], ["Sexo", P.sexo], ["Idade", P.idade], ["Peso", P.peso ? String(P.peso).replace(".", ",") + " kg" : ""],
     ["Microchip", P.microchip, false, true], ["Responsável", R.nome, true], ["CPF", R.cpf, false, true], ["Endereço", end, false, !comEndereco]]
     .filter((e) => !e[3] || String(e[1] || "").trim());
-  const base = cel ? 4 : 3, cw = w - 24, gap = cel ? 8 : 12, lh = tam + 5.5;
-  const med = (rot, val, b) => largura(rot + ": ", tam, true) + largura(String(val || "").trim() || vazio, tam, !!b);
-  const larg = (u) => (u / 12) * cw - gap;
-  const fila = itens.map((e) => { let u = base; while (u < 12 && med(e[0], e[1], e[2]) > larg(u)) u += base; return { e, u: Math.min(12, u) }; });
-  const linhas = []; let lin = null, usado = 12;
-  while (fila.length) {
-    let k = 0;
-    if (usado + fila[0].u > 12) { k = usado < 12 ? fila.findIndex((o, n) => n > 0 && n <= 3 && usado + o.u <= 12) : -1; if (k < 0) { lin = []; linhas.push(lin); usado = 0; k = 0; } }
-    const o = fila.splice(k, 1)[0]; lin.push([o.e, usado, o.u]); usado += o.u;
-  }
-  // texto que não cabe nem na largura toda quebra em mais de uma linha
-  const partes = linhas.map((l) => l.map(([e, u0, u]) => { const [rot, val, forte] = e, v = String(val || "").trim(), b = !!forte && !!v, wr = largura(rot + ": ", tam, true);
-    return { rot, wr, b, vazio: !v, u0, ls: wr + largura(v || vazio, tam, b) <= larg(u) + gap ? [v || vazio] : quebrar(v, tam, b, Math.max(60, larg(u) + gap - wr)) }; }));
-  const alt = partes.map((l) => Math.max(...l.map((i) => i.ls.length)) * lh), h = 13 + alt.reduce((a, c) => a + c, 0);
+  // padrão da OS e dos laudos (Plínio, 10/12/2026): 3 colunas fixas com "Rótulo: valor", em blocos separados por um fio (animal; responsável)
+  const RESP = ["Responsável", "CPF", "Endereço"], blocos = [itens.filter((e) => !RESP.includes(e[0])), itens.filter((e) => RESP.includes(e[0]))].filter((b) => b.length);
+  const lh = tam + 5.5, gap = cel ? 10 : 14, cw = w - 24, wm = (cw - gap * 2) / 3, larg = (k) => k * wm + (k - 1) * gap, sep = 11;
+  const montados = blocos.map((B) => { const linhas = []; let col = 3;
+    B.forEach(([rot, val, forte]) => { const r = rot + ":", wr = largura(r + " ", tam, true), v = String(val || "").trim(), txt = v || vazio, b = !!forte && !!v, med = wr + largura(txt, tam, b);
+      let span = 1; while (span < 3 && med > larg(span)) span++;
+      const ls = med <= larg(span) ? [txt] : quebrar(txt, tam, b, Math.max(60, larg(span) - wr));
+      if (col + span > 3) { linhas.push([]); col = 0; }
+      linhas[linhas.length - 1].push({ r, wr, b, vazio: !v, ls, col }); col += span; });
+    return linhas.map((l) => ({ l, h: Math.max(...l.map((it) => it.ls.length)) * lh })); });
+  const h = 13 + montados.reduce((a, L) => a + L.reduce((a2, ln) => a2 + ln.h, 0), 0) + sep * (montados.length - 1);
   el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
   let yy = y + 8 + tam;
-  partes.forEach((l, li) => { l.forEach((it) => { const cx = x + 12 + (it.u0 / 12) * cw;
-      el.push(T(cx, yy, it.rot + ":", tam, { b: true, c: COR.OURO }));
-      it.ls.forEach((t2, k) => el.push(T(cx + it.wr, yy + k * lh, t2, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO }))); });
-    yy += alt[li]; });
+  montados.forEach((L, bi) => {
+    if (bi) { const yl = ((yy - lh + 3) + (yy + sep - tam)) / 2; el.push(E.lin(x + 12, yl, x + w - 12, yl, { s: COR.LINHA, lw: 0.6 })); yy += sep; }
+    L.forEach(({ l, h: hl }) => { l.forEach((it) => { const cx = x + 12 + it.col * (wm + gap);
+        el.push(T(cx, yy, it.r, tam, { b: true, c: COR.OURO }));
+        it.ls.forEach((t2, k) => el.push(T(cx + it.wr, yy + k * lh, t2, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO }))); });
+      yy += hl; }); });
   return { el, h };
 }
 // itens agrupados pela via, no formato tradicional do receituário
