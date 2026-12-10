@@ -812,7 +812,7 @@ window.CVH_CONTINGENCIA = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261210212702">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261210213152">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2193,7 +2193,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261210212702';
+  var VERSAO = '20261210213152';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11639,12 +11639,21 @@ async function timbradoDados() {
   return E.timbradoUrl;
 }
 async function docPdfBytes(box, titulo) {
-  const op = { width: 794, height: 1123, pixelRatio: 2.2, quality: 0.9, backgroundColor: '#ffffff' }, P = docPaginar(box), pdf = await PDFLib.PDFDocument.create(), tb = await timbradoDados();
-  if (tb) P.forEach(el => { if (!el.classList.contains('cel') && !el.classList.contains('sem-tb')) el.style.backgroundImage = 'url(' + tb + ')'; });
-  // imagens do documento (manguito, logo) viram dados dentro da página antes do desenho: na primeira folha elas às vezes não entravam (Plínio, 10/12/2026)
+  // timbrado desenhado direto no PDF, embaixo do conteúdo (Plínio, 10/12/2026): no iPhone o fundo da folha às vezes não entrava na primeira folha
+  const op = { width: 794, height: 1123, pixelRatio: 2.2, quality: 0.9, backgroundColor: '#ffffff' }, opT = { width: 794, height: 1123, pixelRatio: 2.2 }, P = docPaginar(box), pdf = await PDFLib.PDFDocument.create(), tb = await timbradoDados();
+  const comTb = el => !!tb && !el.classList.contains('cel') && !el.classList.contains('sem-tb');
+  P.forEach(el => { if (comTb(el)) { el.style.backgroundImage = 'none'; el.style.backgroundColor = 'transparent'; } });
+  const fundo = tb ? await pdf.embedJpg(bytesDeUrl(tb)).catch(() => null) : null;
+  // imagens do documento (manguito, logo) viram dados dentro da página antes do desenho
   for (const im of box.querySelectorAll('img')) { if (!im.getAttribute('src') || /^data:/.test(im.src)) continue;
-    try { const b = await (await fetch(im.src)).blob(); im.src = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(b); }); await im.decode().catch(() => {}); } catch (_) {} }   // via impressa da DEA+ (papel branco, com o logo no conteúdo): sem o timbrado
-  for (const el of P) { for (let i = 0; i < 2; i++) { try { await htmlToImage.toJpeg(el, op); } catch (_) {} } const img = await pdf.embedJpg(bytesDeUrl(await htmlToImage.toJpeg(el, op))); pdf.addPage([595.28, 841.89]).drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+    try { const b = await (await fetch(im.src)).blob(); im.src = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(b); }); await im.decode().catch(() => {}); } catch (_) {} }
+  for (const el of P) {
+    const tbEl = comTb(el) && fundo, desenhar = () => tbEl ? htmlToImage.toPng(el, opT) : htmlToImage.toJpeg(el, op);
+    for (let i = 0; i < 2; i++) { try { await desenhar(); } catch (_) {} }   // passagens antes da final: no Safari as imagens só entram depois
+    const url = await desenhar(), pg = pdf.addPage([595.28, 841.89]);
+    if (tbEl) { pg.drawImage(fundo, { x: 0, y: 0, width: 595.28, height: 841.89 }); pg.drawImage(await pdf.embedPng(bytesDeUrl(url)), { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+    else pg.drawImage(await pdf.embedJpg(bytesDeUrl(url)), { x: 0, y: 0, width: 595.28, height: 841.89 });
+  }
   pdf.setTitle(titulo); return pdf.save();
 }
 async function fxDocPdfGuardar(a, html, titulo, tipo, extra) {
@@ -11697,7 +11706,7 @@ function fxEntregaCard(a, rm) {
 // PDF do termo recebido guardado na OS (A4, com o timbrado) e a via impressa da DEA+
 async function fxEntregaPdf(a, impresso) {
   const doc = await api('fxEntregaDoc', E.sessao, a.id), html = CVH_TERMO_ENTREGA.html(doc, { banco: entregaBanco(), impresso: !!impresso });
-  await fxDocPdfGuardar(a, html, 'Termo de entrega ' + (a.paciente || doc.animal.nome || ''), 'entrega', { pdfDe: (doc.recebido || {}).em || (impresso ? 'impresso' : ''), pdfV: 3 });
+  await fxDocPdfGuardar(a, html, 'Termo de entrega ' + (a.paciente || doc.animal.nome || ''), 'entrega', { pdfDe: (doc.recebido || {}).em || (impresso ? 'impresso' : ''), pdfV: 4 });
   return doc;
 }
 async function fxVerArquivo(id, nome, op) {
@@ -12038,7 +12047,7 @@ async function telaFx(id) {
       await api('fxAtArquivo', E.sessao, id, { b64, nome: 'Requisição ' + (a.paciente || '') + (/\.pdf$/i.test(f.name || '') ? '.pdf' : '.jpg'), mime: f.type, tipo: 'requisicao' }); toast('Requisição guardada no registro.', 4000); } catch (er) { toast(er.message, 6000); } telaFx(id); }; }
   // requisição assinada pelo link: o PDF no padrão dos documentos do CVH vai sozinho para os arquivos da OS
   { const en = d.entrega || {}, rmE = (E.fxR || {}).remessa, recE = en.recebido || (rmE && rmE.recebida_em && /intensivet/i.test(rmE.destino || '') ? { em: rmE.recebida_em } : null);
-    if (d.liberadaFx && entregaBanco() === 'cvh' && recE && (en.pdfDe !== recE.em || en.pdfV !== 3) && !(E.fxEntPdf || {})[a.id]) { (E.fxEntPdf = E.fxEntPdf || {})[a.id] = 1; fxEntregaPdf(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => { delete E.fxEntPdf[a.id]; }); } }
+    if (d.liberadaFx && entregaBanco() === 'cvh' && recE && (en.pdfDe !== recE.em || en.pdfV !== 4) && !(E.fxEntPdf || {})[a.id]) { (E.fxEntPdf = E.fxEntPdf || {})[a.id] = 1; fxEntregaPdf(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => { delete E.fxEntPdf[a.id]; }); } }
   const tf = d.termoFx; if (tf && tf.resp && tf.resp.em && tf.vet && tf.vet.em && (!tf.pdf || tf.pdfV !== 2) && !(E.fxTermoPdf || {})[a.id]) { (E.fxTermoPdf = E.fxTermoPdf || {})[a.id] = 1; fxDocPdfGuardar(a, fxTermoHtml(a), 'Termo de responsabilidade ' + (P.nome || a.paciente || ''), 'termo').then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(e => { delete E.fxTermoPdf[a.id]; toast('Não consegui gerar o PDF do termo: ' + e.message, 7000); }); }
   if (rq.assinadoEm && (!rq.pdf || (+rq.pdfV || 1) < 4) && !(E.fxReqPdf || {})[a.id]) { (E.fxReqPdf = E.fxReqPdf || {})[a.id] = 1; fxReqPdfGuardar(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(e => { delete E.fxReqPdf[a.id]; toast('Não consegui gerar o PDF da requisição: ' + e.message, 7000); }); }
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); }; drop.ondragleave = () => drop.classList.remove('on'); drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); enviar([...e.dataTransfer.files]); };
