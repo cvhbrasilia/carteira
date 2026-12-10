@@ -871,6 +871,9 @@ async function vvIniciar() {
   if (!$("#vvMapa")) return;
   VV.M = {}; VV.P = {}; VV.base = null; VV.fit = false;
   VV.mapa = L.map(el, { zoomControl: true, attributionControl: true }).setView([-15.79, -47.88], 12);
+  // quem mexe no mapa (arrasta ou amplia) manda nele: deixa de seguir o motoboy e a tela não volta sozinha (Plínio, 10/12/2026)
+  const soltar = () => { if (VV.prog) return; if (VV.seguir) { VV.seguir = ""; vvCartoes(); } VV.fit = true; };
+  VV.mapa.on("dragstart", soltar); VV.mapa.on("zoomstart", soltar);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(VV.mapa);   // a CARTO passou a pedir chave (10/12/2026)
   await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 4000); VV.tique = setInterval(vvCartoes, 1000);
 }
@@ -908,10 +911,13 @@ async function vvAtualizar() {
     o.alvo.setLatLngs(m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null ? [pos, [m.atual.lat, m.atual.lng]] : []);
     B.push(L.latLng(pos)); }
   for (const tk of Object.keys(VV.M)) if (!D.motoboys.some((m) => m.token === tk && m.pos)) { ["mk", "linha", "alvo"].forEach((k) => VV.M[tk][k] && mapa.removeLayer(VV.M[tk][k])); delete VV.M[tk]; }
-  if (VV.seguir && VV.M[VV.seguir]) mapa.panTo(VV.M[VV.seguir].ult, { animate: true, duration: 1 });
-  else if (!VV.fit && B.length) { VV.fit = true; if (B.length === 1) mapa.setView(B[0], 15); else mapa.fitBounds(L.latLngBounds(B), { padding: [50, 50], maxZoom: 15 }); }
+  // seguindo: o mapa só anda quando o motoboy chega perto da borda (como nos apps de corrida), sem mexer no zoom
+  if (VV.seguir && VV.M[VV.seguir]) { const p = L.latLng(VV.M[VV.seguir].ult); if (!mapa.getBounds().pad(-0.25).contains(p)) vvProg(() => mapa.panTo(p, { animate: true, duration: 1 })); }
+  else if (!VV.fit && B.length) { VV.fit = true; vvProg(() => { if (B.length === 1) mapa.setView(B[0], 15); else mapa.fitBounds(L.latLngBounds(B), { padding: [50, 50], maxZoom: 15 }); }); }
   vvCartoes();
 }
+// movimento feito pelo próprio painel (não conta como o usuário mexendo no mapa)
+function vvProg(f) { VV.prog = true; try { f(); } finally { setTimeout(() => { VV.prog = false; }, 1300); } }
 function vvCartoes() {
   const box = $("#vvCards"), D = VV.dados; if (!box || !D) return;
   const agora = Date.now() - (VV.dif || 0), ha = (t) => { const s = Math.max(0, Math.round((agora - t) / 1000)); return s < 10 ? "agora" : s < 60 ? "há " + s + " s" : s < 3600 ? "há " + Math.round(s / 60) + " min" : "há " + Math.floor(s / 3600) + " h"; };
@@ -1033,7 +1039,7 @@ document.addEventListener("click", async (ev) => {
     if (a === "pEditar") { const p = S.D.paradas.find((x) => x.id === v); return abrirGaveta("Editar parada", formParada(p)); }
     if (a === "pCancelar") { $("#pForm").innerHTML = '<label>Motivo (opcional)</label><textarea id="pMot" rows="2"></textarea><p class="nota">O registro fica no histórico como cancelado e o motoboy é avisado.</p><div class="bts"><button class="btn perigo" data-a="pCancelarOk" data-v="' + v + '">Cancelar parada</button></div>'; return; }
     if (a === "pOtimizar") return otimizar(v);
-    if (a === "vvSeguir") { VV.seguir = VV.seguir === v ? "" : v; if (VV.seguir && VV.M[v] && VV.mapa) VV.mapa.setView(VV.M[v].ult, 16, { animate: true }); vvCartoes(); return; }
+    if (a === "vvSeguir") { VV.seguir = VV.seguir === v ? "" : v; if (VV.seguir && VV.M[v] && VV.mapa) vvProg(() => VV.mapa.setView(VV.M[v].ult, Math.max(VV.mapa.getZoom(), 15), { animate: true })); vvCartoes(); return; }
     if (a === "contaVer") { await ponte("contaVer", v); S.P = null; if (v !== "cvh" && (S.aba === "ped" || S.aba === "fio")) S.aba = "hoje"; await recarregar(); toast(v === "cvh" ? "Vendo o Motoboy do CVH." : "Vendo a conta " + v.toUpperCase() + ". O que você fizer aqui vale para ela.", 5000); return; }
     if (a === "contaApagar") { const n0 = String(v).toUpperCase(); if (prompt("Para apagar tudo o que a conta " + n0 + " criou no Motoboy, digite " + n0) !== n0) return toast("Nada foi apagado."); b.disabled = true;
       try { const r = await trp("trpContaApagar", v); await recarregar(); toast("Conta " + n0 + " apagada: " + r.motoboys + " motoboys, " + r.destinos + " destinos, " + r.paradas + " paradas, " + r.expedientes + " expedientes, " + r.abastecimentos + " abastecimentos, " + r.fotos + " fotos.", 9000); } catch (e) { b.disabled = false; toast(e.message, 7000); } return; }
