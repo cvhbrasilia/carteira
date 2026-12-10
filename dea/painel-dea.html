@@ -661,7 +661,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261210152153">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261210153410">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2042,7 +2042,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261210152153';
+  var VERSAO = '20261210153410';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -6657,17 +6657,26 @@ function osUnidades(a) {
   r.naoUsadas = osNaoUsadas(a, r.reservadas.concat(r.transfundidas).map(u => u.id)); return r;
 }
 // liberação: testes pedidos feitos (a prova sempre que houver CH), termo de responsabilidade assinado ou OS de emergência
+// termo de responsabilidade assinado pelo responsável e pelo médico veterinário: o que ficou de fora sai do roteiro e da liberação (Plínio, 10/12/2026)
+// (sai do roteiro assim que o termo existe com a escolha; a liberação espera as duas assinaturas)
+function foraTermo(d) { d = d || {}; const tf = d.termoFx; if (!tf || !(tf.token || tf.criado)) return [];
+  if (tf.feito && typeof tf.feito === 'object') return ['tipagem', 'prova'].filter(k => tf.feito[k] !== 'sim');
+  const s = ((d.pedido || {}).semTeste || []).filter(k => ['tipagem', 'prova'].includes(k)); return s.length ? s : ['tipagem', 'prova']; }
+const termoFalta = d => { const tf = (d || {}).termoFx || {}; return foraTermo(d).length ? [!(tf.resp || {}).em ? 'do responsável' : '', !(tf.vet || {}).em ? 'do médico veterinário' : ''].filter(Boolean) : []; };
+const testesDe = d => { const f = foraTermo(d); return (((d || {}).pedido || {}).testes || []).filter(k => !f.includes(k)); };
 function osPodeLiberar(a) {
-  const p = (a.dados || {}).pedido || {}, f = osTestesFeitos(a), T = (p.testes || []).slice(); if ((p.bolsas || []).some(b => b.componente === 'CH') && !T.includes('prova')) T.push('prova');
+  const p = (a.dados || {}).pedido || {}, f = osTestesFeitos(a), T = testesDe(a.dados); if ((p.bolsas || []).some(b => b.componente === 'CH') && !T.includes('prova') && !foraTermo(a.dados).includes('prova')) T.push('prova');
   if (p.urgencia === 'emergencia') return { ok: true, por: 'OS de emergência' };
   if ((a.dados || {}).termoSem) return { ok: true, por: 'termo de responsabilidade assinado' };
-  const falta = T.filter(t => !f[t]); return falta.length || !T.length ? { ok: false, falta } : { ok: true, por: 'testes pré-transfusionais feitos' };
+  if (termoFalta(a.dados).length) return { ok: false, falta: [], termo: termoFalta(a.dados) };
+  const falta = T.filter(t => !f[t]); if (!falta.length && foraTermo(a.dados).length) return { ok: true, por: 'termo de responsabilidade assinado' };
+  return falta.length || !T.length ? { ok: false, falta } : { ok: true, por: 'testes pré-transfusionais feitos' };
 }
 function osPasso(a) {
   if (a.etapa === 'cancelado') return ETAPA_OS[a.etapa];
   const u = osUnidades(a), L = osPodeLiberar(a);
-  if (!u.reservadas.length && !u.transfundidas.length) return L.ok ? 'reservar a bolsa' : 'testes pré-transfusionais';
-  if (u.reservadas.some(x => !liberadaOS(x))) return L.ok ? 'liberar a bolsa' : 'testes pré-transfusionais';
+  if (!u.reservadas.length && !u.transfundidas.length) return L.ok ? 'reservar a bolsa' : L.termo ? 'assinatura do termo' : 'testes pré-transfusionais';
+  if (u.reservadas.some(x => !liberadaOS(x))) return L.ok ? 'liberar a bolsa' : L.termo ? 'assinatura do termo' : 'testes pré-transfusionais';
   if (u.reservadas.length) { const rp = ((a.dados || {}).pedido || {}).reservaPara; return ['entregue', 'retirada', 'concluido'].includes(a.etapa) ? 'confirmar a transfusão' + (rp ? ' · cirurgia ' + rp.replace(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d).*/, '$3/$2 às $4') : '') : 'saída e entrega'; }
   return 'concluir a OS';
 }
@@ -7498,9 +7507,9 @@ function telaOSver(id) {
     '<div class="os-bts">' + (fim ? (D.fluxo && a.etapa === 'concluido' ? '<button class="btn peq" data-acao="fx-reabrir" data-id="' + a.id + '">Reabrir a OS</button>' : '') : '<button class="btn sec2 peq" data-acao="os-editar" data-id="' + a.id + '">Editar</button>') + '<button class="btn sec2 peq" data-acao="os-ver-doc" data-id="' + a.id + '">Ver a OS</button></div>' +
     (arqs ? '<h4 class="os-sub">Arquivos em anexo</h4><div class="os-docs">' + arqs + '</div>' : ''));
   // 2. testes pré-transfusionais, ou termo, ou emergência
-  const T = (p.testes || []).length ? p.testes : ['prova'];
+  const T = testesDe(D).length || foraTermo(D).length ? testesDe(D) : ['prova'];
   h += passo(2, 'Testes pré-transfusionais', L.ok, '<div class="os-bts">' + T.map(t => '<button class="btn ' + (f[t] ? 'sec2' : '') + ' peq" data-acao="' + (f[t] ? 'os-laudo-ver' : 'os-laudo') + '" data-id="' + a.id + '" data-v="' + (t === 'prova' ? 'compat' : t) + '" data-t="' + t + '">' + esc((TESTES_OS.find(x => x[0] === t) || [0, t])[1]) + (f[t] ? ' ✓' : '') + '</button>').join('') + '</div>' +
-    (D.termoSem ? '<p class="nota">Termo de responsabilidade assinado por ' + esc(D.termoSem.vet) + ' e ' + esc(D.termoSem.resp) + ' em ' + esc(br(String(D.termoSem.em).slice(0, 10))) + '. Liberada sem os testes.</p>' : p.urgencia === 'emergencia' ? '<p class="nota">OS de emergência: a bolsa pode ser liberada antes dos testes.</p>' :
+    (D.termoSem ? '<p class="nota">Termo de responsabilidade assinado por ' + esc(D.termoSem.vet) + ' e ' + esc(D.termoSem.resp) + ' em ' + esc(br(String(D.termoSem.em).slice(0, 10))) + '. Liberada sem os testes.</p>' : foraTermo(D).length ? '<p class="nota">Sem ' + foraTermo(D).map(x => x === 'prova' ? 'a prova de compatibilidade' : 'a tipagem').join(' e ') + ', pelo termo de responsabilidade. ' + (termoFalta(D).length ? '<b>Falta a assinatura ' + termoFalta(D).join(' e ') + ' no termo.</b>' : 'Termo assinado pelo responsável e pelo médico veterinário.') + '</p>' : p.urgencia === 'emergencia' ? '<p class="nota">OS de emergência: a bolsa pode ser liberada antes dos testes.</p>' :
       '<p class="nota">Sem os testes, a bolsa só é liberada com o termo de responsabilidade assinado pelo médico veterinário e pelo responsável, ou com a OS de emergência.</p>' + (fim ? '' : '<div class="mini-bts"><button class="btn sec2 peq" data-acao="os-termo" data-id="' + a.id + '">Termo de responsabilidade (sem os testes)</button></div>')));
   // 3. reserva
   const comps = (p.bolsas || []).map(b => b.componente), livres = ((E.osD || {}).unidades || []).filter(u => u.situacao === 'disponivel' && (!comps.length || comps.includes(u.componente))).sort((x, y) => String(x.validade || '9').localeCompare(String(y.validade || '9')));
@@ -11740,14 +11749,14 @@ async function telaFx(id) {
       '<div class="fx-bts"><button class="btn" data-acao="fx-prox" data-v="testes">Testes pré-transfusionais</button><button class="btn sec2" disabled>Emergência</button></div><p class="nota">A emergência entra em seguida.</p>') + '</section>';
   E.fxMsgUber = msgUber;
   // testes, liberação, envio e encerramento: o atendimento fica aberto até ser encerrado aqui
-  const T = d.testesFx || {}, pedT = (p.testes || []), NT = { tipagem: 'Tipagem sanguínea', prova: 'Prova de compatibilidade', coombs: 'Teste de Coombs' };
+  const T = d.testesFx || {}, pedT = testesDe(d), NT = { tipagem: 'Tipagem sanguínea', prova: 'Prova de compatibilidade', coombs: 'Teste de Coombs' };
   const testesOk = pedT.filter(k => k !== 'coombs').every(k => T[k]), rm = R.remessa, lib = d.liberadaFx;
   const linhaT = k => { const x = T[k]; return '<div class="fx-cads' + (x ? ' ok' : '') + '"><div><b>' + NT[k] + (x ? ' ✓' : '') + '</b><small>' + (x ? esc(x.modo === 'externa' ? 'Externa · ' + x.texto : 'Laudo ' + (x.codigo || '') + ' · ' + hr(x.em) + ' · ' + x.por) : 'a fazer') + '</small></div>' +
     (x ? '<button class="mini" data-acao="fx-teste-desf" data-v="' + k + '">Desfazer</button>' : '<span class="fx-bt2"><button class="mini" data-acao="fx-laudo" data-v="' + k + '">Fazer o laudo</button>' + (k === 'tipagem' ? '<button class="mini" data-acao="fx-tip-ext">Tipagem externa</button>' : '') + '</span>') + '</div>'; };
   const cardT = !am.chegouEm ? '' : '<section class="cartao fx-c' + (testesOk ? ' ok' : '') + '"><h3>Testes pré-transfusionais</h3>' +
     (pedT.length ? pedT.map(linhaT).join('') : '<p class="nota">Nenhum teste no pedido.</p>') +
     // tipagem fora do pedido (o paciente já tinha, feita em outro lugar): registrar a externa para o laudo e a etiqueta
-    (pedT.includes('tipagem') ? '' : T.tipagem ? linhaT('tipagem') : '<div class="fx-cads"><div><b>Tipagem sanguínea</b><small>fora do pedido · o paciente já tinha?</small></div><span class="fx-bt2"><button class="mini" data-acao="fx-tip-ext">Tipagem externa</button></span></div>') + ((p.semTeste || []).length ? '<p class="nota">Sem ' + esc(p.semTeste.map(x => x === 'prova' ? 'prova de compatibilidade' : 'tipagem').join(' e ')) + ': termo de responsabilidade do responsável e do médico veterinário.</p>' : '') +
+    (pedT.includes('tipagem') ? '' : T.tipagem ? linhaT('tipagem') : '<div class="fx-cads"><div><b>Tipagem sanguínea</b><small>fora do pedido · o paciente já tinha?</small></div><span class="fx-bt2"><button class="mini" data-acao="fx-tip-ext">Tipagem externa</button></span></div>') + ((foraTermo(d).length ? foraTermo(d) : p.semTeste || []).length ? '<p class="nota">Sem ' + esc((foraTermo(d).length ? foraTermo(d) : p.semTeste).map(x => x === 'prova' ? 'prova de compatibilidade' : 'tipagem').join(' e ')) + ': termo de responsabilidade do responsável e do médico veterinário.</p>' : '') +
     '<div id="fxTipExt"></div><p class="nota">O laudo abre já preenchido com o paciente e a bolsa reservada. Ao salvar, o PDF vai para os arquivos da OS e a tela volta para cá.</p></section>';
   const dtl = t => { const x = new Date(t); if (isNaN(x)) return ''; x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
   const CR = R.camara, CD = (CR || {}).dados || {};
@@ -11785,7 +11794,7 @@ async function telaFx(id) {
     // emergência: a etiqueta da caixa para o motoboy pode sair antes da prova; a etiqueta de reserva espera a liberação
     (!lib && (R.reservadas || []).length ? '<div class="fx-bts"><button class="btn sec2" data-acao="fx-adiantar">' + (rm ? 'Ver a etiqueta da caixa ' + esc(rm.id) : 'Adiantar a etiqueta da caixa para o motoboy') + '</button></div>' : '') + '</section>';
   const cardL = !testesOk ? '' : '<section class="cartao fx-c' + (rm && rm.situacao !== 'preparo' ? ' ok' : '') + '"><h3>Liberação e envio</h3>' +
-    (!lib ? '<p>Testes concluídos. Liberar deixa a bolsa pronta para sair; ela continua no estoque até a saída ' + (camAt ? 'da câmara' : 'da caixa') + '.</p><div class="fx-bts"><button class="btn" data-acao="fx-etapa" data-v="liberar"' + (pagoOk ? '' : ' disabled') + '>Liberar a bolsa</button></div>' + (pagoOk ? '' : '<p class="nota">Falta o pagamento.</p>') :
+    (!lib && termoFalta(d).length ? '<p style="background:#FBEBFA;color:#7E287F;border-radius:10px;padding:8px 10px"><b>Falta a assinatura ' + termoFalta(d).join(' e ') + ' no termo de responsabilidade.</b><br>A bolsa é liberada assim que o termo estiver assinado.</p>' : !lib ? '<p>' + (pedT.filter(k => k !== 'coombs').length ? 'Testes concluídos. ' : '') + 'Liberar deixa a bolsa pronta para sair; ela continua no estoque até a saída ' + (camAt ? 'da câmara' : 'da caixa') + '.</p><div class="fx-bts"><button class="btn" data-acao="fx-etapa" data-v="liberar"' + (pagoOk ? '' : ' disabled') + '>Liberar a bolsa</button></div>' + (pagoOk ? '' : '<p class="nota">Falta o pagamento.</p>') :
       '<p><b>Bolsa ' + esc(lib.bolsa) + ' liberada ✓</b><br><small>' + esc(hr(lib.em) + ' · ' + lib.por) + '</small></p>' +
       (camAt ? camEnvioHtml(CR, d) :
       // antes da saída: avisa na linha do tempo de quem acompanha que está procurando motorista
@@ -11944,7 +11953,7 @@ async function laudoDoPedido(id, tipo, bolsas, extra) {
 async function provasAfazer() {
   let d; try { d = await estoqueTx(true); } catch (_) { return; } const box = $('#ldAfazer'); if (!box) return;
   const L = (d.atendimentos || []).filter(a => { const p = (a.dados || {}).pedido; if (!p || ['cancelado', 'concluido', 'entregue', 'retirada'].includes(a.etapa)) return false;
-    const quer = (p.testes || []).includes('prova') || (p.bolsas || []).some(b => b.componente === 'CH'), feito = ((a.dados || {}).resultados || []).some(r => /compatib/i.test(r.titulo || '')) || !!(((a.dados || {}).testesFx || {}).prova);
+    const quer = !foraTermo(a.dados).includes('prova') && ((p.testes || []).includes('prova') || (p.bolsas || []).some(b => b.componente === 'CH')), feito = ((a.dados || {}).resultados || []).some(r => /compatib/i.test(r.titulo || '')) || !!(((a.dados || {}).testesFx || {}).prova);
     return quer && !feito && Date.now() - new Date(a.criado) < 5 * 864e5; });
   if (!L.length) { box.hidden = true; return; }
   const situ = a => { const m = a.amostra || {}; return m.chegouEm ? 'amostra chegou ' + hmTx(m.chegouEm) : m.saiuEm ? 'amostra em trânsito desde ' + hmTx(m.saiuEm) : m.chamadoEm ? 'Uber/motoboy na Intensivet' : m.caminhoEm ? 'Uber/motoboy a caminho' : m.buscar === false ? 'amostra no CVH' : 'aguardando amostra'; };
