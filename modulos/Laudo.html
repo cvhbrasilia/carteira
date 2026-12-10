@@ -2720,7 +2720,7 @@ function blocosTipagem(x, w, cel) {
   const t = estado.t, B = [secTit(x, w, "Tipagem sanguínea " + (felino() ? "felina" : "canina"), t.material ? "Material  " + t.material : "")];
   // foto do plasma (opcional): só na tipagem sozinha. Com a prova de compatibilidade no mesmo laudo, o plasma sai só na prova
   const cartoes = [], tuboTip = estado.tipo === "tipagem" && !SUB && IMG_DIN.fotoTubo ? "fotoTubo" : null, plasmaTip = t.plasma ? t.plasma : "";
-  if (felino()) cartoes.push({ titulo: "Grupo " + t.grupo, res: "", linhas: [["Sistema", "AB"], ["Método", t.metodoGato], ["Kit", loteTxt(t.loteG, t.validadeG)]] });
+  if (felino()) cartoes.push({ titulo: "Grupo " + t.grupo, res: "", foto: IMG_DIN.fotoGato ? "fotoGato" : undefined, linhas: [["Sistema", "AB"], ["Método", t.metodoGato], ["Kit", loteTxt(t.loteG, t.validadeG)]] });
   else {
     // cada sistema pode ter a sua data (tipagens feitas em épocas diferentes no mesmo laudo)
     const dRef = segundaVia() ? dataRealizado() : estado.exame.data, dtTeste = (o) => /^\d{4}-\d{2}-\d{2}$/.test(o.data || "") && o.data !== dRef ? br(o.data) : "";
@@ -2771,6 +2771,7 @@ function blocosTipagem(x, w, cel) {
     if (nImg && !separar) B.push({ h: COMPACTO ? 11 : 16, el: (y) => [T(x + w / 2, y + 8, nImg > 1 ? "Imagens correspondentes aos testes realizados neste paciente." : "Imagem correspondente ao teste realizado neste paciente.", cel ? 8 : 7.8, { i: true, c: COR.MARROM2, a: "m" })] });
     if (temGrau && !separar) B.push(...blocosNota(notaGrau(), x, w, 7.6, COR.TXT2));
   }
+  if (felino() && IMG_DIN.fotoGato) B.push({ h: COMPACTO ? 11 : 16, el: (y) => [T(x + w / 2, y + 8, "Imagem correspondente ao teste realizado neste paciente.", cel ? 8 : 7.8, { i: true, c: COR.MARROM2, a: "m" })] });
   if (!lado) B.push(...blocoDiagrama(x, w, cel));
   B.push(...blocoTexto(separar ? "OUTROS SISTEMAS SANGUÍNEOS" : "SOBRE A TIPAGEM", separar ? paras[2] : t.nota, x, w, cel ? 8.6 : 8));
   return B;
@@ -3155,6 +3156,7 @@ function sincronizarImagens() {
   const tp = tipAtual();
   if (tp && !felino() && tp.dal && tp.dal.on && estado.fotos.dal) { const pc = pocosDal(estado.fotos.dal); if (pc) pc.forEach((q, i) => { IMG_DIN["dalPoco" + i] = q; }); else IMG_DIN.fotoDal = estado.fotos.dal; }
   if (tp && !felino() && tp.dea1 && tp.dea1.on && estado.fotos.dea) IMG_DIN.fotoDea = estado.fotos.dea;
+  if (tp && felino() && estado.fotos.gato) IMG_DIN.fotoGato = estado.fotos.gato;
   if (estado.tipo === "fiv" && estado.fotos.fiv) IMG_DIN.fotoFiv = estado.fotos.fiv;
   // fita do Coombs e fitas da prova imunocromatográfica: foto original recortada (sem reconstruir)
   if (estado.tipo === "coombs" && estado.fotos.coombs) IMG_DIN.fotoCoombs = estado.fotos.coombs;
@@ -3182,15 +3184,15 @@ function normalizarCorte(fonte) {
   ox.fillStyle = `rgb(${cor[0]},${cor[1]},${cor[2]})`; ox.fillRect(0, 0, W2, H2); ox.drawImage(c, Math.round((W2 - sw) / 2), Math.round((H2 - sh) / 2));
   return o;
 }
-function lerFitaDea(fonte, inteira) {
-  if (inteira === true) { const n = normalizarCorte(fonte); if (n !== fonte) { const r = lerFitaDea(n, false); if (r.ok) r.fonte = n; return r.ok ? r : lerFitaDea(fonte, "direto"); } }
+function lerFitaDea(fonte, inteira, gato) {
+  if (inteira === true) { const n = normalizarCorte(fonte); if (n !== fonte) { const r = lerFitaDea(n, false, gato); if (r.ok) r.fonte = n; return r.ok ? r : lerFitaDea(fonte, "direto", gato); } }
   const nw = fonte.naturalWidth || fonte.width, nh = fonte.naturalHeight || fonte.height, W = 900, H = Math.max(40, Math.round(nh * W / nw));
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const cx = cv.getContext("2d"); cx.drawImage(fonte, 0, 0, W, H);
   const px = cx.getImageData(0, 0, W, H).data, N = W * H;
   // balanço de branco pelo papel do cartão (percentil 97 de cada canal)
   const wb = [0, 1, 2].map((c) => { const h = new Uint32Array(256); for (let i = 0; i < N; i += 2) h[px[i * 4 + c]]++; let acc = 0, alvo = (N / 2) * 0.97; for (let v = 0; v < 256; v++) { acc += h[v]; if (acc >= alvo) return Math.max(60, v); } return 255; });
   const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), rosa = new Uint8Array(N);
-  for (let i = 0; i < N; i++) { R[i] = Math.min(255, px[i * 4] * 255 / wb[0]); G[i] = Math.min(255, px[i * 4 + 1] * 255 / wb[1]); B[i] = Math.min(255, px[i * 4 + 2] * 255 / wb[2]); rosa[i] = R[i] > 140 && R[i] - G[i] > 22 && R[i] - B[i] > 32 ? 1 : 0; }
+  for (let i = 0; i < N; i++) { R[i] = Math.min(255, px[i * 4] * 255 / wb[0]); G[i] = Math.min(255, px[i * 4 + 1] * 255 / wb[1]); B[i] = Math.min(255, px[i * 4 + 2] * 255 / wb[2]); rosa[i] = R[i] > 140 && R[i] - G[i] > 22 && R[i] - B[i] > 32 && (!gato || G[i] - B[i] < 40) ? 1 : 0; }   // cartão felino: a faixa amarela do "Blood type" não é fita
   const P = new Int32Array((H + 1) * W); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) P[(y + 1) * W + x] = P[y * W + x] + rosa[y * W + x];
   const faixa = (y, x) => P[Math.min(H, y + 13) * W + x] - P[Math.max(0, y - 12) * W + x] >= 4;
   const trecho = (y) => { let best = [0, 0, 0], st = -1, en = 0, gap = 0; for (let x = 0; x < W; x++) { if (faixa(y, x)) { if (st < 0) st = x; gap = 0; en = x; } else if (st >= 0 && ++gap > 6) { if (en - st > best[0]) best = [en - st, st, en]; st = -1; } } if (st >= 0 && en - st > best[0]) best = [en - st, st, en]; return best; };
@@ -3232,7 +3234,10 @@ function lerFitaDea(fonte, inteira) {
   const brancoNeg = !linhaForte && fundoDea - longe < -0.06 * d[c] && picoDea - longe < 0.08 * d[c];
   const razao = brancoNeg ? 0 : rz0, fx = DEA_FAIXAS.find((f) => razao < f[0]);
   const fita = geometriaFita(achado, c, fx[1] !== "Negativo" ? t : null);
-  return { ok: true, razao, res: fx[1], grau: fx[2], pc: c / L, pt: t / L, fita };
+  // fita felina (Lab Test BT A+B, mesma fita da ALVEDIA): linha A a FITA_P.dT do controle e linha B a FITA_P.dB; intensidade de cada uma em relação ao controle
+  const linhaEm = (dU) => { const i0 = Math.round(c + dU * fita.U / fita.k), r0 = Math.max(4, Math.round(0.35 * fita.U / fita.k)); let mx = 0, im = i0;
+    for (let j = Math.max(c + lado, i0 - r0); j <= Math.min(L - 4, i0 + r0); j++) { const v = prom(j); if (v > mx) { mx = v; im = j; } } return { razao: Math.max(0, mx) / d[c], i: im }; };
+  return { ok: true, razao, res: fx[1], grau: fx[2], pc: c / L, pt: t / L, fita, linhaEm };
 
   // geometria da fita na foto: eixo, espessura e posições do controle e do teste
   function geometriaFita(a, ci, ti) {
@@ -3262,11 +3267,11 @@ function lerFitaDea(fonte, inteira) {
 }
 // cabo azul e parte branca de uma fita inteira da ALVEDIA (foto real, endireitada), usados para completar a fita
 const CABO_FITA = new Image(); CABO_FITA.src = "data:image/jpeg;base64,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";
-const FITA_P = { cabo: 11.205, ini: 2.13, dT: 2.0, fim: 6.3 };
+const FITA_P = { cabo: 11.205, ini: 2.13, dT: 2.0, dB: 3.33, fim: 6.3 };
 // fita sempre inteira: cabo e parte branca de uma fita inteira, membrana com os pixels da própria foto (cor, linhas e intensidade reais).
 // Fita cortada ao meio no comprimento volta à espessura inteira; o pedaço da membrana que faltar é completado com a textura dela mesma.
 function desenharFita(r, fonte, res, qual) {
-  fonte = r.fonte || fonte; res = res || r.res; const rotTeste = qual === "coombs" ? "AT" : "DEA 1";
+  fonte = r.fonte || fonte; res = res || r.res; const rotTeste = qual === "coombs" ? "AT" : qual === "gato" ? "A" : "DEA 1";
   const g = r.fita, ho = 84, s = g.U / ho, P = FITA_P;
   const iniMem = g.sC - P.ini * g.U, fimMem = g.sC + P.fim * g.U;
   const wc = Math.round(P.cabo * ho), wm = Math.round((fimMem - iniMem) / s), Lo = wc + wm, mg = 24, topo = 66, CW = Lo + mg * 2, CH = topo + ho + 20;
@@ -3280,6 +3285,8 @@ function desenharFita(r, fonte, res, qual) {
     for (let c = 0; c < 3; c++) { const i = (y0 * fw + x0) * 4 + c, v = (fp[i] * (1 - ax) + fp[i + 4] * ax) * (1 - ay) + (fp[i + fw * 4] * (1 - ax) + fp[i + fw * 4 + 4] * ax) * ay; out[c] = Math.min(255, v * 255 / wb[c]); }
   };
   let real0 = Math.min(g.sC - 0.6 * g.U, Math.max(iniMem, g.sMem + 0.5 * g.U)), real1 = Math.max(g.sT + 0.6 * g.U, Math.min(fimMem, g.sC + 4.2 * g.U, g.sFim - 0.6 * g.U));
+  // fita felina: a ponta mais escura depois da linha B (almofada) não entra; dali em diante segue a cor da membrana (Plínio, 10/12/2026)
+  if (qual === "gato") real1 = Math.min(real1, g.sC + (P.dB + 0.75) * g.U);
   const cs = 1 / g.k, sn = g.m / g.k, ponto = (sv, v) => { const X0 = sv / g.k, Y0 = g.m * X0 + g.b0; return [X0 - sn * v, Y0 + cs * v]; };
   // posição no desenho → posição na foto: a linha do DEA 1 fica sempre a FITA_P.dT do controle (padrão da fita);
   // só o trecho entre as duas linhas estica ou encolhe, as linhas mantêm a largura da foto
@@ -3364,19 +3371,19 @@ function desenharFita(r, fonte, res, qual) {
       const med = (a, b, f) => { const acc = [0, 0, 0]; let n = 0; for (let sv = a; sv <= b; sv += s) for (let v = -2; v <= 2; v++) { const [X, Y] = ponto(sv, v * esp / 8); amostra(X, Y, tmp); if (f && !f(tmp)) continue; acc[0] += tmp[0]; acc[1] += tmp[1]; acc[2] += tmp[2]; n++; } return n ? acc.map((q) => q / n) : null; };
       const branco = med(g.sMem - 2.2 * g.U, g.sMem - 0.6 * g.U, (t) => t[0] + t[1] + t[2] > 450);
       // cor do cabo tirada da própria foto: azul no DEA 1, verde no Coombs
-      const azul = med(g.sMem - 9 * g.U, g.sMem - 3 * g.U, qual === "coombs" ? (t) => t[1] > t[0] + 20 && t[0] + t[1] + t[2] < 420 : (t) => t[2] > t[0] + 25 && t[0] + t[1] + t[2] < 330) || (qual === "coombs" ? [30, 125, 105] : null);
+      const azul = med(g.sMem - 9 * g.U, g.sMem - 3 * g.U, qual === "coombs" ? (t) => t[1] > t[0] + 20 && t[0] + t[1] + t[2] < 420 : qual === "gato" ? (t) => t[0] > t[2] + 70 && t[0] > 150 && t[1] > t[2] + 15 : (t) => t[2] > t[0] + 25 && t[0] + t[1] + t[2] < 330) || (qual === "coombs" ? [30, 125, 105] : qual === "gato" ? [228, 112, 44] : null);
       const ci = x.getImageData(xF, yF, wc, ho), Q = ci.data; const sA = [0, 0, 0], sB = [0, 0, 0]; let nA = 0, nB = 0;
       for (let i = 0; i < Q.length; i += 4) { const l = Q[i] + Q[i + 1] + Q[i + 2]; if (Q[i + 2] > Q[i] + 40 && l < 360) { sA[0] += Q[i]; sA[1] += Q[i + 1]; sA[2] += Q[i + 2]; nA++; } else if (l > 660) { sB[0] += Q[i]; sB[1] += Q[i + 1]; sB[2] += Q[i + 2]; nB++; } }
       const mA = sA.map((q) => q / Math.max(1, nA)), mB = sB.map((q) => q / Math.max(1, nB)), tA2 = azul || mA, tB2 = branco || mB;
       for (let i = 0; i < Q.length; i += 4) for (let c = 0; c < 3; c++) { const k = (Q[i + c] - mA[c]) / Math.max(1, mB[c] - mA[c]); Q[i + c] = Math.max(0, Math.min(255, tA2[c] + k * (tB2[c] - tA2[c]))); }
       x.putImageData(ci, xF, yF); }
   else {
-    const xh = Math.round(wc * 0.33); x.fillStyle = qual === "coombs" ? "#1e7d69" : "#2f2a8a"; x.fillRect(xF, yF, xh, ho); x.fillStyle = "#fbfaf8"; x.fillRect(xF + xh, yF, wc - xh, ho);
+    const xh = Math.round(wc * 0.33); x.fillStyle = qual === "coombs" ? "#1e7d69" : qual === "gato" ? "#e4702c" : "#2f2a8a"; x.fillRect(xF, yF, xh, ho); x.fillStyle = "#fbfaf8"; x.fillRect(xF + xh, yF, wc - xh, ho);
     x.strokeStyle = "#ffffff"; x.lineWidth = 3; [0.15, 0.53, 0.88].forEach((p) => { const yy = yF + ho * p; x.beginPath(); x.moveTo(xF + xh * 0.2, yy); x.lineTo(xF + xh * 0.8, yy); x.stroke(); });
   }
   x.drawImage(mem, xF + wc, yF);
   x.fillStyle = "#6b5a52"; x.strokeStyle = "#6b5a52"; x.font = "bold 26px Helvetica, Arial, sans-serif"; x.textAlign = "center";
-  [[g.sC, "C"], [g.teste ? sTp : g.sT, rotTeste]].forEach(([sv, t2]) => { const cx = xF + wc + (sv - iniMem) / s; x.fillText(t2, cx, 30); x.beginPath(); x.moveTo(cx, 38); x.lineTo(cx, 56); x.lineWidth = 2.4; x.stroke(); x.beginPath(); x.moveTo(cx - 7, 49); x.lineTo(cx, 58); x.lineTo(cx + 7, 49); x.fill(); });
+  [[g.sC, "C"], [g.teste ? sTp : g.sC + P.dT * g.U, rotTeste]].concat(qual === "gato" ? [[g.sC + P.dB * g.U, "B"]] : []).forEach(([sv, t2]) => { const cx = xF + wc + (sv - iniMem) / s; x.fillText(t2, cx, 30); x.beginPath(); x.moveTo(cx, 38); x.lineTo(cx, 56); x.lineWidth = 2.4; x.stroke(); x.beginPath(); x.moveTo(cx - 7, 49); x.lineTo(cx, 58); x.lineTo(cx + 7, 49); x.fill(); });
   return { url: cv.toDataURL("image/jpeg", 0.92), w: CW, h: CH };
 }
 // leitura da fita guardada para redesenhar quando o resultado do DEA 1 for trocado à mão
@@ -3386,6 +3393,27 @@ function aplicarFitaDea(r, fonte) {
   if (!r.ok) return false;
   o.res = r.res; o.grau = r.grau; o.leitura = { razao: Math.round(r.razao * 100) / 100, res: r.res, grau: r.grau };
   FITA_DEA.r = r; FITA_DEA.fonte = fonte; estado.fotos.dea = desenharFita(r, fonte, o.res); return true;
+}
+// fita da tipagem felina (Lab Test BT A+B, Plínio 10/12/2026): mesma fita da ALVEDIA do DEA 1, com as linhas A e B; desenhada inteira como a do DEA 1
+const FITA_GATO = { r: null, fonte: null };
+function aplicarFitaGato(r, fonte) {
+  if (!r || !r.ok || !felino()) return false; const t = tipAtual(); if (!t) return false;
+  const a = r.linhaEm(FITA_P.dT), b = r.linhaEm(FITA_P.dB), pA = a.razao >= 0.18, pB = b.razao >= 0.18;   // na fita felina a membrana tem mais degradê que a do DEA 1: abaixo de 18% do controle não conta como linha
+  t.leituraG = { a: Math.round(a.razao * 100) / 100, b: Math.round(b.razao * 100) / 100, grupo: pA && pB ? "AB" : pB ? "B" : pA ? "A" : "" };
+  if (t.leituraG.grupo) t.grupo = t.leituraG.grupo;
+  // posição da linha A achada na foto (a reconstrução alinha a fita por ela; sem linha A, pelo espaçamento padrão)
+  if (pA) { const g = r.fita; g.teste = true; g.sT = g.sMem + a.i * g.k; }
+  FITA_GATO.r = r; FITA_GATO.fonte = fonte; estado.fotos.gato = desenharFita(r, fonte, "", "gato"); return true;
+}
+async function fotoGato(file) {
+  const st = $("#st"); st.className = "st"; st.textContent = "Lendo a fita…";
+  try {
+    const im = await imagemDe(file), r = lerFitaDea(im, false, true);
+    if (CTX.temGemini) lerEtiqueta(im, true);
+    if (aplicarFitaGato(r, im)) { st.textContent = estado.t.leituraG && !estado.t.leituraG.grupo ? "Não vi linha no A nem no B. Confira a foto e marque o grupo à mão." : ""; mudou(true); return; }
+    st.textContent = "Não achei a fita nesta foto. Recorte deixando só a fita.";
+    CORTE.img = im; CORTE.rot = 0; CORTE.alvo = "gatoCorte"; $("#corte").hidden = false; desenharCorte();
+  } catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
 }
 // fita do Coombs inteira: recorte da foto real, endireitado, do começo do cabo ao fim da membrana, sem reconstruir nem clarear (Plínio, 08/12/2026)
 function recortarFitaReal(r, fonte) {
@@ -3700,6 +3728,11 @@ function usarCorte(inteira) {
     if (!aplicarFitaCoombs(r, r.fonte || out)) { estado.fotos.coombs = { url: out.toDataURL("image/jpeg", 0.88), w: out.width, h: out.height }; const st = $("#st"); st.className = "st erro"; st.textContent = r.motivo === "controle" ? "Não encontrei a linha controle na fita. Confira a foto ou marque o resultado à mão." : "Não consegui ler a fita neste recorte. Marque o resultado à mão."; mudou(true); return; }
     $("#st").textContent = ""; mudou(true); return;
   }
+  if (CORTE.alvo === "gatoCorte") {
+    const r = lerFitaDea(out, true, true); $("#corte").hidden = true;
+    if (!aplicarFitaGato(r, out)) { const st = $("#st"); st.className = "st erro"; st.textContent = "Não consegui ler a fita neste recorte. Marque o grupo à mão."; return; }
+    $("#st").textContent = ""; mudou(true); return;
+  }
   if (CORTE.alvo === "deaCorte") {
     const r = lerFitaDea(out, true); $("#corte").hidden = true;
     if (!aplicarFitaDea(r, out)) { const st = $("#st"); st.className = "st erro"; st.textContent = r.motivo === "controle" ? "Não encontrei a linha controle na fita. Confira a foto ou marque o resultado à mão." : "Não consegui ler a fita neste recorte. Marque o resultado à mão."; return; }
@@ -3792,7 +3825,7 @@ function formTipo() {
     `<div class="cx"><h3>Plasma (opcional)</h3>${caixaFoto("tubo", "Foto do tubo de plasma", "Opcional. O tubo entra no quadro do resultado, com o aspecto do plasma. Depois de escolher, você recorta do topo do plasma até o fundo.")}${estado.fotos.tubo ? formPlasma(t) : ""}</div>`;
   if (k === "tipagem") {
     if (felino()) return `<div class="cx"><h3>Tipagem felina</h3><label>Grupo sanguíneo</label>${segm('data-a="tg" data-c="grupo"', t.grupo, ["A", "B", "AB"])}
-      <div class="grade" style="margin-top:9px">${campo("Método", inp('data-t="metodoGato"', t.metodoGato), "larga")}${campo("Lote", inp('data-t="loteG"', t.loteG))}${campo("Validade", inp('data-t="validadeG"', t.validadeG, 'placeholder="mm/aaaa"'))}${campo("Material", inp('data-t="material"', t.material), "larga")}</div>${caixaKit("gatoAB")}
+      <div class="grade" style="margin-top:9px">${campo("Método", inp('data-t="metodoGato"', t.metodoGato), "larga")}${campo("Lote", inp('data-t="loteG"', t.loteG))}${campo("Validade", inp('data-t="validadeG"', t.validadeG, 'placeholder="mm/aaaa"'))}${campo("Material", inp('data-t="material"', t.material), "larga")}</div>${caixaKit("gatoAB")}${caixaFoto("gato", "Foto do cartão Lab Test BT A+B (leitura automática)", t.leituraG ? "Leitura automática: " + (t.leituraG.grupo ? "grupo " + t.leituraG.grupo : "sem linha no A nem no B") + " (A com " + Math.round(t.leituraG.a * 100) + "% e B com " + Math.round(t.leituraG.b * 100) + "% da intensidade do controle). No laudo entra a própria fita da foto, completada onde estiver cortada. Se discordar, mude o grupo acima." : "Tire a foto do cartão da ALVEDIA com a fita colada. O painel acha a fita, lê as linhas A e B em relação ao controle e marca o grupo.")}
       <label class="chk"><span><input type="checkbox" data-tb="diagrama" ${t.diagrama ? "checked" : ""}> Incluir o esquema de compatibilidade para transfusão</span></label>${campo("Texto sobre a tipagem", `<textarea rows="6" data-t="nota">${esc(t.nota)}</textarea>`)}${t.notaEditada ? `<button type="button" class="lnk" data-a="nota-padrao">voltar ao texto padrão</button>` : ""}</div>`;
     const sis = (k2, nome) => { const o = t[k2]; return `<div class="item"><div class="it-top"><label class="chk"><span><input type="checkbox" data-ts="${k2}.on" ${o.on ? "checked" : ""}> <b>${nome}</b></span></label></div>${o.on ? `
       ${segm(`data-a="ts" data-c="${k2}.res"`, o.res, ["Negativo", "Positivo"])}${o.res === "Positivo" ? `<label style="margin-top:8px">Intensidade</label>${segm(`data-a="ts" data-c="${k2}.grau"`, o.grau || "", GRAUS)}` : ""}
@@ -4108,7 +4141,7 @@ function ligar() {
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
-    if ((t.id === "arqFoto" || t.id === "arqCam") && t.files.length) { const fa = t.files[0], al = t.dataset.alvo; if (al === "dea") fotoDea(fa); else if (al === "coombs") fotoCoombs(fa); else if (al === "etiqueta") imagemDe(fa).then((im) => lerEtiqueta(im)).catch((e) => { $("#st").className = "st erro"; $("#st").textContent = e.message; }); else abrirCorte(fa, al); t.value = ""; return; }
+    if ((t.id === "arqFoto" || t.id === "arqCam") && t.files.length) { const fa = t.files[0], al = t.dataset.alvo; if (al === "dea") fotoDea(fa); else if (al === "gato") fotoGato(fa); else if (al === "coombs") fotoCoombs(fa); else if (al === "etiqueta") imagemDe(fa).then((im) => lerEtiqueta(im)).catch((e) => { $("#st").className = "st erro"; $("#st").textContent = e.message; }); else abrirCorte(fa, al); t.value = ""; return; }
     if (t.type === "checkbox" || t.tagName === "SELECT") t.dispatchEvent(new Event("input", { bubbles: true }));
   });
   document.addEventListener("click", async (ev) => {
