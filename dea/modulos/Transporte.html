@@ -916,7 +916,9 @@ async function vvAtualizar() {
     if (o.mkH !== html) { o.mk.setIcon(L.divIcon({ className: "", html, iconSize: [46, 46], iconAnchor: [23, 23] })); o.mkH = html; }
     o.ult = pos; o.rumo = rumo;
     o.linha.setLatLngs(m.rastro && m.rastro.length ? m.rastro.concat([pos]) : []);
-    o.alvo.setLatLngs(m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null ? [pos, [m.atual.lat, m.atual.lng]] : []);
+    // até o destino: o caminho pelas ruas (como no Google Maps); enquanto ele não chega do servidor, a linha reta tracejada
+    if (m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null) { const R = vvRota(m, pos); o.alvo.setLatLngs(R ? [pos].concat(vvCorta(R.pts, pos)) : [pos, [m.atual.lat, m.atual.lng]]); o.alvo.setStyle(R ? { dashArray: null, color: "#1A73E8", weight: 5, opacity: .75 } : { dashArray: "2 9", color: "#7E287F", weight: 3, opacity: .7 }); }
+    else o.alvo.setLatLngs([]);
     B.push(L.latLng(pos)); }
   for (const tk of Object.keys(VV.M)) if (!D.motoboys.some((m) => m.token === tk && m.pos)) { ["mk", "linha", "alvo"].forEach((k) => VV.M[tk][k] && mapa.removeLayer(VV.M[tk][k])); delete VV.M[tk]; }
   // seguindo: o mapa só anda quando o motoboy chega perto da borda (como nos apps de corrida), sem mexer no zoom
@@ -926,13 +928,26 @@ async function vvAtualizar() {
 }
 // movimento feito pelo próprio painel (não conta como o usuário mexendo no mapa)
 function vvProg(f) { VV.prog = true; try { f(); } finally { setTimeout(() => { VV.prog = false; }, 1300); } }
+// caminho pelas ruas até o destino: pedido de novo quando o motoboy sai do caminho (mais de 300 m) ou a cada 2 minutos
+const VR = {};
+function vvRota(m, pos) {
+  const a = m.atual, k = m.token, r = VR[k], dest = [a.lat, a.lng];
+  const longe = r && r.pts && Math.min(...r.pts.map((p) => vvDist(p, pos))) > 0.3;
+  if (!r || r.para !== dest.join(",") || longe || Date.now() - r.em > 120000) {
+    if (!(r && r.pedindo)) { VR[k] = Object.assign({}, r && r.para === dest.join(",") ? r : {}, { pedindo: true, para: dest.join(","), em: (r && r.em) || 0 });
+      trp("trpRota", pos, dest).then((x) => { VR[k] = x ? Object.assign(x, { para: dest.join(","), em: Date.now() }) : { para: dest.join(","), em: Date.now() }; }).catch(() => { VR[k] = { para: dest.join(","), em: Date.now() }; }); }
+  }
+  return VR[k] && VR[k].pts ? VR[k] : null;
+}
+// o caminho começa no ponto mais perto de onde o motoboy está (o trecho já andado some)
+function vvCorta(pts, pos) { let i = 0, d = Infinity; pts.forEach((p, j) => { const x = vvDist(p, pos); if (x < d) { d = x; i = j; } }); return pts.slice(i); }
 function vvCartoes() {
   const box = $("#vvCards"), D = VV.dados; if (!box || !D) return;
   const agora = Date.now() - (VV.dif || 0), ha = (t) => { const s = Math.max(0, Math.round((agora - t) / 1000)); return s < 10 ? "agora" : s < 60 ? "há " + s + " s" : s < 3600 ? "há " + Math.round(s / 60) + " min" : "há " + Math.floor(s / 3600) + " h"; };
   const hm = (x) => x ? new Date(x).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
   box.innerHTML = D.motoboys.length ? D.motoboys.map((m) => { const p = m.pos, a = m.atual; let st, extra = "";
     if (a && a.status === "em_deslocamento") { st = "A caminho de <em>" + esc(a.nome) + "</em>";
-      if (p && a.lat != null) { const km = vvDist([p[0], p[1]], [a.lat, a.lng]) * 1.3, v = p[5] && p[5] > 2 ? p[5] * 3.6 : 28, min = Math.max(1, Math.round(km / v * 60)); extra = String(Math.round(km * 10) / 10).replace(".", ",") + " km · chega em cerca de " + min + " min"; } }
+      if (p && a.lat != null) { const R = VR[m.token] && VR[m.token].pts ? VR[m.token] : null, km = R ? R.km : vvDist([p[0], p[1]], [a.lat, a.lng]) * 1.3, v = p[5] && p[5] > 2 ? p[5] * 3.6 : 28, min = R ? R.min : Math.max(1, Math.round(km / v * 60)); extra = String(Math.round(km * 10) / 10).replace(".", ",") + " km" + (R ? " pelas ruas" : "") + " · chega em cerca de " + min + " min"; } }
     else if (a && a.status === "no_local") st = "No local: <em>" + esc(a.nome) + "</em>" + (a.chegada_em ? " desde " + hm(a.chegada_em) : "");
     else st = m.expediente ? "Em expediente, sem deslocamento agora" : "Fora do expediente";
     const pend = D.paradas.filter((x) => x.motoboy === m.token && x.status === "pendente").length;
