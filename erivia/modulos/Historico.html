@@ -272,7 +272,7 @@ svg.folha { display: block; width: 100%; height: auto; font-family: "Laudo Erív
         <label>Tipo sanguíneo DAL<select id="f-dal"><option value="">Não informar</option><option value="+">Positivo (+)</option><option value="-">Negativo (-)</option></select></label>
         <label>Raça<input id="f-raca" autocomplete="off"></label>
         <label>Microchip<input id="f-chip" inputmode="numeric" autocomplete="off" placeholder="15 dígitos"></label>
-        <label>Idade no último exame<input id="f-idade" autocomplete="off"></label>
+        <label>Idade<input id="f-idade" autocomplete="off"></label>
         <label class="largo">Responsável<input id="f-responsavel" autocomplete="off"></label>
         <label class="largo">Médico veterinário<input id="f-vet" autocomplete="off"></label>
         <label class="largo">Observações do médico veterinário<select id="f-obs-modo"><option value="">Não informar</option><option value="sim">Escrever observações</option></select></label>
@@ -489,7 +489,7 @@ function lerIdexx(t) {
   if (!m) { ex.avisos.push("Não encontrei a data da análise. Preencha a data."); ex.semData = true; }
   const cli = campoCab(t, "Cliente");
   const mcl = cli.match(/^(.*?)\s*(?:\(([^)]*)\))?$/);
-  const sexo = /^(macho|f[êe]mea|m|f)$/i.test(campoCab(t, "Sexo")) ? campoCab(t, "Sexo") : "", idade = campoCab(t, "Idade");
+  const sexo = /^(macho|f[êe]mea|m|f)$/i.test(campoCab(t, "Sexo")) ? campoCab(t, "Sexo") : "", idade0 = campoCab(t, "Idade"), idade = /^\d{1,2}\s*(anos?|mes|meses|m[eê]s|semanas?)\b/i.test(idade0) ? idade0 : "";   // IDEXX sem idade: o campo pega o endereço ("Setor QNB 17")
   ex.cab = {
     nome: campoCab(t, "Nome do paciente").replace(/^\d{1,4}\s*-\s*\d\s+/, ""), registro: "", chip: (t.match(/\((\d{15})\)/) || [])[1] || "", especie: campoCab(t, "Espécie"), raca: campoCab(t, "Raça"),
     sexo, idade: idade.replace(/Anos?/i, (s) => s.toLowerCase()), responsavel: mcl ? mcl[1].trim() : cli,
@@ -1096,7 +1096,7 @@ const subtituloCapa = (D) => linhasSubtitulo(D).join(" ");
 function tipagemTxt(a) { return [a.dea1 ? `DEA 1 ${a.dea1}` : "", a.dal && !/n[aã]o tipad/i.test(a.dal) ? `DAL ${a.dal}` : ""].filter(Boolean).join("  ·  "); }
 function camposFicha(D, a, periodo, labsTxt) {
   const base = [["Animal", a.nome], ["Espécie", especieTxt(a.especie)]], tip = tipagemTxt(a);
-  const resto = [["Raça", a.raca], ["Microchip", a.chip], ["Idade no último exame", a.idade], ["Responsável", a.responsavel], ["Médico veterinário", a.vet],
+  const resto = [["Raça", a.raca], ["Microchip", a.chip], ["Idade", a.idade], ["Responsável", a.responsavel], ["Médico veterinário", a.vet],
     [D.labs.length > 1 ? "Laboratórios" : "Laboratório", labsTxt], ["Período avaliado", periodo], ["Exames avaliados", String(D.inc.length)]];
   // com tipagem, o tipo sanguíneo ocupa o lugar do sexo e o sexo desce para a linha seguinte
   return tip ? [...base, ["Tipo sanguíneo", tip], ["Sexo", a.sexo], ...resto] : [...base, ["Sexo", a.sexo], ...resto];
@@ -4101,6 +4101,10 @@ async function lerHistorico(doc, nome) {
     const a = ctx.animal || {}, set = (c, v) => { if (v) { estado.animal[c] = String(v); estado.editado[c] = true; } };
     set("nome", a.nome); set("especie", a.especie); set("sexo", a.sexo); set("raca", a.raca); set("chip", a.microchip);
     set("responsavel", (ctx.responsavel || {}).nome);
+    // idade pela data de nascimento do cadastro, calculada para hoje (Plínio, 10/12/2026); os laudos não mudam isso
+    const nasc = String(a.nascimento || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(nasc)) { const h = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); let an = +h.slice(0, 4) - +nasc.slice(0, 4), me = +h.slice(5, 7) - +nasc.slice(5, 7); if (h.slice(8) < nasc.slice(8)) me--; if (me < 0) { an--; me += 12; }
+      set("idade", an >= 1 ? an + (an === 1 ? " ano" : " anos") : Math.max(0, me) + (me === 1 ? " mês" : " meses")); }
     if (ctx.vet) set("vet", ctx.vet.nome);
     const dea = /DEA\s*1/i.test(a.tipoSanguineo || "") ? (/neg|-\s*$/i.test(a.tipoSanguineo) ? "-" : /pos|\+\s*$/i.test(a.tipoSanguineo) ? "+" : "") : "";
     if (dea && !estado.animal.dea1) { estado.animal.dea1 = dea; estado.editado.tip_dea1 = true; $("#f-dea1").value = dea; }
