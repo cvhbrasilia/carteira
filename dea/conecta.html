@@ -662,7 +662,7 @@ window.CVH_TERMO_PCR = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="conecta-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=2"><link rel="icon" type="image/png" href="conecta-192.png?v=2"><link rel="manifest" href="conecta.webmanifest?v=20261210163700">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#FBF7FB"><link rel="apple-touch-icon" href="conecta-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=2"><link rel="icon" type="image/png" href="conecta-192.png?v=2"><link rel="manifest" href="conecta.webmanifest?v=20261210164318">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2043,7 +2043,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261210163700';
+  var VERSAO = '20261210164318';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -12767,10 +12767,16 @@ function itemLaudo(r, comAnimal) {
     (pode(['historico']) ? '<button class="btn sec2 peq rc-del" data-acao="laudo-apagar" data-id="' + r.id + '">Apagar</button>' : '') + '</div>' +
     (!rec && (d.paciente || {}).nome && an.nome && semAc(d.paciente.nome).trim().toLowerCase() !== semAc(an.nome).trim().toLowerCase() ? '<p class="nota ld-dif">Este laudo saiu com o nome "' + esc(d.paciente.nome) + '" e o cadastro hoje está "' + esc(an.nome) + '".' + (d.edicao && d.edicao.id ? ' Toque em Corrigir para refazer o laudo com o cadastro atual.' : ' Ele foi feito antes de o painel guardar a parte editável, então precisa ser refeito.') + '</p>' : '') + '</div>';
 }
+// laudo em edição do receptor com a prova de compatibilidade que o termo de responsabilidade dispensou: com o resto já feito, sai da lista (Plínio, 10/12/2026)
+async function rascVisiveis(L) {
+  let F = []; try { F = (await api('fxAbertos', E.sessao) || []).filter(a => (a.fora_termo || []).includes('prova') && !(a.falta_laudo || []).length && a.paciente); } catch (_) { return L || []; }
+  const n = x => semAc(String(x || '')).trim().toLowerCase();
+  return (L || []).filter(r => !(r.receptor && /compatib/i.test(semAc(r.titulo || '')) && F.some(a => n(a.paciente) === n(r.paciente))));
+}
 // laudos em edição (15 dias): só os dados, sem PDF
 async function pintarRascunhos(aid) {
   const cx = $('#listaEd'); if (!cx) return;
-  try { if (!E.rascunhos) E.rascunhos = await api('laudoRascunhos', E.sessao); } catch (e) { cx.innerHTML = ''; return; }
+  try { if (!E.rascunhos) E.rascunhos = await rascVisiveis(await api('laudoRascunhos', E.sessao)); } catch (e) { cx.innerHTML = ''; return; }
   if (!$('#listaEd')) return;
   const L = E.rascunhos.filter(r => !aid || r.animalId === aid), dias = r => Math.max(0, 15 - Math.floor((Date.now() - new Date(r.em).getTime()) / 864e5));
   cx.innerHTML = L.length ? '<h3>Laudos em edição</h3><p class="nota">Ficam guardados por 15 dias só com os dados, sem PDF. Abra para continuar, baixar os PDFs ou salvar.</p>' + L.map(r => '<div class="ld-i"><div class="ld-t"><b>' + esc((r.paciente || 'Sem nome') + ' · ' + (r.titulo || 'Laudo')) + '</b><small>' + esc([r.receptor ? 'receptor' : '', 'guardado em ' + br(String(r.em).slice(0, 10)), r.usuario, dias(r) + (dias(r) === 1 ? ' dia restante' : ' dias restantes')].filter(Boolean).join(' · ')) + '</small></div><div class="acoes"><button class="btn sec2 peq" data-acao="laudo-ed-abrir" data-id="' + r.id + '">Abrir</button><button class="btn sec2 peq rc-del" data-acao="laudo-ed-apagar" data-id="' + r.id + '">Apagar</button></div></div>').join('') : '';
@@ -12913,7 +12919,7 @@ const PL = { tipo: 'tecsa', mes: 'recentes', labs: null, rasc: null };
 async function telaPainelLaudos(recarregar) {
   E.livro = null; E.animal = null; fecharFolha();
   raiz.innerHTML = '<main class="tela tela-pl"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="laudos-lista">‹ Laudos</button></div><header class="topo"><div class="t"><span>Laudos de exames</span><b>Painel de laudos</b></div></header><section class="cartao"><p class="vazio-p">Carregando…</p></section></div></main>';
-  try { if (recarregar || !PL.labs) { const [labs, rasc] = await Promise.all([api('laboratoriosListar', E.sessao, true), api('laudoRascunhos', E.sessao)]); PL.labs = E.labRec = labs.filter(x => !ehQualidade(x)); PL.rasc = E.rascunhos = rasc; } }
+  try { if (recarregar || !PL.labs) { const [labs, rasc] = await Promise.all([api('laboratoriosListar', E.sessao, true), api('laudoRascunhos', E.sessao).then(rascVisiveis)]); PL.labs = E.labRec = labs.filter(x => !ehQualidade(x)); PL.rasc = E.rascunhos = rasc; } }
   catch (e) { toast(e.message, 6000); }
   pintarPainelLaudos();
 }
@@ -13149,7 +13155,7 @@ function telaInicio(busca) {
   raiz.innerHTML = '<main class="tela' + (mod === 'laudos' ? ' tela-lab' : '') + '"><div class="tela-c">' +
     '<div class="barra" style="padding:0"><button class="pill" data-acao="home">‹ Início</button></div>' +
     '<header class="topo"><div class="t"><span>' + TIT[0] + '</span><b>' + TIT[1] + '</b></div></header>' +
-    (mod === 'historico' ? '<p class="nota">Toque no animal para ver os exames dele na tela. Para incluir exames novos, use Adicionar exames. O PDF vai para o Drive e entra sozinho na carteira dele.</p>' : '') +
+    (mod === 'historico' ? '<p class="nota">Toque no animal para ver os exames dele na tela. Para incluir exames novos, use Adicionar exames. O PDF vai para o Drive e entra sozinho na carteira dele.</p>' + histDoadoresDia() : '') +
     (mod === 'laudos' ? '<button class="btn cara" data-acao="laudos-painel" style="margin-bottom:10px">Painel de laudos: alertas, por tipo e por etapa</button>' : '') +
     (mod === 'laudos' ? '<section class="cartao"><h3>Receptor</h3><p class="nota">Tipagem sanguínea, prova de compatibilidade, Coombs e hemograma da IDEXX. O laudo fica salvo e assinado no painel de laudos.</p><button class="btn" data-acao="laudo-receptor">Laudo do paciente</button> <button class="btn sec2" data-acao="etq-tubo">Etiqueta do tubo</button></section>' +
       '<section class="cartao"><h3>Doador</h3><p class="nota">Hemograma e bioquímica, TECSA, FIV e FeLV e tipagem. O doador é escolhido no próprio laudo. Para ver os laudos de um doador, toque nele na lista abaixo.</p><button class="btn" data-acao="ld-doador">Exames do doador</button></section><button class="btn sec2" data-acao="laudos-todos">Ver e buscar laudos salvos (' + laudosTodos().length + ')</button><section class="cartao lab-rec" id="labRec"><h3>Laudos dos laboratórios</h3><p class="nota">Carregando…</p></section>' : '') +
@@ -13194,6 +13200,14 @@ function telaInicio(busca) {
   if (mod === 'laudos' && pode('laudos')) pintarLaboratorios();
 }
 // "Abrir como responsável" dentro do painel: mostra a carteira exatamente como o responsável vê, com um botão para voltar
+// Histórico laboratorial: os doadores do dia no alto, para concluir sem procurar na lista (Plínio, 10/12/2026)
+function histDoadoresDia() {
+  let L = []; try { L = hojeTodos().map(x => animalDe(x.aid)).filter(Boolean); } catch (_) { L = []; }
+  const ids = new Set(L.map(a => a.id)); ((E.hpHoje || [])).forEach(x => { const a = x.animal && animalDe(x.animal); if (a && !ids.has(a.id)) { ids.add(a.id); L.push(a); } });
+  if (!L.length) return '';
+  const adm = pode('admin') && E.rev;
+  return '<section class="cartao"><h3>Doadores do dia · ' + L.length + '</h3><div class="chips">' + L.map(a => '<button class="chip-an' + (adm && revSit(a.id) ? ' rev-' + revSit(a.id) : '') + '" data-acao="abrir-animal" data-id="' + a.id + '">' + esc(a.nome) + (seloTipo(a) || (tipoTxt(a) ? '<span>' + esc(tipoTxt(a)) + '</span>' : '')) + '</button>').join('') + '</div></section>';
+}
 const BT_PAINEL = () => E.comoResp ? '<button class="pill" data-acao="voltar-painel">‹ Painel</button>' : '';
 async function verComoResponsavel(rid) {
   const r = E.d.responsaveis.find(x => x.id === rid); if (!r || !r.token) return toast('Este responsável ainda não tem link.');
