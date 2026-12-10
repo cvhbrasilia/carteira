@@ -63,6 +63,7 @@ button{font:inherit;cursor:pointer}
 .al.inf{border-color:var(--cara);background:#FAEFFA}
 .al b{color:var(--vinho)}
 .al button{border:0;background:none;color:var(--verm);font-weight:600;padding:0;margin-left:4px;text-decoration:underline}
+.mfv-esp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 8px}.mfv-esp button{border:1px solid #D8B1D3;background:#fff;border-radius:999px;padding:7px 4px;font:inherit;font-size:14px;color:#5B425A;cursor:pointer}.mfv-esp button.on{background:#7E287F;border-color:#7E287F;color:#fff}.mfv-aviso{background:#F6E5F5;border:1px solid #E9C2E8;color:#8E278B;border-radius:10px;padding:8px 10px;font-size:14px;margin:6px 0}.mfv-leg{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;font-size:13px;color:#6B526A;margin-top:6px}.mfv-leg i.tr{width:18px;height:0;border-radius:0;border-top:2px dashed #D8B1D3;vertical-align:3px}.mfv-leg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-sizing:border-box}.mfv-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px}.mfv-f{border:1px solid #E5CBE4;border-radius:12px;padding:10px;min-width:0}.mfv-f>b{display:block;color:#7E287F}.mfv-f>small{display:block;color:#6B526A;font-size:12.5px;margin-bottom:8px}.mfv-par{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.mfv-par figure{margin:0;min-width:0}.mfv-par figcaption{font-size:12px;color:#7A6079;text-align:center;margin-top:4px}.mfv-im{height:220px;border-radius:8px;background:#F4E7F4;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}.mfv-im.falta{border:1.5px dashed #7E287F;cursor:default}.mfv-im svg{width:100%;height:100%;display:block}.mfv-im .btn{width:90%;font-size:13px;white-space:normal}.mfv-im .nota{font-size:12px;text-align:center;padding:6px}.mfv-bts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}.mfv-bts .btn{width:100%;font-size:13px;white-space:normal}.mfv-grande svg{width:100%;height:auto;max-height:78vh;display:block}
 .graf{width:100%;height:auto;display:block;overflow:visible;max-width:820px;margin:0 auto}
 .graf text{font-size:11px;fill:var(--tinta2);font-family:inherit}
 .graf .pt{cursor:pointer;transition:r .12s}
@@ -630,20 +631,97 @@ function telaRend() {
     cartao("Sangue total", "Hematócrito da bolsa comparado com o do doador. A bolsa fica um pouco mais diluída por causa do anticoagulante.", grafPontos(st.filter((r) => hm(r, "HCT") != null).map((r) => { const doa = doacaoDe(r.bolsa), htd = num(r.dados.htColeta) != null ? num(r.dados.htColeta) : doa && num(doa.ht);
       return { v: hm(r, "HCT"), ok: hm(r, "HCT") < 25 ? false : null, bolsa: r.bolsa, data: r.data, tt: r.bolsa + " · bolsa " + fmt(hm(r, "HCT")) + "%" + (htd != null ? " · doador " + fmt(htd) + "%" : "") }; }), { titulo: "Hematócrito do sangue total", linha: true }) + '<p class="nota">Losango vermelho é amostra com hematócrito incompatível com sangue total.</p>');
 }
-// validação do micro-Ht pela foto (Plínio, 07/12/2026): escalímetro × foto (marcas conferidas) e escalímetro × marcas automáticas, meta de 20 amostras
+// validação do micro-Ht pela foto (Plínio, 07/12/2026): escalímetro × foto (marcas conferidas) e escalímetro × marcas automáticas, meta de 20 amostras por espécie
+// 09/12/2026: cães e gatos separados, gráficos de concordância (Bland-Altman e dispersão) e as fotos do capilar e do escalímetro de cada amostra
 let MFV = null;
+const MFVF = {};
+const ESP_MFV = { cao: "Cão", gato: "Gato" };
+function mfvEst(L, k) { const P = L.filter((x) => x.regua != null && x[k] != null), d = P.map((x) => x[k] - x.regua); if (!d.length) return null;
+  const m = d.reduce((a, b) => a + b, 0) / d.length, sd = d.length > 1 ? Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / (d.length - 1)) : 0;
+  let ccc = null; if (P.length >= 3) { const xs = P.map((x) => x.regua), ys = P.map((x) => x[k]), n = P.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+    const vx = xs.reduce((a, v) => a + (v - mx) ** 2, 0) / n, vy = ys.reduce((a, v) => a + (v - my) ** 2, 0) / n, cv = xs.reduce((a, v, i) => a + (v - mx) * (ys[i] - my), 0) / n, den = vx + vy + (mx - my) ** 2; ccc = den ? 2 * cv / den : null; }
+  return { n: d.length, m, sd, li: m - 1.96 * sd, ls: m + 1.96 * sd, max: Math.max(...d.map(Math.abs)), d1: d.filter((x) => Math.abs(x) <= 1).length, d2: d.filter((x) => Math.abs(x) <= 2).length, ccc }; }
+const mfvF1 = (v) => v == null ? "–" : (v > 0 ? "+" : "") + fmt(v, 1);
+// Bland-Altman: diferença (método − escalímetro) pela média dos dois, com o viés e os limites de concordância
+function grafBA(L, k, cor) {
+  const P = L.filter((x) => x.regua != null && x[k] != null).map((x) => ({ c: x.coleta, m: (x[k] + x.regua) / 2, d: x[k] - x.regua })), e = mfvEst(L, k);
+  if (P.length < 2) return '<p class="nota">O gráfico aparece a partir de 2 amostras.</p>';
+  const W = 400, H = 250, ml = 36, mr = 76, mt = 24, mb = 38, x0 = Math.floor(Math.min(...P.map((p) => p.m)) - 1), x1 = Math.ceil(Math.max(...P.map((p) => p.m)) + 1);
+  const ya = Math.max(1, ...P.map((p) => Math.abs(p.d)), Math.abs(e.li), Math.abs(e.ls)) * 1.2, X = (v) => ml + (W - ml - mr) * (v - x0) / (x1 - x0), Y = (v) => mt + (H - mt - mb) * (ya - v) / (2 * ya);
+  const pa = [0.5, 1, 2, 5, 10].find((q) => ya / q <= 3) || 10;
+  let s = `<svg class="graf" viewBox="0 0 ${W} ${H}">`;
+  for (let v = -Math.floor(ya / pa) * pa; v <= ya; v += pa) s += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#F1E1F0"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v, pa < 1 ? 1 : 0)}</text>`;
+  const px = [1, 2, 5, 10].find((q) => (x1 - x0) / q <= 7) || 10; for (let v = Math.ceil(x0 / px) * px; v <= x1; v += px) s += `<text x="${X(v)}" y="${H - 22}" text-anchor="middle">${fmt(v, 0)}</text>`;
+  const lh = (v, t, st, dash) => `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${st}" stroke-width="1.6"${dash ? ' stroke-dasharray="5 4"' : ""}/><text x="${W - mr + 6}" y="${Y(v) + 4}" fill="${st}" style="fill:${st}">${t}</text>`;
+  s += `<line x1="${ml}" x2="${W - mr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#2B202B" stroke-width="1"/>` + lh(e.ls, "+1,96 DP " + mfvF1(e.ls), "#AE66A9", 1) + lh(e.li, "−1,96 DP " + mfvF1(e.li), "#AE66A9", 1) + lh(e.m, "viés " + mfvF1(e.m), "#7E287F");
+  s += `<text x="${(ml + W - mr) / 2}" y="${H - 4}" text-anchor="middle" font-weight="600">Média dos dois métodos (%)</text><text x="2" y="${mt - 10}" font-weight="600">Diferença (pontos)</text>`;
+  P.forEach((p) => { s += `<g><title>${esc(p.c)} · média ${fmt(p.m, 1)}% · diferença ${mfvF1(p.d)}</title><circle class="pt" cx="${X(p.m)}" cy="${Y(p.d)}" r="6.5" fill="${cor}" stroke="#fff" stroke-width="1.5"/></g>`; });
+  return s + "</svg>";
+}
+// dispersão: escalímetro no eixo x, foto e marcas automáticas no y, com a linha de identidade (concordância perfeita)
+function grafMfvDisp(L) {
+  const P = L.filter((x) => x.regua != null && (x.foto != null || x.ia != null)); if (P.length < 2) return '<p class="nota">O gráfico aparece a partir de 2 amostras.</p>';
+  const vs = P.flatMap((x) => [x.regua, x.foto, x.ia]).filter((v) => v != null), v0 = Math.floor(Math.min(...vs) - 1), v1 = Math.ceil(Math.max(...vs) + 1);
+  const W = 400, H = 360, ml = 36, mr = 12, mt = 24, mb = 38, X = (v) => ml + (W - ml - mr) * (v - v0) / (v1 - v0), Y = (v) => mt + (H - mt - mb) * (v1 - v) / (v1 - v0), pa = [1, 2, 5, 10].find((q) => (v1 - v0) / q <= 7) || 10;
+  let s = `<svg class="graf" viewBox="0 0 ${W} ${H}">`;
+  for (let v = Math.ceil(v0 / pa) * pa; v <= v1; v += pa) s += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#F1E1F0"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v, 0)}</text><text x="${X(v)}" y="${H - 22}" text-anchor="middle">${fmt(v, 0)}</text>`;
+  s += `<line x1="${X(v0)}" y1="${Y(v0)}" x2="${X(v1)}" y2="${Y(v1)}" stroke="#D8B1D3" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+  s += `<text x="${(ml + W - mr) / 2}" y="${H - 4}" text-anchor="middle" font-weight="600">Escalímetro (%)</text><text x="2" y="${mt - 10}" font-weight="600">Pela foto (%)</text>`;
+  P.forEach((x) => { if (x.ia != null) s += `<g><title>${esc(x.coleta)} · escalímetro ${fmt(x.regua, 1)}% · automática ${fmt(x.ia, 1)}%</title><circle class="pt" cx="${X(x.regua)}" cy="${Y(x.ia)}" r="6" fill="#fff" stroke="#AE66A9" stroke-width="2.2"/></g>`;
+    if (x.foto != null) s += `<g><title>${esc(x.coleta)} · escalímetro ${fmt(x.regua, 1)}% · foto ${fmt(x.foto, 1)}%</title><circle class="pt" cx="${X(x.regua)}" cy="${Y(x.foto)}" r="6" fill="#7E287F" stroke="#fff" stroke-width="1.5"/></g>`; });
+  return s + '</svg><div class="mfv-leg"><span><i style="background:#7E287F"></i>Foto (marcas conferidas)</span><span><i style="background:#fff;border:2px solid #AE66A9"></i>Marcas automáticas (sem ajuste)</span><span><i class="tr"></i>Concordância perfeita</span></div>';
+}
 function telaMicroFoto() {
   if (!MFV) { ponte("est", "estMicroValLista").then((L) => { MFV = L || []; if (S.aba === "microft") pintarAba(); }).catch((e) => { MFV = []; if (S.aba === "microft") $("#conteudo").innerHTML = cartao("Micro-Ht pela foto", "", '<p class="vazio">' + esc(e.message) + "</p>"); }); return cartao("Micro-Ht pela foto", "", '<p class="vazio">Carregando…</p>'); }
-  const L = MFV, n = L.length;
-  const est = (k) => { const d = L.filter((x) => x.regua != null && x[k] != null).map((x) => x[k] - x.regua); if (!d.length) return null; const m = d.reduce((a, b) => a + b, 0) / d.length, sd = d.length > 1 ? Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / (d.length - 1)) : 0;
-    return { n: d.length, m, sd, li: m - 1.96 * sd, ls: m + 1.96 * sd, max: Math.max(...d.map(Math.abs)), d1: d.filter((x) => Math.abs(x) <= 1).length, d2: d.filter((x) => Math.abs(x) <= 2).length }; };
-  const f1 = (v) => v == null ? "–" : (v > 0 ? "+" : "") + fmt(v, 1);
+  const T = MFV, nC = T.filter((x) => x.especie !== "gato").length, nG = T.filter((x) => x.especie === "gato").length, esp = S.mfvEsp || "";
+  const L = esp ? T.filter((x) => (x.especie === "gato" ? "gato" : "cao") === esp) : T, n = L.length;
+  const chips = '<div class="mfv-esp">' + [["", "Todos", T.length], ["cao", "Cães", nC], ["gato", "Gatos", nG]].map(([k, t, q]) => `<button data-a="mfvEsp" data-v="${k}" class="${esp === k ? "on" : ""}">${t} (${q})</button>`).join("") + "</div>";
   const bloco = (t, e) => { if (!e) return ""; const l = (k, v) => '<span style="color:#6B526A">' + k + '</span><b style="text-align:right;white-space:nowrap">' + v + "</b>";
     return '<div style="border:1px solid #E5CBE4;border-radius:12px;padding:10px 12px;margin:10px 0"><b style="display:block;margin-bottom:6px;color:#7E287F">' + t + '</b><div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:14px">' +
-      l("Amostras", e.n) + l("Diferença média (viés)", f1(e.m) + " ponto") + l("Desvio padrão das diferenças", fmt(e.sd, 2)) + l("Limites de concordância (±1,96 DP)", f1(e.li) + " a " + f1(e.ls)) + l("Maior diferença", fmt(e.max, 1) + " ponto") + l("Até 1 ponto do escalímetro", e.d1 + " de " + e.n) + l("Até 2 pontos do escalímetro", e.d2 + " de " + e.n) + "</div></div>"; };
-  const tab = n ? '<div class="tab-sc"><table class="tab" style="font-size:13px;white-space:nowrap"><thead><tr><th>Data</th><th>Coleta</th><th>Escalímetro</th><th>Foto</th><th>Dif.</th><th>Auto</th><th>Dif.</th><th>Fotos</th><th></th></tr></thead><tbody>' + L.map((x) => '<tr><td>' + esc(String(x.criado).slice(8, 10) + "/" + String(x.criado).slice(5, 7)) + "</td><td>" + esc(x.coleta) + "</td><td>" + (x.regua == null ? "–" : fmt(x.regua, 1)) + "</td><td>" + (x.foto == null ? "–" : fmt(x.foto, 1)) + "</td><td>" + (x.foto == null || x.regua == null ? "–" : f1(x.foto - x.regua)) + "</td><td>" + (x.ia == null ? "–" : fmt(x.ia, 1)) + "</td><td>" + (x.ia == null || x.regua == null ? "–" : f1(x.ia - x.regua)) + "</td><td>" + [x.capilarUrl ? '<a href="' + esc(x.capilarUrl) + '" target="_blank" rel="noopener">capilar</a>' : "", x.escalUrl ? '<a href="' + esc(x.escalUrl) + '" target="_blank" rel="noopener">escalímetro</a>' : ""].filter(Boolean).join(" · ") + '</td><td><button class="info" style="padding:3px 8px;font-size:12px" data-a="mfvx" data-v="' + esc(x.id) + '">Tirar</button></td></tr>').join("") + "</tbody></table></div>" : '<p class="vazio">Nenhuma amostra ainda. Na produção (CH com SAG) ou no micro-Ht da bolsa, leia pela foto e escreva ao lado o valor do escalímetro em "Para validação" (e, se quiser, acrescente a foto do escalímetro).</p>';
-  return cartao("Micro-Ht pela foto", n + " de 20 amostras para a validação · escalímetro × leitura pela foto (marcas conferidas) e escalímetro × marcas automáticas (sem ajuste). Diferença = foto menos escalímetro, em pontos de hematócrito.",
-    bloco("Foto (marcas conferidas) × escalímetro", est("foto")) + bloco("Marcas automáticas (sem ajuste) × escalímetro", est("ia")) + tab, n ? '<button class="info" data-a="mfvcsv">Baixar planilha</button>' : "");
+      l("Amostras", e.n) + l("Diferença média (viés)", mfvF1(e.m) + " ponto") + l("Desvio padrão das diferenças", fmt(e.sd, 2)) + l("Limites de concordância (±1,96 DP)", mfvF1(e.li) + " a " + mfvF1(e.ls)) + l("Maior diferença", fmt(e.max, 1) + " ponto") + l("Até 1 ponto do escalímetro", e.d1 + " de " + e.n) + l("Até 2 pontos do escalímetro", e.d2 + " de " + e.n) + (e.ccc != null ? l("Coeficiente de concordância de Lin", fmt(e.ccc, 3)) : "") + "</div></div>"; };
+  const semEsc = L.filter((x) => !x.foto_escal);
+  const tab = n ? '<div class="tab-sc"><table class="tab" style="font-size:13px;white-space:nowrap"><thead><tr><th>Data</th><th>Coleta</th><th>Espécie</th><th>Escalímetro</th><th>Foto</th><th>Dif.</th><th>Auto</th><th>Dif.</th><th></th></tr></thead><tbody>' + L.map((x) => '<tr><td>' + esc(String(x.criado).slice(8, 10) + "/" + String(x.criado).slice(5, 7)) + "</td><td>" + esc(x.coleta) + "</td><td>" + (ESP_MFV[x.especie] || "–") + "</td><td>" + (x.regua == null ? "–" : fmt(x.regua, 1)) + "</td><td>" + (x.foto == null ? "–" : fmt(x.foto, 1)) + "</td><td>" + (x.foto == null || x.regua == null ? "–" : mfvF1(x.foto - x.regua)) + "</td><td>" + (x.ia == null ? "–" : fmt(x.ia, 1)) + "</td><td>" + (x.ia == null || x.regua == null ? "–" : mfvF1(x.ia - x.regua)) + '</td><td><button class="info" style="padding:3px 8px;font-size:12px" data-a="mfvx" data-v="' + esc(x.id) + '">Tirar</button></td></tr>').join("") + "</tbody></table></div>" : '<p class="vazio">Nenhuma amostra' + (esp ? " de " + (esp === "gato" ? "gato" : "cão") : "") + ' ainda. Na produção (CH com SAG) ou no micro-Ht da bolsa, leia pela foto e escreva ao lado o valor do escalímetro em "Para validação", com a foto do escalímetro.</p>';
+  const fotos = n ? '<div class="mfv-fotos">' + L.map((x) => { const id = esc(x.id), d = String(x.criado).slice(8, 10) + "/" + String(x.criado).slice(5, 7);
+    return `<div class="mfv-f"><b>${esc(d)} · ${esc(x.coleta)}${x.especie === "gato" ? " · gato" : ""}</b><small>Escalímetro ${x.regua == null ? "–" : fmt(x.regua, 1) + "%"} · foto ${x.foto == null ? "–" : fmt(x.foto, 1) + "%"}</small>
+      <div class="mfv-par"><figure><div class="mfv-im" data-mfvim="${id}|cap">${x.foto_arq ? '<span class="nota">Carregando…</span>' : '<span class="nota">Sem a foto do capilar</span>'}</div><figcaption>Capilar com as marcas</figcaption></figure>
+      <figure><div class="mfv-im${x.foto_escal ? "" : " falta"}" data-mfvim="${id}|escal">${x.foto_escal ? '<span class="nota">Carregando…</span>' : '<button class="btn sec" data-a="mfvEsc" data-v="' + id + '">Pôr a foto do escalímetro</button>'}</div><figcaption>Escalímetro</figcaption></figure></div>
+      ${x.foto_escal ? `<div class="mfv-bts"><button class="btn sec" data-a="mfvEsc" data-v="${id}">Trocar a foto do escalímetro</button><button class="btn sec" data-a="mfvEscX" data-v="${id}">Tirar a foto do escalímetro</button></div>` : ""}</div>`; }).join("") + "</div>" : "";
+  setTimeout(mfvCarregar, 0);
+  return cartao("Micro-Ht pela foto", "Cães " + nC + " de 20 · gatos " + nG + " de 20 amostras para a validação. Escalímetro × leitura pela foto (marcas conferidas) e escalímetro × marcas automáticas (sem ajuste). Diferença = foto menos escalímetro, em pontos de hematócrito.",
+      chips + (semEsc.length ? '<p class="mfv-aviso">' + (semEsc.length === 1 ? "Falta a foto do escalímetro de 1 amostra." : "Faltam as fotos do escalímetro de " + semEsc.length + " amostras.") + " Ponha em cada uma, nas fotos abaixo.</p>" : "") +
+      bloco("Foto (marcas conferidas) × escalímetro", mfvEst(L, "foto")) + bloco("Marcas automáticas (sem ajuste) × escalímetro", mfvEst(L, "ia")) + tab, n ? '<button class="info" data-a="mfvcsv">Baixar planilha</button>' : "") +
+    (n >= 2 ? cartao("Concordância com o escalímetro", "Cada ponto é uma amostra. Quanto mais perto da linha tracejada, mais a leitura pela foto concorda com o escalímetro.", grafMfvDisp(L)) +
+      cartao("Bland-Altman · foto (marcas conferidas)", "Diferença entre a foto e o escalímetro pela média dos dois. A linha cheia é o viés e as tracejadas, os limites de concordância (±1,96 DP).", grafBA(L, "foto", "#7E287F")) +
+      cartao("Bland-Altman · marcas automáticas (sem ajuste)", "Mesmo gráfico para as marcas automáticas, antes da conferência.", grafBA(L, "ia", "#AE66A9")) : "") +
+    (n ? cartao("Fotos das amostras", "Capilar com as 3 marcas (1 início das hemácias, 2 fim das hemácias, 3 menisco do plasma) e a foto do escalímetro. Toque numa foto para ampliar.", fotos) : "");
+}
+// fotos da validação: carregadas uma a uma depois de pintar a aba (o capilar com as marcas desenhadas por cima)
+async function mfvCarregar() {
+  for (const el of [...document.querySelectorAll("[data-mfvim]")]) {
+    if (el.dataset.ok || !el.querySelector(".nota") || /Sem a foto/.test(el.textContent)) continue; el.dataset.ok = "1";
+    const [id, q] = el.dataset.mfvim.split("|"), k = id + "|" + q;
+    try { if (!MFVF[k]) { const r = await ponte("est", "estMicroValFoto", id, q === "escal" ? "escal" : "cap"); if (!r) { el.innerHTML = '<span class="nota">Foto não encontrada</span>'; continue; } MFVF[k] = { url: "data:" + r.mime + ";base64," + r.b64, pontos: r.pontos }; }
+      if (!document.body.contains(el)) continue; el.innerHTML = await mfvSvg(MFVF[k]); el.dataset.a = "mfvVer"; el.dataset.v = k; }
+    catch (e) { el.innerHTML = '<span class="nota">' + esc(e.message || "A foto não abriu.") + "</span>"; }
+  }
+}
+async function mfvSvg(F) {
+  const im = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error("A foto não abriu.")); i.src = F.url; });
+  const W = im.naturalWidth, H = im.naturalHeight, r = Math.max(W, H) * 0.022, P = Array.isArray(F.pontos) ? F.pontos : [];
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"><image href="${F.url}" width="${W}" height="${H}"/>`;
+  if (P.length === 3) { const q = P.map((p) => [p.x / 1000 * W, p.y / 1000 * H]); s += `<polyline points="${q.map((p) => p.join(",")).join(" ")}" fill="none" stroke="#AE66A9" stroke-width="${r / 4}" stroke-dasharray="${r / 1.5} ${r / 2}"/>`;
+    q.forEach((p, i) => { s += `<circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="rgba(126,40,127,.88)" stroke="#fff" stroke-width="${r / 5}"/><text x="${p[0]}" y="${p[1] + r * 0.38}" text-anchor="middle" font-size="${r * 1.15}" font-weight="700" fill="#fff" style="fill:#fff">${i + 1}</text>`; }); }
+  return s + "</svg>";
+}
+// foto do escalímetro posta depois, pela própria aba
+function mfvEscolher(id) {
+  let inp = document.getElementById("mfvArq"); if (!inp) { inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.id = "mfvArq"; inp.hidden = true; document.body.appendChild(inp);
+    inp.addEventListener("change", async () => { const f = inp.files[0], alvo = inp.dataset.alvo; inp.value = ""; if (!f || !alvo) return; toast("Guardando a foto do escalímetro…", 20000);
+      try { const im = await new Promise((ok, erro) => { const u = URL.createObjectURL(f), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => erro(new Error("Não consegui abrir a foto.")); i.src = u; });
+        const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k); cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+        await ponte("est", "estMicroValEscal", alvo, cv.toDataURL("image/jpeg", 0.9)); delete MFVF[alvo + "|escal"]; MFV = null; pintarAba(); toast("Foto do escalímetro guardada.", 4000); }
+      catch (e) { toast(e.message || String(e), 6000); } }); }
+  inp.dataset.alvo = id; inp.click();
 }
 function telaSag() {
   const pares = [...new Set(S.regs.map((r) => r.bolsa))].map((b) => { const st = regDe(b, "ST"), ch = regDe(b, "CH"); return st && ch && hm(st, "VCM") != null && hm(ch, "VCM") != null && hm(st, "HCT") > 25 ? { bolsa: b, a: hm(st, "VCM"), b: hm(ch, "VCM") } : null; }).filter(Boolean);
@@ -1326,8 +1404,12 @@ document.addEventListener("click", (ev) => {
   else if (a === "exmes") { if (!v) S.ex.meses = []; else S.ex.meses = S.ex.meses.includes(v) ? S.ex.meses.filter((m) => m !== v) : S.ex.meses.concat(v); pintarAba(); }
   else if (a === "exbol") { if (v === "*") { const t = [...new Set(regsP().map((r) => r.bolsa))]; S.ex.fora = Object.keys(S.ex.fora).length ? {} : Object.fromEntries(t.map((b) => [b, 1])); } else if (S.ex.fora[v]) delete S.ex.fora[v]; else S.ex.fora[v] = 1; const d = document.querySelector(".ex-bol"); const ab = d && d.open; pintarAba(); const d2 = document.querySelector(".ex-bol"); if (d2 && ab) d2.open = true; }
   else if (a === "excsv") csvEx();
+  else if (a === "mfvEsp") { S.mfvEsp = v; pintarAba(); }
+  else if (a === "mfvEsc") mfvEscolher(v);
+  else if (a === "mfvEscX") { if (!confirm("Tirar a foto do escalímetro desta amostra?")) return; ponte("est", "estMicroValEscal", v, "").then(() => { delete MFVF[v + "|escal"]; MFV = null; pintarAba(); }).catch((e) => alert(e.message)); }
+  else if (a === "mfvVer") { const F = MFVF[v]; if (F) mfvSvg(F).then((h) => abrirGaveta(v.split("|")[1] === "escal" ? "Foto do escalímetro" : "Capilar com as marcas", '<div class="mfv-grande">' + h + "</div>")); }
   else if (a === "mfvx") { if (!confirm("Tirar esta amostra da validação?")) return; ponte("est", "estMicroValExcluir", v).then(() => { MFV = null; pintarAba(); }).catch((e) => alert(e.message)); }
-  else if (a === "mfvcsv") { const L = MFV || [], c = (x) => x == null ? "" : String(x).replace(".", ","), lin = ["Data;Coleta;Escalímetro (%);Foto (%);Diferença foto;Automática (%);Diferença automática;Por;Foto do capilar;Foto do escalímetro"].concat(L.map((x) => [String(x.criado).slice(0, 10), x.coleta, c(x.regua), c(x.foto), x.foto == null || x.regua == null ? "" : c(Math.round((x.foto - x.regua) * 10) / 10), c(x.ia), x.ia == null || x.regua == null ? "" : c(Math.round((x.ia - x.regua) * 10) / 10), x.por, x.capilarUrl ? "sim" : "", x.escalUrl ? "sim" : ""].join(";")));
+  else if (a === "mfvcsv") { const L = MFV || [], c = (x) => x == null ? "" : String(x).replace(".", ","), lin = ["Data;Coleta;Espécie;Escalímetro (%);Foto (%);Diferença foto;Automática (%);Diferença automática;Por;Foto do capilar;Foto do escalímetro"].concat(L.map((x) => [String(x.criado).slice(0, 10), x.coleta, ESP_MFV[x.especie] || "", c(x.regua), c(x.foto), x.foto == null || x.regua == null ? "" : c(Math.round((x.foto - x.regua) * 10) / 10), c(x.ia), x.ia == null || x.regua == null ? "" : c(Math.round((x.ia - x.regua) * 10) / 10), x.por, x.capilarUrl ? "sim" : "", x.escalUrl ? "sim" : ""].join(";")));
     const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["\ufeff" + lin.join("\n")], { type: "text/csv" })); el.download = "validacao-micro-ht-pela-foto.csv"; document.body.appendChild(el); el.click(); el.remove(); }
   else if (a === "pl") { S.pl = v; pintarAba(); }
   else if (a === "plgoogle") exportarPl(false, b);
