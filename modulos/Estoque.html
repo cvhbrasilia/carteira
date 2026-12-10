@@ -195,6 +195,24 @@ const tipoTxt = (a) => { if (!a) return ""; const t = String(a.tipoSanguineo || 
 const ROT_SIT = { quarentena: "Aguardando liberação", disponivel: "Disponível", reservada: "Reservada", transito: "Em trânsito", retirada: "Retirada para transfusão", producao_crio: "Em produção de CRIO", utilizada: "Utilizada", descartada: "Descartada", bloqueada: "Bloqueada" };
 const COR_SIT = { quarentena: "av", disponivel: "ok", reservada: "", transito: "av", retirada: "av", producao_crio: "av", utilizada: "ne", descartada: "ne", bloqueada: "al" };
 const NOME_COMP = { CH: "CH com SAG", CP: "Concentrado de plaquetas", PFC: "Plasma fresco congelado", CRIO: "Crioprecipitado", PPC: "Plasma pobre em crio" };
+// padronização da codificação dos hemocomponentes (Plínio, 10/12/2026): CH, CH-D, CH-L, CH-DL, PFC, CRIO, CP; alíquotas A1 a A5.
+// O número de rastreabilidade de cada bolsa (u.id) não muda; a sigla e o nome saem do processamento registrado.
+const gatoU = (u) => !!u && (/fel|gat/i.test(((u.animal_id && doadorDe(u)) || {}).especie || (u.dados || {}).especie || "") || gatoColeta(u.coleta));
+const aliqU = (u) => ((/-[FA](\d+)/.exec((u && u.id) || "") || [])[1]) || "";
+function siglaHemo(u) {
+  const D = (u && u.dados) || {}, c = u.componente;
+  const base = c === "CH" ? "CH" + (D.desleucocitacao || D.lavagem ? "-" + (D.desleucocitacao ? "D" : "") + (D.lavagem ? "L" : "") : "") : c;
+  return base + (aliqU(u) ? "-A" + aliqU(u) : "");
+}
+const NOME_HEMO = { CH: "Concentrado de hemácias", CP: "Concentrado de plaquetas", PFC: "Plasma fresco congelado", CRIO: "Crioprecipitado", PPC: "Plasma pobre em crio" };
+function nomeHemo(u) {
+  const D = (u && u.dados) || {}, c = u.componente;
+  const mod = c === "CH" ? [D.desleucocitacao ? "desleucocitado" : "", D.lavagem ? "lavado" : ""].filter(Boolean).join(" e ") : "";
+  return (NOME_HEMO[c] || c) + (mod ? " " + mod : "") + (aliqU(u) ? " " + aliqU(u) : "");
+}
+// CH de cão coletado de 300 a 399 mL de sangue total: aviso fixo na etiqueta, que passa para as alíquotas (mesma coleta)
+const BAIXO_VOL = "UNIDADE DE BAIXO VOLUME DE CONCENTRADO DE HEMÁCIAS";
+const baixoVolume = (u) => { if (!u || u.componente !== "CH" || gatoU(u)) return false; const v = +String((doacao(u.coleta) || {}).volume || "").replace(",", ".").replace(/[^\d.]/g, ""); return v >= 300 && v < 400; };
 const ETAPAS = [["peso_st", "Peso do ST"], ["centrifugacao", "Centrifugação"], ["ch_sem_sag", "CH sem SAG"], ["ch_com_sag", "CH com SAG"], ["cp_pfc", "CP e PFC"], ["concluida", "Concluída"]];
 
 // validade: avisos de 10, 5 e 1 dia, no dia e depois da data impressa
@@ -439,7 +457,7 @@ function segU(u) {
 function linhaUnidade(u, fr) {
   const a = doadorDe(u), al = alertaValidade(u);
   return '<button class="unid' + (fr ? " fr" : "") + '" data-a="uni" data-v="' + esc(u.id) + '"><span class="co ' + esc(u.componente) + '">' + esc(u.componente) + '</span><span class="t"><b>' + esc(u.id) + seloTipo(a) + "</b><small>" + esc([a.nome, tipoResto(a), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", segU(u) ? "segmento " + segU(u) : ""].filter(Boolean).join(" · ")) + "</small>" +
-    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && liberada(u) ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? (liberada(u) ? "Liberada" : "Reservada") : saidaTxt(u) || ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
+    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + ((u.dados || {}).lavagem ? '<small><span class="chip">lavada</span></small>' : "") + (baixoVolume(u) ? '<small><span class="chip av">baixo volume</span></small>' : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && liberada(u) ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? (liberada(u) ? "Liberada" : "Reservada") : saidaTxt(u) || ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
 }
 // frações logo abaixo da bolsa mãe (sub-linha em outra cor); se a mãe não está na lista, a fração aparece sozinha
 function listaAninhada(L) {
@@ -496,12 +514,13 @@ function gruposUnidade(u) {
   if (!fim) {
     const P = [];
     if (cvh && u.componente !== "CP" && ["disponivel", "reservada", "quarentena", "bloqueada"].includes(u.situacao)) P.push(["fracionar", "Fracionar", "Separa uma fração da bolsa em sistema fechado, com pesagem e etiquetas novas."]);
-    if (u.componente === "CH" && cvh && !D.desleucocitacao) P.push(["desleuco", "Desleucocitar", "Registra a filtragem: filtro, volume antes e depois."]);
+    if (u.componente === "CH" && cvh && !D.desleucocitacao && !gatoU(u)) P.push(["desleuco", "Desleucocitar", "Registra a filtragem: filtro, volume antes e depois."]);
+    if (u.componente === "CH" && cvh && !D.lavagem) P.push(["lavagem", "Lavar", "Registra a lavagem: volume antes e depois."]);
     if (["PFC", "CRIO", "PPC"].includes(u.componente) && !(D.congelamento && D.congelamento.inicio)) P.push(["congelar", "Iniciar congelamento", "Marca o início do congelamento para a conferência depois."]);
     if (u.componente === "PFC" && cvh && ["disponivel", "quarentena"].includes(u.situacao) && !/fel|gat/i.test((doadorDe(u) || {}).especie || "")) P.push(["crio", "Iniciar produção de CRIO", "Tira o plasma do saldo de PFC enquanto o CRIO é produzido."]);
     if (["CP", "PFC"].includes(u.componente) && cvh && D.qcPedido !== "novaFoto") P.push(["cor", "Avaliar coloração por foto", "Controle de qualidade da cor do plasma ou do CP."]);
     if (!u.mae_id && (S.prod || []).some((p) => p.coleta === u.coleta && p.etapa === "concluida")) P.push(["corrProd", "Corrigir a produção", "Reabre a produção da coleta " + u.coleta + " com a senha de um administrador para corrigir pesos e SAG."]);
-    if (P.length) G.push({ k: "proc", t: "Processamento", d: "Fracionar, desleucocitar, congelar, CRIO, coloração", o: P });
+    if (P.length) G.push({ k: "proc", t: "Processamento", d: "Fracionar, desleucocitar, lavar, congelar, CRIO, coloração", o: P });
     const S2 = [];
     { const cx = (S.rem || []).find((r) => r.situacao === "preparo" && (r.unidades || []).includes(u.id));
       if (cx) S2.push(["saidaCx", "Confirmar a saída da caixa " + cx.id, "A caixa com esta bolsa sai agora para " + cx.destino + ". Escolha quem leva; a " + cx.destino + " é avisada no app."]);
@@ -542,7 +561,7 @@ function abrirUnidade(id) {
   if (u.situacao === "utilizada" && (D.uso || {}).porLiberacao && (/^Em trânsito/i.test(u.local || "") || ["CVH", "Intensivet"].includes(u.local || "CVH"))) acoes += bt("desfazerLiberacao", "Desfazer a liberação (ainda não entregue)");
   const secs = gruposUnidade(u);
   if (secs.length) acoes += '<div class="secs">' + secs.map((g) => '<button class="sec-u" data-a="uSec" data-v="' + g.k + '"><b>' + g.t + "</b><small>" + g.d + "</small></button>").join("") + "</div>";
-  const h = (u.situacao === "reservada" ? blocoReserva(u) : "") + '<dl class="dl"><dt>Hemocomponente</dt><dd>' + esc(NOME_COMP[u.componente] || u.componente) + "</dd><dt>Doador</dt><dd>" + esc(a.nome || D.doador || "") + seloTipo(a) + (tipoResto(a) ? " · " + esc(tipoResto(a)) : "") + "</dd>" +
+  const h = (u.situacao === "reservada" ? blocoReserva(u) : "") + '<dl class="dl"><dt>Hemocomponente</dt><dd>' + esc(nomeHemo(u)) + ' <span class="chip">' + esc(siglaHemo(u)) + "</span>" + (baixoVolume(u) ? '<br><span class="chip av">' + esc(BAIXO_VOL) + "</span>" : "") + "</dd><dt>Doador</dt><dd>" + esc(a.nome || D.doador || "") + seloTipo(a) + (tipoResto(a) ? " · " + esc(tipoResto(a)) : "") + "</dd>" +
     ((D.identificacao || D.loteBolsa) ? "<dt>Identificação</dt><dd>" + esc([D.identificacao, D.loteBolsa].filter(Boolean).join(" · ")) + (u.mae_id ? " <small>(fração da bolsa " + esc(u.mae_id) + ")</small>" : "") + "</dd>" : "") + (D.obs ? "<dt>Observação</dt><dd>" + esc(D.obs) + "</dd>" : "") +
     "<dt>Coleta</dt><dd>" + esc(u.coleta) + (u.data_coleta ? " · " + esc(br(String(u.data_coleta).slice(0, 10))) : "") + "</dd>" + (segU(u) ? "<dt>Segmento</dt><dd>" + esc(segU(u)) + (u.mae_id && !((u.dados || {}).bolsaTransferencia || {}).segmento ? " <small>(da bolsa mãe)</small>" : "") + "</dd>" : "") + "<dt>Volume</dt><dd>" + (u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "não informado") + (u.peso_g != null ? " <small>(" + fmt(u.peso_g) + " g)</small>" : "") + "</dd>" +
     "<dt>Validade</dt><dd>" + esc(br(String(u.validade || "").slice(0, 10))) + (al ? ' <span class="chip ' + al.c + '">' + al.t + "</span>" : "") + "</dd><dt>Situação</dt><dd>" + esc(u.situacao === "reservada" && liberada(u) ? "Liberada" : ROT_SIT[u.situacao] || u.situacao) + (u.reserva ? " · " + esc(u.reserva) : "") + "</dd><dt>Local</dt><dd>" + esc(u.local || "") + (u.equipamento ? " · " + esc(u.equipamento) : "") + "</dd>" +
@@ -559,6 +578,7 @@ function abrirUnidade(id) {
     (D.uso && D.uso.transfundidaEm && !D.uso.manual && !(D.uso.hemoplus && !D.uso.retiradaEm) ? "<dt>Acompanhamento</dt><dd>" + textoAcomp(D.uso) + '<br><button class="btn sec peq" data-a="monLink" data-v="' + esc(u.id) + '" style="margin-top:6px">' + (D.uso.monitoramento ? "Ficha de monitoramento (assinada por " + esc(D.uso.monitoramento.por) + ")" : "Ficha de monitoramento") + "</button></dd>" : "") +
     (D.uso && D.uso.transfundidaEm && !D.uso.manual && !(D.uso.hemoplus && !D.uso.retiradaEm) ? "</dl>" + blocoContato(u) + '<dl class="dl">' : "") +
     (D.devolucao ? "<dt>Devolução</dt><dd>" + esc(hora(D.devolucao.saidaEm)) + " · " + esc(D.devolucao.por) + (D.devolucao.recebidaEm ? " · recebida " + esc(hora(D.devolucao.recebidaEm)) + (D.devolucao.apta ? " (apta)" : " (para conferência)") : "") + "</dd>" : "") +
+    (D.lavagem ? "<dt>Lavagem</dt><dd>" + fmt(D.lavagem.antes) + " → " + fmt(D.lavagem.depois) + " mL · diferença " + fmt(D.lavagem.diferenca) + " mL" + (D.lavagem.obs ? " · " + esc(D.lavagem.obs) : "") + "<br><small>" + esc(hora(D.lavagem.em)) + (D.lavagem.por ? " · " + esc(D.lavagem.por) : "") + "</small></dd>" : "") +
     (D.desleucocitacao ? "<dt>Desleucocitação</dt><dd>" + esc(D.desleucocitacao.filtro) + " · " + fmt(D.desleucocitacao.antes) + " → " + fmt(D.desleucocitacao.depois) + " mL · diferença " + fmt(D.desleucocitacao.diferenca) + " mL (esperado " + fmt(D.desleucocitacao.esperado) + ' mL) <span class="chip ' + (D.desleucocitacao.alerta ? "al" : "ok") + '">' + (D.desleucocitacao.divergencia > 0 ? "+" : "") + fmt(D.desleucocitacao.divergencia) + " mL</span><br><small>" + esc(hora(D.desleucocitacao.em)) + " · " + esc(D.desleucocitacao.por) + "</small></dd>" : "") +
     ((D.coloracoes || []).length ? "<dt>Coloração</dt><dd>" + D.coloracoes.map((c) => '<span class="chip ' + (c.resultado === "normal" ? "ok" : "al") + '">' + (c.resultado === "normal" ? "dentro do padrão" : c.resultado === "inadequada" ? "foto inadequada" : "fora do padrão") + "</span> " + esc(c.motivo || "") + " <small>" + esc(hora(c.em)) + " · " + esc(c.por) + "</small>" + (c.fotoUrl ? ' · <a href="' + esc(c.fotoUrl) + '" target="_blank" rel="noopener">foto</a>' : "")).join("<br>") + "</dd>" : "") +
     (D.indicacaoDescarte ? "<dt>Indicação de descarte</dt><dd>" + esc(D.indicacaoDescarte.motivo) + " <small>" + esc(D.indicacaoDescarte.por) + " · " + esc(hora(D.indicacaoDescarte.em)) + "</small></dd>" : "") +
@@ -566,7 +586,7 @@ function abrirUnidade(id) {
     (D.descarte ? "<dt>Descarte</dt><dd>" + esc(D.descarte.motivo) + " · " + esc(D.descarte.por) + "</dd>" : "") + (D.bloqueio && u.situacao === "bloqueada" ? "<dt>Bloqueio</dt><dd>" + esc(D.bloqueio.motivo) + "</dd>" : "") + "</dl>" +
     (D.qcPendente && S.admin && !fim ? '<div class="cx" style="margin:10px 0;border-color:var(--verm)"><h2>Decisão do controle de qualidade</h2><p><small>Enquanto a decisão estiver pendente, a bolsa fica fora das sugestões da HemoCalculadora.</small></p><label>Nota (opcional)</label><textarea id="qcNota" rows="2" style="width:100%;border:1px solid var(--areia2);border-radius:10px;padding:8px"></textarea><div class="bts" style="margin-top:8px"><button class="btn peq" data-a="qcDec" data-v="liberar">Liberar para uso</button><button class="btn sec peq" data-a="qcDec" data-v="novaFoto">Pedir nova foto</button><button class="btn perigo peq" data-a="qcDec" data-v="descartar">Determinar descarte</button></div></div>' : "") +
     (acoes ? '<div class="bts">' + acoes + '</div><div id="uForm"></div>' : "") + (S.admin && (u.dados || {}).correcoes && u.dados.correcoes.length ? '<h2 style="margin-top:18px">Correções</h2>' + u.dados.correcoes.slice().reverse().map((c) => '<div class="ev"><b>' + esc(Object.entries(c.campos || {}).map(([k, v]) => ({ validade: "Validade", volume_ml: "Volume" }[k] || k) + ": " + v[0] + " → " + v[1]).join(" · ")) + '</b><small>' + esc(c.por + " · " + new Date(c.em).toLocaleString("pt-BR") + " · motivo: " + c.motivo) + "</small></div>").join("") : "") + (u.coleta ? producaoVerHtml(u, evs) : "") + '<h2 style="margin-top:18px">Linha do tempo</h2>' + (evs.length ? '<div class="lt">' + evs.map((e) => '<div class="ev"><b>' + esc(rotEvento(e.tipo)) + "</b> <small>" + esc(hora(e.quando)) + " · " + esc(e.usuario) + "</small>" + detEvento(e) + "</div>").join("") + "</div>" : '<p class="vazio">Sem registros.</p>');
-  abrirGaveta(u.id + " · " + (NOME_COMP[u.componente] || u.componente), h);
+  abrirGaveta(u.id + " · " + nomeHemo(u), h);
 }
 function blocoContato(u) {
   const D = u.dados || {}, U = D.uso || {}, P = U.paciente || {}, V = U.vet || {}, C = D.contatoCVH || {};
@@ -579,7 +599,7 @@ function textoRequisicao(u) {
   return ["Requisição de hemocomponente · emergência na Intensivet", "Paciente: " + (P.nome || ""), "Peso: " + (P.peso || "") + " kg", "Hematócrito: " + (P.ht || "") + "%", "Telefone do responsável: " + (U.telefone || ""), "Médico veterinário: " + (V.nome || "") + " · " + (V.crmv || ""),
     "Bolsa: " + u.id + " · " + (NOME_COMP[u.componente] || u.componente) + (u.volume_ml ? " · " + Math.round(u.volume_ml) + " mL" : "") + (tipoTxt(a) ? " · " + tipoTxt(a) : ""), "Retirada: " + hora(U.retiradaEm), "Transfusão registrada: " + hora(U.transfundidaEm), ((D.contatoCVH || {}).notas ? "Informações do contato:\n" + D.contatoCVH.notas : "")].filter(Boolean).join("\n");
 }
-const ROT_EV = { "unidade:liberarTx": "Liberada", "unidade:desfazerLiberacao": "Liberação desfeita", "unidade:descartada": "Descartada no local (não volta ao CVH)", "unidade:acompanhamento": "Acompanhamento da transfusão", "unidade:desleucocitar": "Desleucocitada", "unidade:coloracao": "Coloração avaliada por foto", "unidade:indicarDescarte": "Indicada para descarte", "unidade:decisaoQC": "Decisão de qualidade", "conferencia": "Conferência física", "unidade:transfusaoCorrigida": "Transfusão corrigida (não usada)", "ocorrencia": "Ocorrência informada", "unidade:contato": "Contato com o responsável", "unidade:saida": "Saiu do CVH na remessa", "unidade:guardada": "Guardada no equipamento", "unidade:fotoGuarda": "Foto da guarda", "unidade:retirada": "Retirada para transfusão", "unidade:retiradaCancelada": "Retirada cancelada", "unidade:transfundida": "Transfundida", "unidade:devolvida": "Devolvida ao CVH", "unidade:receberDevolucao": "Devolução recebida no CVH", "remessa:criada": "Remessa preparada", "remessa:saida": "Saída da remessa", "remessa:entrega": "Remessa entregue", "remessa:recebida": "Remessa recebida", "remessa:cancelar": "Remessa cancelada", "remessa:uber": "Link do Uber", "unidade:criada": "Entrou no estoque", "unidade:hemoplus": "Dados do HemoPlusVet (reserva e liberação)", "unidade:receptorUso": "Receptor informado", "unidade:liberar": "Liberada", "unidade:reservar": "Reservada", "unidade:cancelarReserva": "Reserva cancelada", "unidade:descartar": "Descartada", "unidade:mover": "Local alterado", "unidade:congelar": "Congelamento iniciado", "unidade:conferirCongelamento": "Congelamento conferido", "unidade:bloquear": "Bloqueada", "unidade:desbloquear": "Desbloqueada", "unidade:editar": "Dados corrigidos", "unidade:corrigida": "Produção corrigida", "producao:peso_st": "Peso do ST", "producao:centrifugacao": "Centrifugação", "producao:ch_sem_sag": "CH sem SAG", "producao:ch_com_sag": "CH com SAG", "producao:cp_pfc": "CP e PFC", "producao:concluida": "Produção concluída" };
+const ROT_EV = { "unidade:liberarTx": "Liberada", "unidade:desfazerLiberacao": "Liberação desfeita", "unidade:descartada": "Descartada no local (não volta ao CVH)", "unidade:acompanhamento": "Acompanhamento da transfusão", "unidade:desleucocitar": "Desleucocitada", "unidade:lavar": "Lavada", "unidade:coloracao": "Coloração avaliada por foto", "unidade:indicarDescarte": "Indicada para descarte", "unidade:decisaoQC": "Decisão de qualidade", "conferencia": "Conferência física", "unidade:transfusaoCorrigida": "Transfusão corrigida (não usada)", "ocorrencia": "Ocorrência informada", "unidade:contato": "Contato com o responsável", "unidade:saida": "Saiu do CVH na remessa", "unidade:guardada": "Guardada no equipamento", "unidade:fotoGuarda": "Foto da guarda", "unidade:retirada": "Retirada para transfusão", "unidade:retiradaCancelada": "Retirada cancelada", "unidade:transfundida": "Transfundida", "unidade:devolvida": "Devolvida ao CVH", "unidade:receberDevolucao": "Devolução recebida no CVH", "remessa:criada": "Remessa preparada", "remessa:saida": "Saída da remessa", "remessa:entrega": "Remessa entregue", "remessa:recebida": "Remessa recebida", "remessa:cancelar": "Remessa cancelada", "remessa:uber": "Link do Uber", "unidade:criada": "Entrou no estoque", "unidade:hemoplus": "Dados do HemoPlusVet (reserva e liberação)", "unidade:receptorUso": "Receptor informado", "unidade:liberar": "Liberada", "unidade:reservar": "Reservada", "unidade:cancelarReserva": "Reserva cancelada", "unidade:descartar": "Descartada", "unidade:mover": "Local alterado", "unidade:congelar": "Congelamento iniciado", "unidade:conferirCongelamento": "Congelamento conferido", "unidade:bloquear": "Bloqueada", "unidade:desbloquear": "Desbloqueada", "unidade:editar": "Dados corrigidos", "unidade:corrigida": "Produção corrigida", "producao:peso_st": "Peso do ST", "producao:centrifugacao": "Centrifugação", "producao:ch_sem_sag": "CH sem SAG", "producao:ch_com_sag": "CH com SAG", "producao:cp_pfc": "CP e PFC", "producao:concluida": "Produção concluída" };
 const rotEvento = (t) => ROT_EV[t] || t;
 function detEvento(e) { const d = e.dados || {}, x = [d.texto, d.remessa ? "remessa " + d.remessa : "", d.equipamento, d.minutos != null ? d.minutos + " min" + (d.noPrazo === false ? ", fora do prazo" : "") : "", d.paciente, d.vet, d.reserva, d.motivo, d.local, d.justificativa, d.congelado === true ? "congelado" : d.congelado === false ? "ainda não congelado" : ""].filter(Boolean); return x.length ? "<br><small>" + esc(x.join(" · ")) + "</small>" : ""; }
 const PEDE = { voltarDescarte: ["Motivo da volta ao estoque", "ex.: validade digitada errada", "motivo"], cancelarRetirada: ["Motivo da volta ao estoque", "ex.: retirada para teste, não foi transfundida", "motivo"], indicar: ["Motivo da indicação para descarte", "ex.: plasma avermelhado, coágulo, vazamento", "motivo"], descartar: ["Motivo do descarte", "", "motivo"], bloquear: ["Motivo do bloqueio", "", "motivo"], mover: ["Novo local", "ex.: CVH, Intensivet", "local"] };
@@ -622,6 +642,7 @@ async function acaoUnidade(acao, o) {
       toast("Enviando a foto…"); const r = await est("estFotoGuarda", u.id, cv.toDataURL("image/jpeg", 0.8).split(",")[1]); Object.assign(u, r); toast("Foto da guarda anexada.", 4000); pintar(); abrirUnidade(u.id); } catch (e) { toast(e.message, 7000); } };
     i.click(); return; }
   if (acao === "desleuco") { $("#uForm").innerHTML = formDesleuco(u); calcDesleuco(); return; }
+  if (acao === "lavagem") { $("#uForm").innerHTML = formLavar(u); calcLavar(); return; }
   if (acao === "cor") { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>Coloração de ' + esc(u.id) + '</h2><p><small>Foto do ' + esc(u.componente) + ' sobre fundo branco, com boa luz e sem reflexo. A foto não vai para a galeria do celular.</small></p><input type="file" id="corArq" accept="image/*" capture="environment" hidden><button class="btn" data-a="corFoto">Tirar a foto</button><div id="corRes"></div></div>'; return; }
   if (acao === "reservar" && !o.reserva) { $("#uForm").innerHTML = formReserva(u); $("#rvPara").focus(); return; }
   if (acao === "corrProd") { abrirProducao(u.coleta); setTimeout(() => { const b = document.querySelector('[data-a="pReabrir"]'); if (b) b.click(); }, 80); return; }
@@ -707,7 +728,16 @@ function calcDesleuco() {
   const dif = a - d, div = dif - f[1];
   r.innerHTML = "Diferença observada <b>" + fmt(dif) + " mL</b> · esperada " + f[1] + ' mL · divergência <span class="chip ' + (Math.abs(div) > 10 ? "al" : "ok") + '">' + (div > 0 ? "+" : "") + fmt(div) + " mL</span>";
 }
-document.addEventListener("input", (ev) => { if (["dlA", "dlD", "dlF"].includes(ev.target.id)) calcDesleuco(); });
+document.addEventListener("input", (ev) => { if (["dlA", "dlD", "dlF"].includes(ev.target.id)) calcDesleuco(); if (["lvA", "lvD"].includes(ev.target.id)) calcLavar(); });
+// lavagem do CH (padronização de 10/12/2026): igual à desleucocitação, sem filtro; o estoque fica com o volume depois
+function formLavar(u) {
+  return '<div class="cx" style="margin-top:12px"><h2>Lavar ' + esc(u.id) + '</h2><div class="grade"><div><label>Volume antes (mL)</label><input type="text" inputmode="decimal" id="lvA" value="' + (u.volume_ml != null ? fmt(u.volume_ml) : "") + '"></div><div><label>Volume depois (mL)</label><input type="text" inputmode="decimal" id="lvD"></div></div><label>Observação <small>opcional</small></label><input type="text" id="lvO" maxlength="300"><p id="lvR"></p>' +
+    '<div class="bts"><button class="btn peq" data-a="lvConf">Registrar</button><button class="btn sec peq" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button></div></div>';
+}
+function calcLavar() {
+  const a = num(($("#lvA") || {}).value), d = num(($("#lvD") || {}).value), r = $("#lvR"); if (!r) return;
+  r.innerHTML = a == null || d == null ? "<small>O estoque fica com o volume depois da lavagem.</small>" : d > a ? '<span class="chip al">O volume depois está maior que o de antes. Confira.</span>' : "Diferença <b>" + fmt(a - d) + " mL</b>";
+}
 document.addEventListener("change", (ev) => { if (ev.target.id === "dlF") calcDesleuco(); if (ev.target.id === "corArq") avaliarCor(ev.target.files[0]); });
 // coloração (5.6): cor média do centro da foto; plasma esperado amarelo (sem tom vermelho nem verde)
 let COR_AV = null;
@@ -1373,7 +1403,7 @@ function etiquetaHtml(u, f, qr) {
 }
 /* ── etiquetas térmicas 100 × 100 mm no modelo aprovado em 26/11/2026 (mesma estrutura da etiqueta do HemoPlusVet, visual CVH, só preto) ── */
 const COD_HEMO = { CH: 11000, CP: 12000, PFC: 13000, CRIO: 14000, PPC: 22000 };
-const codHemo = (u) => { const b = COD_HEMO[u.componente]; if (!b) return ""; const m = /-F(\d)$/.exec(u.id || ""); return String(m ? b + +m[1] : b); };
+const codHemo = (u) => { const b = COD_HEMO[u.componente]; if (!b) return ""; const m = /-[FA](\d)$/.exec(u.id || ""); return String(m ? b + +m[1] : b); };
 const NOME_ETQ = { CH: "CONCENTRADO DE HEMÁCIAS", CP: "CONCENTRADO DE PLAQUETAS", PFC: "PLASMA FRESCO CONGELADO", CRIO: "CRIOPRECIPITADO", PPC: "PLASMA POBRE EM CRIO" };
 const ARMAZ_ETQ = { CH: "2° a 6°", CP: "20° a 24°", PFC: "−18° ou menos", CRIO: "−18° ou menos", PPC: "−18° ou menos" };
 // triagem da etiqueta pela espécie do doador (Plínio, 10/12/2026: bolsa de gato saía com os exames de cão)
@@ -1397,7 +1427,7 @@ function etqPequenaHtml(u, qr) {
     '<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:4px">' + barrasP(u.id, 22) + '<span class="q">' + qr + "</span></div></div>";
 }
 function etqBolsaHtml(u) {
-  const D = u.dados || {}, a = doadorDe(u), doa = doacao(u.coleta) || {}, comp = NOME_ETQ[u.componente] || u.componente, dea = etqTipo(a.tipoSanguineo), dal = etqDal(a.dal);
+  const D = u.dados || {}, a = doadorDe(u), doa = doacao(u.coleta) || {}, comp = nomeHemo(u).toUpperCase(), dea = etqTipo(a.tipoSanguineo), dal = etqDal(a.dal);
   const col = dataHoraBr(String(doa.data || u.data_coleta || "").slice(0, 10) + (doa.hora ? "T" + String(doa.hora).slice(0, 5) : "")), venc = dataHoraBr(String(u.validade || "").slice(0, 10)) + (u.validade ? " 23:59" : "");
   const anti = u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote = doa.lote || "", valB = (() => { const v = String(doa.validade || "").trim(), m = /^(\d{4})-(\d\d)/.exec(v), m2 = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v); return m ? m[2] + "/" + m[1] : m2 ? m2[2] + "/" + m2[3] : v; })();
   const L = (k, v) => "<span>" + esc(k) + (v ? " <b>" + esc(v) + "</b>" : "") + "</span>";
@@ -1405,6 +1435,7 @@ function etqBolsaHtml(u) {
     '<div style="display:flex;align-items:center;gap:8px"><img src="etiqueta-logo.png" alt="CVH" style="height:38px;display:block;flex:none"><div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px"><img src="etiqueta-manguito.png" alt="" style="width:100%;max-width:205px;height:auto;display:block"><b style="font-size:10px;white-space:nowrap">(61) 98237-2772</b></div></div>' +
     '<div class="fino enc" style="font-size:8.6px;line-height:1.2;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 0">' + esc(OBS_BOLSA).replace("NÃO AQUECER", "<b>NÃO AQUECER</b>") + "</div>" +
     '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-end"><div style="display:flex;flex-direction:column;gap:1px">' + barrasEtq(u.id, 20, 2) + '<b style="font-size:11px">' + esc(u.id) + '</b></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px">' + (codHemo(u) ? barrasEtq(codHemo(u), 20, 2) : "") + '<b style="font-size:11px;white-space:nowrap">' + esc(comp) + "</b></div></div>" +
+    (baixoVolume(u) ? '<b style="font-size:10px;text-align:center;border:1.5px solid #000;padding:1px 0;letter-spacing:.02em">' + BAIXO_VOL + "</b>" : "") +
     '<div style="display:grid;grid-template-columns:132px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid #000;padding-top:3px"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:' + (dal ? 22 : 25) + 'px;font-weight:800;line-height:.98">' + esc(dea || "TIPO NÃO INFORMADO").replace(/^(DEA \S+) /, "$1<br>") + "</b>" + (dal ? '<b style="font-size:15px;font-weight:800;line-height:1;border-top:1px solid #000;padding-top:2px">' + esc(dal) + "</b>" : "") + (u.componente === "CH" && htEtq(D) != null ? '<span style="font-size:10px">Hematócrito <b>' + esc(fmt(htEtq(D), 0)) + "%</b></span>" : "") + "</div>" +
     '<div style="text-align:center;display:flex;flex-direction:column;gap:2px;border-left:1px solid #000;padding-left:8px"><b style="font-size:9.5px">Triagem infecciosa não reagente ou negativa</b><span class="fino enc" style="font-size:9.5px;line-height:1.22">' + esc(triagemEtq(u)) + "</span></div></div>" +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="faixa" style="display:flex;align-items:baseline;justify-content:center;gap:5px;padding:2px 0"><span style="font-size:10px;font-weight:800;letter-spacing:.04em">COLETA</span><b style="font-size:14px;font-weight:800">' + esc(col) + '</b></div><div class="faixa" style="display:flex;align-items:baseline;justify-content:center;gap:5px;padding:2px 0"><span style="font-size:10px;font-weight:800;letter-spacing:.04em">VENC.</span><b style="font-size:14px;font-weight:800">' + esc(venc) + "</b></div></div>" +
@@ -1662,25 +1693,27 @@ function dadosBolsaEtq(u) {
   const D = u.dados || {}, a = doadorDe(u), doa = doacao(u.coleta) || {};
   const col = dataHoraBr(String(doa.data || u.data_coleta || "").slice(0, 10) + (doa.hora ? "T" + String(doa.hora).slice(0, 5) : "")), venc = dataHoraBr(String(u.validade || "").slice(0, 10)) + (u.validade ? " 23:59" : "");
   const valB = (() => { const v = String(doa.validade || "").trim(), m = /^(\d{4})-(\d\d)/.exec(v), m2 = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v); return m ? m[2] + "/" + m[1] : m2 ? m2[2] + "/" + m2[3] : v; })();
-  return { a, doa, comp: NOME_ETQ[u.componente] || u.componente, dea: etqTipo(a.tipoSanguineo), dal: etqDal(a.dal), col, venc, valB, anti: u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote: doa.lote || "", ht: u.componente === "CH" && htEtq(D) != null ? fmt(htEtq(D), 0) : "" };
+  return { a, doa, comp: nomeHemo(u).toUpperCase(), baixo: baixoVolume(u), dea: etqTipo(a.tipoSanguineo), dal: etqDal(a.dal), col, venc, valB, anti: u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote: doa.lote || "", ht: u.componente === "CH" && htEtq(D) != null ? fmt(htEtq(D), 0) : "" };
 }
 async function zplBolsa(u, n) {
   const B = dadosBolsaEtq(u), L = await zplImg("etiqueta-logo.png", 400), hc = codHemo(u), mw = 776 - (24 + L.w + 20), M = await zplImg("etiqueta-manguito.png", Math.min(330, mw));
-  const dea = (B.dea || "TIPO NÃO INFORMADO").split(/ (?=POSITIVO|NEGATIVO)/), tam = B.dal ? 50 : 58, d = 12;   // d: tudo 12 pontos abaixo (a Zebra corta ~1 mm no topo)
+  const dea = (B.dea || "TIPO NÃO INFORMADO").split(/ (?=POSITIVO|NEGATIVO)/), tam = B.dal ? (B.baixo ? 44 : 50) : 58, k2 = B.baixo ? 24 : 0, d = 12;   // d: tudo 12 pontos abaixo (a Zebra corta ~1 mm no topo)
   let z = "^XA^CI28^PW800^LL800^LH0,0";
   z += "^FO24,18" + L.gf + "^FS^FO" + (776 - M.w) + ",24" + M.gf + "^FS" + zfb(376, 24 + M.h + 6, 24, 22, 400, 1, "R", "(61) 98237-2772");
   const t = 18 + L.h + 8;   // fim do cabeçalho
   z += zbox(24, t, 752, 2) + zfb(24, t + 8, 20, 18, 752, 5, "C", OBS_BOLSA) + zbox(24, t + 112, 752, 2);
   const y0 = t + 120;   // códigos de barras
-  z += zbar(24, y0, 44, u.id) + zf(24, y0 + 48, 24, 22, u.id) + (hc ? zbar(776 - zbarW(hc), y0, 44, hc) : "") + zfb(376, y0 + 48, 24, 22, 400, 1, "R", B.comp);
-  const y1 = y0 + 78; z += zbox(24, y1, 752, 2);
+  z += zbar(24, y0, 44, u.id) + zf(24, y0 + 48, 24, 22, u.id) + (hc ? zbar(776 - zbarW(hc), y0, 44, hc) : "") + (B.comp.length > 30 ? zfb(236, y0 + 50, 21, 17, 540, 1, "R", B.comp) : zfb(376, y0 + 48, 24, 22, 400, 1, "R", B.comp));
+  let y1 = y0 + 78;
+  if (B.baixo) { z += zbox(24, y1 + 2, 752, 30, 3) + zfb(24, y1 + 8, 20, 19, 752, 1, "C", BAIXO_VOL, 1); y1 += 34; }   // a coluna do tipo encolhe 24 pontos (k2) para caber
+  z += zbox(24, y1, 752, 2);
   const ty = y1 + 10;
   z += dea[1] ? zf(24, ty, tam, tam - 4, dea[0]) + zf(24, ty + tam + 2, tam, tam - 4, dea[1]) : zfb(24, ty, 40, 36, 280, 2, "L", dea[0]);
   let y = ty + (dea[1] ? 2 * tam + 4 : 84);
   if (B.dal) { z += zbox(24, y, 270, 2) + zf(24, y + 6, 38, 34, B.dal); y += 48; }
   if (B.ht) z += zf(24, y + 2, 26, 24, "Hematócrito " + B.ht + "%");
-  z += zbox(312, ty, 2, 188) + zfb(322, ty + 2, 24, 21, 454, 2, "C", "Triagem infecciosa não reagente ou negativa") + zfb(322, ty + 56, 25, 21, 454, 5, "C", triagemEtq(u));
-  const yc = ty + 192;   // coleta e vencimento
+  z += zbox(312, ty, 2, 188 - k2) + zfb(322, ty + 2, 24, 21, 454, 2, "C", "Triagem infecciosa não reagente ou negativa") + zfb(322, ty + 56, 25, 21, 454, 5, "C", triagemEtq(u));
+  const yc = ty + 192 - k2;   // coleta e vencimento
   z += zbox(24, yc, 368, 44) + zfb(24, yc + 8, 32, 30, 368, 1, "C", "COLETA  " + B.col, 1) + zbox(408, yc, 368, 44) + zfb(408, yc + 8, 32, 28, 368, 1, "C", "VENC.  " + B.venc, 1);
   const yv = yc + 54, yf = 800 - 12 - 82;   // dados da bolsa e faixas do rodapé (até 12 pontos da borda)
   const passo = Math.max(28, Math.min(34, Math.floor((yf - 8 - yv - 40) / 3)));
@@ -2008,7 +2041,7 @@ async function abrirCamera(alvo) {
   if (!st.det) { try { st.jq = await carregarJsQR(); } catch (e) { st.jq = null; } try { st.zx = leitorBarras(await carregarZX()); } catch (e) { st.zx = null; } if (!st.jq && !st.zx) { fim(); return toast("Leitor da câmera indisponível agora. Use o leitor de código de barras.", 7000); } }
   const cv = document.createElement("canvas"), c2 = cv.getContext("2d", { willReadFrequently: true });
   const achou = (txt) => {
-    const k = String(txt).trim(); if (st.ult[k] && Date.now() - st.ult[k] < 2500) return; st.ult[k] = Date.now();
+    const k = String(txt).trim().replace(/(\d{1,5}-\d [A-Z]{2,4})-F(\d+)/i, '$1-A$2'); if (st.ult[k] && Date.now() - st.ult[k] < 2500) return; st.ult[k] = Date.now();
     if (S.lerPara) { const cb = S.lerPara; S.lerPara = null; fim(); return cb(k); }
     const fl = cx.querySelector(".flash"); fl.classList.add("on"); setTimeout(() => fl.classList.remove("on"), 60); if (navigator.vibrate) navigator.vibrate(50);
     if (continua()) { lido(k); $("#camEl").insertAdjacentHTML("afterbegin", "<div>" + esc(k) + "</div>"); } else { fim(); lido(k); }
@@ -2174,6 +2207,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "escTirar") { if (confirm("Tirar a foto do escalímetro desta validação?")) salvarValMicro(v, { tirarEscal: true }); return; }
   if (a === "microAbrir") { const u = S.uni.find((x) => x.id === S.uniAberta); if (u) { $("#uForm").innerHTML = formMicro(u); $("#miCom").focus(); } return; }
   if (a === "miConf") return salvarMicro();
+  if (a === "lvConf") { const a1 = num($("#lvA").value), d1 = num($("#lvD").value); if (a1 == null || d1 == null) return toast("Informe os volumes antes e depois."); if (d1 > a1) return toast("O volume depois está maior que o de antes. Confira."); return acaoUnidade("lavar", { volAntes: a1, volDepois: d1, obs: $("#lvO").value }); }
   if (a === "dlConf") { const u = S.uni.find((x) => x.id === S.uniAberta); return acaoUnidade("desleucocitar", { filtro: $("#dlF").value, volAntes: num($("#dlA").value), volDepois: num($("#dlD").value) }); }
   if (a === "corFoto") { const f = $("#corArq"); if (f) { f.value = ""; f.click(); } return; }
   if (a === "corSalvar") { if (!COR_AV) return; const o = { foto: COR_AV.b64, resultado: COR_AV.resultado, motivo: COR_AV.motivo, cor: COR_AV.cor }; COR_AV = null; return acaoUnidade("coloracao", o); }
