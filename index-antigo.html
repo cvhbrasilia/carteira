@@ -850,7 +850,7 @@ window.CVH_CONTINGENCIA = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261211025701">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261211030327">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2232,7 +2232,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261211025701';
+  var VERSAO = '20261211030327';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -11688,12 +11688,17 @@ async function docPdfBytes(box, titulo) {
   // imagens do documento (manguito, logo) viram dados dentro da página antes do desenho
   for (const im of box.querySelectorAll('img')) { if (!im.getAttribute('src') || /^data:/.test(im.src)) continue;
     try { const b = await (await fetch(im.src)).blob(); im.src = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(b); }); await im.decode().catch(() => {}); } catch (_) {} }
+  const mgCache = {};
   for (const el of P) {
     const tbEl = comTb(el) && fundo, desenhar = () => tbEl ? htmlToImage.toPng(el, opT) : htmlToImage.toJpeg(el, op);
+    // manguito desenhado direto no PDF, como o timbrado (Plínio, 11/12/2026: no iPhone a imagem não entrava na folha A4)
+    const r0 = el.getBoundingClientRect(), k = 595.28 / (r0.width || 794), MG = [...el.querySelectorAll('img.mg')].filter(im => /^data:image\/png/.test(im.src)).map(im => { const r = im.getBoundingClientRect(); im.style.visibility = 'hidden'; return { src: im.src, x: r.left - r0.left, y: r.top - r0.top, w: r.width, h: r.height }; }).filter(m => m.w > 0 && m.h > 0);
     for (let i = 0; i < 2; i++) { try { await desenhar(); } catch (_) {} }   // passagens antes da final: no Safari as imagens só entram depois
     const url = await desenhar(), pg = pdf.addPage([595.28, 841.89]);
     if (tbEl) { pg.drawImage(fundo, { x: 0, y: 0, width: 595.28, height: 841.89 }); pg.drawImage(await pdf.embedPng(bytesDeUrl(url)), { x: 0, y: 0, width: 595.28, height: 841.89 }); }
     else pg.drawImage(await pdf.embedJpg(bytesDeUrl(url)), { x: 0, y: 0, width: 595.28, height: 841.89 });
+    for (const m of MG) { try { const img = mgCache[m.src] || (mgCache[m.src] = await pdf.embedPng(bytesDeUrl(m.src))); pg.drawImage(img, { x: m.x * k, y: 841.89 - (m.y + m.h) * k, width: m.w * k, height: m.h * k }); } catch (_) {} }
+    el.querySelectorAll('img.mg').forEach(im => { im.style.visibility = ''; });
   }
   pdf.setTitle(titulo); return pdf.save();
 }
@@ -11747,7 +11752,7 @@ function fxEntregaCard(a, rm) {
 // PDF do termo recebido guardado na OS (A4, com o timbrado) e a via impressa da DEA+
 async function fxEntregaPdf(a, impresso) {
   const doc = await api('fxEntregaDoc', E.sessao, a.id), html = CVH_TERMO_ENTREGA.html(doc, { banco: entregaBanco(), impresso: !!impresso });
-  await fxDocPdfGuardar(a, html, 'Termo de entrega ' + (a.paciente || doc.animal.nome || ''), 'entrega', { pdfDe: (doc.recebido || {}).em || (impresso ? 'impresso' : ''), pdfV: 7 });
+  await fxDocPdfGuardar(a, html, 'Termo de entrega ' + (a.paciente || doc.animal.nome || ''), 'entrega', { pdfDe: (doc.recebido || {}).em || (impresso ? 'impresso' : ''), pdfV: 8 });
   return doc;
 }
 async function fxVerArquivo(id, nome, op) {
@@ -12088,7 +12093,7 @@ async function telaFx(id) {
       await api('fxAtArquivo', E.sessao, id, { b64, nome: 'Requisição ' + (a.paciente || '') + (/\.pdf$/i.test(f.name || '') ? '.pdf' : '.jpg'), mime: f.type, tipo: 'requisicao' }); toast('Requisição guardada no registro.', 4000); } catch (er) { toast(er.message, 6000); } telaFx(id); }; }
   // requisição assinada pelo link: o PDF no padrão dos documentos do CVH vai sozinho para os arquivos da OS
   { const en = d.entrega || {}, rmE = (E.fxR || {}).remessa, recE = en.recebido || (rmE && rmE.recebida_em && /intensivet/i.test(rmE.destino || '') ? { em: rmE.recebida_em } : null);
-    if (d.liberadaFx && entregaBanco() === 'cvh' && recE && (en.pdfDe !== recE.em || en.pdfV !== 7) && !(E.fxEntPdf || {})[a.id]) { (E.fxEntPdf = E.fxEntPdf || {})[a.id] = 1; fxEntregaPdf(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => { delete E.fxEntPdf[a.id]; }); } }
+    if (d.liberadaFx && entregaBanco() === 'cvh' && recE && (en.pdfDe !== recE.em || en.pdfV !== 8) && !(E.fxEntPdf || {})[a.id]) { (E.fxEntPdf = E.fxEntPdf || {})[a.id] = 1; fxEntregaPdf(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => { delete E.fxEntPdf[a.id]; }); } }
   const tf = d.termoFx; if (tf && tf.resp && tf.resp.em && tf.vet && tf.vet.em && (!tf.pdf || tf.pdfV !== 2) && !(E.fxTermoPdf || {})[a.id]) { (E.fxTermoPdf = E.fxTermoPdf || {})[a.id] = 1; fxDocPdfGuardar(a, fxTermoHtml(a), 'Termo de responsabilidade ' + (P.nome || a.paciente || ''), 'termo').then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(e => { delete E.fxTermoPdf[a.id]; toast('Não consegui gerar o PDF do termo: ' + e.message, 7000); }); }
   if (rq.assinadoEm && (!rq.pdf || (+rq.pdfV || 1) < 4) && !(E.fxReqPdf || {})[a.id]) { (E.fxReqPdf = E.fxReqPdf || {})[a.id] = 1; fxReqPdfGuardar(a).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(e => { delete E.fxReqPdf[a.id]; toast('Não consegui gerar o PDF da requisição: ' + e.message, 7000); }); }
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); }; drop.ondragleave = () => drop.classList.remove('on'); drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); enviar([...e.dataTransfer.files]); };
