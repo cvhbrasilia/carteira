@@ -854,7 +854,7 @@ const VV_CSS = '<style>.vv-mapa{height:calc(100vh - 300px);min-height:420px;bord
   '@keyframes vvPulso{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.6);opacity:0}}' +
   '.vv-p{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 13px/1 var(--f,sans-serif);border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}.vv-p.pendente{background:#fff;color:#123B40;border-color:#B8CBC5}.vv-p.em_deslocamento{background:#B43E49;color:#fff}.vv-p.no_local{background:#5E8C86;color:#0E2C30}.vv-p.concluido{background:#5E7D4F;color:#fff}' +
   '.vv-b{width:34px;height:34px;border-radius:10px;background:#123B40;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}.vv-b svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
-  '.vv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:12px}.vv-c{background:#fff;border:1px solid #E2D6C8;border-radius:16px;padding:12px 14px;text-align:left;font:inherit;cursor:pointer;display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:center}' +
+  '.vv-bat{font-weight:700;color:inherit}.vv-bat.baixa{color:#B43E49}.vv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:12px}.vv-c{background:#fff;border:1px solid #E2D6C8;border-radius:16px;padding:12px 14px;text-align:left;font:inherit;cursor:pointer;display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:center}' +
   '.vv-c.on{border-color:#B43E49;box-shadow:0 0 0 2px rgba(180,62,73,.25)}.vv-c i{width:42px;height:42px;border-radius:50%;background:#B43E49;display:flex;align-items:center;justify-content:center}.vv-c i svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.vv-c.fora i{background:#B8CBC5}' +
   '.vv-c b{display:block;color:#123B40;font-size:15px}.vv-c span{display:block;font-size:13px;color:#2b211c;margin-top:2px}.vv-c small{display:block;font-size:12px;color:#8a6a52;margin-top:2px}.vv-c em{font-style:normal;font-weight:800;color:#B43E49}' +
   '.vv-leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 2px 0;font-size:12px;color:#6b5a52}.vv-leg span{display:inline-flex;align-items:center;gap:6px}.vv-leg i{width:12px;height:12px;border-radius:50%;display:inline-block}.leaflet-container{font-family:var(--f,sans-serif)}</style>';
@@ -867,6 +867,15 @@ function vvCarregarLeaflet() {
   if (window.L && L.map) return Promise.resolve();
   if (!document.getElementById("vvCss")) { const l = document.createElement("link"); l.id = "vvCss"; l.rel = "stylesheet"; l.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(l); }
   return new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; sc.onload = ok; sc.onerror = () => erro(new Error("Não consegui abrir o mapa. Confira a internet.")); document.head.appendChild(sc); });
+}
+// mapa vetorial (Plínio, 10/12/2026): as ruas são desenhadas no próprio aparelho pela MapLibre, então o zoom fica liso, sem a tela bege
+const vvScript = (src) => new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = erro; document.head.appendChild(sc); });
+async function vvCarregarVetor() {
+  if (window.maplibregl && L.maplibreGL) return true;
+  if (!document.getElementById("vvCssGl")) { const l = document.createElement("link"); l.id = "vvCssGl"; l.rel = "stylesheet"; l.href = "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css"; document.head.appendChild(l); }
+  const tempo = new Promise((_, erro) => setTimeout(() => erro(new Error("demorou")), 10000));
+  await Promise.race([(async () => { if (!window.maplibregl) await vvScript("https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"); if (!L.maplibreGL) await vvScript("https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"); })(), tempo]);
+  return !!(window.maplibregl && L.maplibreGL);
 }
 async function vvIniciar() {
   vvParar(); const el = $("#vvMapa"); if (!el) return;
@@ -885,7 +894,11 @@ async function vvIniciar() {
   // ruas pela MapTiler (mais rápida, com a chave do CVH); sem a chave, pelo servidor gratuito do OpenStreetMap (Plínio, 10/12/2026)
   let ch = ""; try { ch = await trp("trpMapaChave"); } catch (_) {}
   if (!VV.mapa) return;
-  if (ch) L.tileLayer("https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=" + encodeURIComponent(ch), { maxZoom: 20, attribution: "© MapTiler © OpenStreetMap", keepBuffer: 4, updateWhenZooming: false, crossOrigin: true }).addTo(VV.mapa);
+  let vetor = false; if (ch) { try { vetor = await vvCarregarVetor(); } catch (_) { vetor = false; } }
+  if (!VV.mapa) return;
+  if (vetor) { try { L.maplibreGL({ style: "https://api.maptiler.com/maps/streets-v2/style.json?key=" + encodeURIComponent(ch), attribution: "© MapTiler © OpenStreetMap" }).addTo(VV.mapa); } catch (_) { vetor = false; } }
+  // sem a MapLibre (internet ruim ou aparelho sem suporte): as ruas em imagens da MapTiler
+  if (ch && !vetor) L.tileLayer("https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=" + encodeURIComponent(ch), { maxZoom: 20, attribution: "© MapTiler © OpenStreetMap", keepBuffer: 4, updateWhenZooming: false, crossOrigin: true }).addTo(VV.mapa);
   else L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", keepBuffer: 4, updateWhenZooming: false }).addTo(VV.mapa);
   // posição a cada 2 segundos; com a aba escondida, para de perguntar e volta na hora ao reaparecer
   await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 2000); VV.tique = setInterval(vvCartoes, 1000);
@@ -957,7 +970,7 @@ function vvCartoes() {
     else if (a && a.status === "no_local") st = "No local: <em>" + esc(a.nome) + "</em>" + (a.chegada_em ? " desde " + hm(a.chegada_em) : "");
     else st = m.expediente ? "Em expediente, sem deslocamento agora" : "Fora do expediente";
     const pend = D.paradas.filter((x) => x.motoboy === m.token && x.status === "pendente").length;
-    return '<button class="vv-c' + (VV.seguir === m.token ? " on" : "") + (m.expediente ? "" : " fora") + '" data-a="vvSeguir" data-v="' + esc(m.token) + '"><i>' + VV_MOTO + "</i><div><b>" + esc(m.nome || "Motoboy") + "</b><span>" + st + "</span>" + (extra ? "<small>" + extra + "</small>" : "") + "<small>" + (p && p[2] ? "Localização " + ha(p[2]) : "Sem localização ainda") + (pend ? " · " + pend + (pend === 1 ? " parada pendente" : " paradas pendentes") : "") + "</small></div></button>"; }).join("") : '<p class="nota">Nenhum motoboy ativo.</p>';
+    return '<button class="vv-c' + (VV.seguir === m.token ? " on" : "") + (m.expediente ? "" : " fora") + '" data-a="vvSeguir" data-v="' + esc(m.token) + '"><i>' + VV_MOTO + "</i><div><b>" + esc(m.nome || "Motoboy") + "</b><span>" + st + "</span>" + (extra ? "<small>" + extra + "</small>" : "") + "<small>" + (p && p[2] ? "Localização " + ha(p[2]) : "Sem localização ainda") + (pend ? " · " + pend + (pend === 1 ? " parada pendente" : " paradas pendentes") : "") + (m.bateria ? ' · <b class="vv-bat' + (m.bateria.pct <= 20 && !m.bateria.carregando ? " baixa" : "") + '">Bateria ' + m.bateria.pct + "%" + (m.bateria.carregando ? " carregando" : "") + "</b>" : "") + "</small></div></button>"; }).join("") : '<p class="nota">Nenhum motoboy ativo.</p>';
   const at = $("#vvAt"); if (at) at.textContent = "Atualiza sozinho a cada poucos segundos" + (VV.seguir ? " · seguindo " + esc((D.motoboys.find((m) => m.token === VV.seguir) || {}).nome || "") : "");
 }
 
