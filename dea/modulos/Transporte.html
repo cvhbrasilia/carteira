@@ -896,11 +896,17 @@ async function vvIniciar() {
   if (!VV.mapa) return;
   let vetor = false; if (ch) { try { vetor = await vvCarregarVetor(); } catch (_) { vetor = false; } }
   if (!VV.mapa) return;
-  if (vetor) { try { L.maplibreGL({ style: "https://api.maptiler.com/maps/streets-v2/style.json?key=" + encodeURIComponent(ch), attribution: "© MapTiler © OpenStreetMap" }).addTo(VV.mapa); } catch (_) { vetor = false; } }
-  // sem a MapLibre (internet ruim ou aparelho sem suporte): as ruas em imagens da MapTiler
-  if (ch && !vetor) L.tileLayer("https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=" + encodeURIComponent(ch), { maxZoom: 20, attribution: "© MapTiler © OpenStreetMap", keepBuffer: 4, updateWhenZooming: false, crossOrigin: true }).addTo(VV.mapa);
-  // sem a chave: o servidor gratuito do OpenStreetMap (antes este caía também com o mapa vetorial e ficava por cima dele, com a tela bege no zoom)
-  else if (!ch) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", keepBuffer: 4, updateWhenZooming: false }).addTo(VV.mapa);
+  // ruas: vetorial da MapTiler; se não desenhar em 6 segundos (aparelho sem suporte, rede, chave), troca sozinho pelas ruas em imagens da MapTiler;
+  // e se as imagens da MapTiler falharem, pelo servidor do OpenStreetMap. A tela nunca fica vazia (Plínio, 10/12/2026: no iPhone o vetorial ficou em branco)
+  const osm = () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", keepBuffer: 4, updateWhenZooming: false }).addTo(VV.mapa);
+  const imagens = () => { if (!VV.mapa) return; let ok = 0, erro = 0; const t = L.tileLayer("https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=" + encodeURIComponent(ch), { tileSize: 512, zoomOffset: -1, maxZoom: 20, attribution: "© MapTiler © OpenStreetMap", keepBuffer: 4, updateWhenZooming: false, crossOrigin: true }).addTo(VV.mapa);
+    t.on("tileload", () => { ok++; }); t.on("tileerror", () => { if (++erro >= 3 && !ok && VV.mapa) { VV.mapa.removeLayer(t); osm(); } }); };
+  if (vetor) { try { const gl = L.maplibreGL({ style: "https://api.maptiler.com/maps/streets-v2/style.json?key=" + encodeURIComponent(ch), attribution: "© MapTiler © OpenStreetMap" }).addTo(VV.mapa), mgl = gl.getMaplibreMap && gl.getMaplibreMap();
+      let desenhou = false, trocou = false; const trocar = () => { if (desenhou || trocou || !VV.mapa) return; trocou = true; try { VV.mapa.removeLayer(gl); } catch (_) {} imagens(); };
+      if (mgl) { mgl.on("idle", () => { desenhou = true; }); mgl.on("error", () => { if (!desenhou) trocar(); }); } setTimeout(trocar, 6000);
+    } catch (_) { vetor = false; } }
+  if (ch && !vetor) imagens();
+  else if (!ch) osm();
   if (vetor) VV.mapa.getContainer().style.background = "#F4EAF4";
   // posição a cada 2 segundos; com a aba escondida, para de perguntar e volta na hora ao reaparecer
   await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 2000); VV.tique = setInterval(vvCartoes, 1000);
