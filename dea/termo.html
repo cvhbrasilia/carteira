@@ -61,7 +61,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261211230618';
+  var VERSAO = '20261211233114';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -649,13 +649,14 @@ function parseRuns(s){const out=[];let b=false,i=false,buf='';const flush=()=>{i
 const R=(...parts)=>parts.flatMap(p=>typeof p==='string'?parseRuns(p):[p]);
 const FILL=(v,ph)=>v?{t:String(v),f:1}:{t:ph,ph:1};
 function speciesSet(animais){const s=new Set((animais||[]).filter(a=>a.nome).map(a=>a.esp));return s.size?s:new Set(['cao','gato']);}
-function animalLines(a){const esp=a.esp==='gato'?'Gato':'Cão';const sexo=a.sexo==='M'?'macho':a.sexo==='F'?'fêmea':'';
+function animalLines(a){if(a.branco)return['Espécie '+(a.esp==='gato'?'gato':'cão')+'    Sexo (  ) M  (  ) F','Raça _______________________','Idade ________  Peso ________ kg','Microchip __________________'];const esp=a.esp==='gato'?'Gato':'Cão';const sexo=a.sexo==='M'?'macho':a.sexo==='F'?'fêmea':'';
   const l1=[esp,a.raca,sexo].filter(Boolean).join(', ');const nb=/^\d{4}-\d{2}-\d{2}$/.test(a.nasc||'')?a.nasc.split('-').reverse().join('/'):'';const l2=nb?`Nascimento ${nb}${a.idade!==''&&a.idade!=null?` (${a.idade} ${String(a.idade)==='1'?'ano':'anos'})`:''}`:a.idade?`${a.idade} ${String(a.idade)==='1'?'ano':'anos'}`:'';const l0=String(a.pedigree||'').trim()?'Pedigree '+String(a.pedigree).trim():'';return[l0,l1,l2].filter(Boolean);}
 function enderecoTxt(r){if(r.end&&!r.cep)return r.end;const p=[[r.logradouro,r.numero].filter(Boolean).join(', '),r.complemento,r.bairro,[r.cidade,r.uf].filter(Boolean).join(', '),r.cep?'CEP '+r.cep:''].filter(Boolean);return p.join(', ');}
 
 function model(t){
   const r=t.resp||{},an=(t.animais||[]).filter(a=>a.nome),sp=speciesSet(t.animais),cao=sp.has('cao'),gato=sp.has('gato'),rs=t.rsp||null,aj=t.ajustes||{},vc=!!aj.vacinaCartao,extra=String(aj.extra||'').trim();
   const B=[];const end=enderecoTxt(r);
+  if(t.contingencia)B.push({k:'alerta',t:'CONTINGÊNCIA. Usar somente quando o sistema estiver indisponível. Preencher à mão e registrar no sistema assim que ele voltar, anexando esta via.'});
   B.push({k:'p',r:R('Eu, ',FILL(r.nome,'nome do responsável'),', CPF ',FILL(r.cpf,'000.000.000-00'),', residente em ',FILL(end,'endereço'),', telefone ',FILL(r.tel,'(00) 0 0000-0000'),', e-mail ',FILL(r.email,'e-mail'),', aceito participar do Clube de Doadores de Sangue do **CVH (Centro Veterinário de Hemoterapia)**, com sede em Taguatinga Norte, Brasília, DF, com a doação de sangue do(s) animal(is) relacionado(s) abaixo.')});
   B.push(an.length?{k:'animals',list:an}:{k:'pending',t:'Os animais doadores aparecem aqui.'});
   B.push({k:'p',r:R('Estou ciente de que a doação de sangue é **voluntária**, que ocorrerá em **intervalos mínimos de 3 (três) meses** e que posso me retirar do banco de doadores a qualquer momento, com o compromisso de **informar o CVH com antecedência mínima de 15 (quinze) dias**. Também tenho conhecimento de que o meu animal pode ser desligado do banco de sangue a qualquer momento, em caso de doença ou caso não haja mais necessidade de doação por parte do banco de sangue.')});
@@ -695,7 +696,7 @@ function model(t){
   B.push({k:'p',sm:1,r:R('**Observação 2.** As vacinas serão aplicadas apenas na sede do CVH, e os exames serão limitados a 1 (uma) avaliação geral (hemograma e bioquímica) dentro de cada intervalo. Será concedido desconto de 5% sobre o valor dos demais exames para os doadores do Clube.')});
   if(extra){B.push({k:'h2',t:'Condições adicionais acordadas'});extra.split(/\n+/).forEach(l=>B.push({k:'p',r:[{t:l.trim()}]}));B.push({k:'p',sm:1,r:R('Estas condições foram acordadas entre as partes e prevalecem sobre o texto padrão deste termo naquilo em que forem diferentes.')});}
   B.push({k:'h2',t:'Uso de imagem'});
-  if(!rs)B.push({k:'pending',t:'A escolha é feita pelo responsável no momento da assinatura.'});
+  if(!rs)B.push({k:'pending',t:t.contingencia?'Marque uma das opções abaixo.':'A escolha é feita pelo responsável no momento da assinatura.'});
   B.push({k:'imgopts',sel:rs?rs.img:null,items:[
     {key:'total',r:R('Autorizo o uso da minha imagem e da imagem do doador nas redes sociais ou em qualquer outro tipo de mídia, desde que tenha como finalidade a divulgação do processo de doação de sangue ou a captação de doadores.')},
     {key:'animal',r:R('Autorizo apenas o uso da imagem do meu animal, nas redes sociais ou em qualquer outro tipo de mídia, desde que tenha como finalidade a divulgação do processo de doação de sangue ou a captação de doadores.')},
@@ -703,12 +704,13 @@ function model(t){
   B.push({k:'h2',t:'Confidencialidade dos dados'});
   B.push({k:'p',r:R('Declaramos que todas as informações deste termo são sigilosas e não serão utilizadas para nenhum outro fim além do cadastro em nosso banco de dados, para garantir a segurança transfusional de nossos pacientes. A rastreabilidade das informações relacionadas aos doadores é de extrema importância em casos de soroconversão* dos pacientes atendidos pelo CVH. Ao assinar este termo, o responsável autoriza o armazenamento dos seus dados em nossos cadastros para contato futuro ou nova coleta de amostras dos doadores, caso seja necessário.')});
   B.push({k:'p',xs:1,r:R('*Soroconversão ocorre quando um paciente com sorologia não reagente antes da transfusão, comprovada por exames, passa a apresentar resultado positivo após a transfusão para doenças que podem ser transmitidas pelo sangue, como babesiose, erliquiose, leishmaniose, anaplasmose, dirofilariose e borreliose em cães, e FIV e FeLV em gatos.')});
-  B.push({k:'final',decl:[R('Afirmo que conheço os critérios para inclusão do animal como doador no banco de sangue e que recebi todas as informações sobre o procedimento de coleta de sangue.'),R('As partes reconhecem como válida a assinatura eletrônica deste termo, nos termos do art. 10, §2º, da Medida Provisória nº 2.200-2/2001, com o mesmo efeito da assinatura em papel.')],sigs:sigData(t)});
+  B.push({k:'final',decl:(t.contingencia?(d=>[d[0],R('Brasília, DF, ______ de ______________________ de __________.')]):(d=>d))([R('Afirmo que conheço os critérios para inclusão do animal como doador no banco de sangue e que recebi todas as informações sobre o procedimento de coleta de sangue.'),R('As partes reconhecem como válida a assinatura eletrônica deste termo, nos termos do art. 10, §2º, da Medida Provisória nº 2.200-2/2001, com o mesmo efeito da assinatura em papel.')]),sigs:sigData(t)});
   if(t.cvh&&t.cvh.at)B.push({k:'audit',rows:auditRows(t)});
   return B;
 }
 function sigData(t){
   const r=t.resp||{},c=t.cvh||{},rs=t.rsp||null;
+  if(t.contingencia)return[{name:'Nome ________________________________',role:'Responsável pelo(s) animal(is)\nCPF ________________________'},{name:'Nome ________________________________',role:'Médico veterinário · CRMV-DF ____________\nCVH, Centro Veterinário de Hemoterapia'}];
   return[
     {sig:rs&&rs.sig,name:r.nome||'Responsável pelo(s) animal(is)',role:'Responsável pelo(s) animal(is)'+(r.cpf?`, CPF ${r.cpf}`:''),
      stamp:rs?[`Assinado eletronicamente por ${r.nome}`,`Responsável, CPF ${r.cpf}`,`em ${dataHora(rs.at)}`,`Código de verificação ${codigo(t.h2)}`]:null},
@@ -726,6 +728,7 @@ function blockHTML(b,o){
   switch(b.k){
   case'p':return`<p class="${b.sm?'obs':''}${b.xs?' foot':''}">${runsHTML(b.r)}</p>`;
   case'pending':return`<p class="pending">${esc(b.t)}</p>`;
+  case'alerta':return`<p class="pending">${esc(b.t)}</p>`;
   case'h2':return`<h2>${esc(b.t)}</h2>`;
   case'animals':return`<div class="animals">${b.list.map(a=>`<div class="animal"><div class="an">${esc(a.nome)}</div><div class="ad">${animalLines(a).map(esc).join('<br>')}</div></div>`).join('')}</div>`;
   case'rail':return`<ol class="rail">${b.items.map(it=>`<li class="${it.callout?'callout':''}">${runsHTML(it.r)}${it.after?blocksHTML(it.after,o):''}</li>`).join('')}</ol>`;
@@ -842,6 +845,7 @@ function layout(t,kind,smartH){
     switch(b.k){
     case'p':{const sz=b.xs?G.xs:b.sm?G.sm:fs;para(b.r,x,w,sz,b.xs?COL.muted:b.sm?COL.soft:COL.ink);break;}
     case'pending':{const sz=G.sm;para([{t:b.t,i:1}],x,w,sz,COL.warn,.4);break;}
+    case'alerta':{const sz=G.sm,lh2=LH(sz),ls=wrap([{t:b.t}],w-6,sz),bh=ls.length*lh2+4;ensure(bh+2);pdf.rrect(x,y,w,bh,1.6,null,COL.red,.35);y+=2;drawLines(ls,x+3,sz,COL.ink,lh2,w-6);y+=2+lh*.6;break;}
     case'h2':h2(b.t,x,w);break;
     case'animals':{const cols=S?1:3,gap=3,cwid=(w-gap*(cols-1))/cols,pd=2.4,nsz=fs*1.05,dsz=fs*.86;
       for(let i=0;i<b.list.length;i+=cols){const row=b.list.slice(i,i+cols);
@@ -876,7 +880,7 @@ function layout(t,kind,smartH){
     case'final':{const declL=b.decl.map(d=>wrap(d,w,fs));const sigH=S?66:48;let need=LH(fs*1.12)*3+declL.reduce((a,l)=>a+l.length*lh+lh*.55,0)+sigH*(S?2:1);
       ensure(Math.min(need,G.bottom-G.top));h2('Declaração e assinaturas',x,w);declL.forEach(l=>{drawLines(l,x,fs,COL.ink,lh,w);y+=lh*.55;});y+=lh*.4;
       const gap=8,cw=S?w:(w-gap)/2;
-      const drawSig=(s,sx,yy)=>{const ah=S?20:17;if(s.sig)pdf.sig(s.sig,sx,yy,cw,ah-1,COL.sig);else{const tx='aguardando assinatura',sz=fs*.8;pdf.text(tx,sx+(cw-tw(tx,'i',sz))/2,yy+ah/2+1,'i',sz,COL.ph);}
+      const drawSig=(s,sx,yy)=>{const ah=S?20:17;if(s.sig)pdf.sig(s.sig,sx,yy,cw,ah-1,COL.sig);else if(!t.contingencia){const tx='aguardando assinatura',sz=fs*.8;pdf.text(tx,sx+(cw-tw(tx,'i',sz))/2,yy+ah/2+1,'i',sz,COL.ph);}
         yy+=ah;pdf.line(sx,yy,sx+cw,yy,COL.vinho,.35);yy+=1.6;
         const nsz=fs*.95;pdf.text(s.name,sx,base(yy,nsz),'b',nsz,COL.vinho);yy+=LH(nsz);
         const rsz=fs*.78;for(const l of s.role.split('\n')){pdf.text(l,sx,base(yy,rsz),'r',rsz,COL.muted);yy+=LH(rsz);}
@@ -1313,7 +1317,12 @@ async function lookupCep(cep){const msg=$('#cepMsg');if(msg)msg.textContent='Bus
   if(msg)msg.textContent='Endereço encontrado. Complete o número.';$('#rnum')?.focus();refreshPreview();}
 
 
-(async function init(){render();
+// TCLE em branco para a contingência (Plínio, 11/12/2026): o painel abre esta página escondida com ?contingencia=cao|gato e pede o PDF de impressão
+const CONTING=(new URLSearchParams(location.search).get('contingencia')||'').replace(/[^a-z]/g,'');
+function termoContingencia(esp){const L='____________________________________';const an=[1,2,3].map(()=>({branco:1,nome:'Nome __________________',esp:esp==='gato'?'gato':'cao'}));
+  return{v:TERM_VERSION,contingencia:1,resp:{nome:L,cpf:'____________________',end:L+'__________________',tel:'____________________',email:'______________________________'},animais:an,ajustes:{vacinaCartao:false,extra:''},cvh:{}};}
+window.CVH_TCLE_CONTINGENCIA=(esp)=>renderPDF(termoContingencia(esp),'impressao');
+(async function init(){if(CONTING)return;render();
   const t=await tokenFromURL();
   if(t){S.token=t.toUpperCase();try{const res=await API.getPublic(S.token);S.opened=new Date().toISOString();if(res.status==='preencher'){const b=blankDraft(),d=res.draft||{};S.draft={resp:Object.assign(b.resp,d.resp||{}),animais:(d.animais||[]).length?d.animais.map(a=>Object.assign(blankAnimal(),a)):[blankAnimal()],ajustes:Object.assign(b.ajustes,d.ajustes||{})};S.view='fill';}
     else if(res.status==='preenchido'){S.fillNome=res.nome||'';S.view='filldone';}
@@ -1741,7 +1750,7 @@ window.CVH_TERMO_ENTREGA = {
     const logo = dea ? 'dea-horizontal.png' : 'dea-horizontal.png';
     return '<div class="req-pdf te' + (cel ? ' cel' : '') + (imp ? ' sem-tb' : '') + '"><style>.req-pdf{width:794px;height:1123px;position:relative;background-color:#fff;background-size:100% 100%;background-position:center;background-repeat:no-repeat;box-sizing:border-box}.rq-c{position:absolute;left:66px;right:66px;top:' + (imp && dea ? 46 : 58) + 'px;bottom:' + (imp && dea ? 46 : 150) + 'px;display:flex;flex-direction:column}' +
       // cabeçalho (Plínio, 10/12/2026): logo à esquerda e o número da liberação no alto, à direita; o manguito vem depois de "hemocomponentes", sem encostar, até a margem direita
-      '.te-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:' + (cel ? 14 : imp ? 10 : 70) + 'px}.te-cab img.lg{display:block;width:' + (cel ? 170 : 190) + 'px;height:auto}' +
+      '.te-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:' + (cel ? 14 : imp && dea ? 10 : 70) + 'px}.te-cab img.lg{display:block;width:' + (cel ? 170 : 190) + 'px;height:auto}' +
       '.te-top{margin-bottom:6px}.te-top h1{font-size:' + (cel ? 22 : 24) + 'px;line-height:1.15;color:' + cor2 + ';margin:0}.te-l2{display:flex;align-items:flex-start}.te-l2>span{flex:none}.te-top img.mg{flex:1 1 0;min-width:0;width:100%;height:auto;display:block;margin:' + (cel ? 6 : 8) + 'px 0 0 16px}' +
       '.te-num{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:' + cor + ';font-weight:700;text-align:right;margin-left:auto}.te-num b{font-size:14px;letter-spacing:0;color:' + cor2 + ';text-transform:none;display:block}' +
       (cel ? '.req-pdf.cel{width:430px;height:auto}.cel .rq-c{position:static;padding:22px 18px 18px}' : '') + '</style>' + css + '<div class="rq-c">' +
@@ -1771,17 +1780,27 @@ window.CVH_CONTINGENCIA = {
     const dea = b === 'dea', B = window.CVH_TERMO_ENTREGA.bancos[dea ? 'dea' : 'cvh'], cor = dea ? '#7E287F' : '#7E287F', cor2 = dea ? '#4B1650' : '#7E287F', fundo = dea ? '#F6EEF6' : '#F7EAF7', rotC = dea ? '#8A4F8B' : '#A83FA4';
     const css = '<style>.req-pdf{width:794px;height:1123px;position:relative;background:#fff;box-sizing:border-box}.rq-c{position:absolute;left:66px;right:66px;top:' + (dea ? 46 : 58) + 'px;bottom:' + (dea ? 46 : 150) + 'px;display:flex;flex-direction:column}' +
       '.ct{color:#2B1C2B;font-family:Calibri,Carlito,"Segoe UI",system-ui,"Proza Libre",Georgia,serif}.ct h1{font-size:24px;color:' + cor2 + ';margin:0 0 6px}.ct .ct-al{border:1.5px solid ' + cor + ';border-radius:10px;padding:6px 12px;font-size:11px;line-height:1.45;margin-bottom:8px;text-align:justify}.ct .ct-al b{color:' + cor + '}' +
-      '.ct .rq-sec{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:' + cor + ';font-weight:700;margin:8px 0 4px}.ct .ct-b{background:' + fundo + ';border-radius:10px;padding:6px 12px}' +
+      '.ct .rq-sec{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:' + cor + ';font-weight:700;margin:5px 0 3px}.ct .ct-b{background:' + fundo + ';border-radius:10px;padding:4px 12px}' +
       '.ct .ct-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 14px}.ct .ct-g+.ct-g{margin-top:4px}.ct .w2{grid-column:span 2}.ct .w3{grid-column:1/-1}' +
       '.ct .ct-f span{display:block;font-size:9px;letter-spacing:.05em;text-transform:uppercase;color:' + rotC + ';font-weight:700}.ct .ct-f u{display:block;border-bottom:1px solid #8A7289;height:13px;text-decoration:none}.ct .ct-f.alto u{height:28px}' +
       '.ct .ct-ck{display:inline-flex;align-items:center;gap:5px;font-size:11px;margin:2px 14px 2px 0}.ct .ct-ck i{display:inline-block;width:12px;height:12px;border:1.3px solid ' + cor + ';border-radius:3px}' +
       '.ct .ct-p{font-size:10.5px;line-height:1.45;text-align:justify;margin:0 0 4px}.ct .ct-t{font-size:9.5px;line-height:1.42;color:#3d0e0b;text-align:justify}.ct .ct-t p{margin:0 0 4px}.ct .ct-t h4,.ct .ct-t .tt-sec{font-size:9.5px;margin:6px 0 2px;color:' + cor2 + '}' +
-      '.ct .ct-lin{border-bottom:1px solid #8A7289;height:24px}.ct .ct-lin+small{font-size:9px;color:#8A7289}.ct .rq-pe{margin-top:auto;font-size:10px;color:#8A7289;border-top:1px solid #F5ECF4;padding-top:6px;line-height:1.45}</style>';
-    return '<div class="req-pdf ct sem-tb">' + css + '<div class="rq-c">' + (dea ? '<img src="dea-horizontal.png" alt="" style="display:block;width:190px;height:auto;margin:0 0 10px">' : '') + '<h1>' + titulo + '</h1>' +
-      '<div class="ct-al"><b>CONTINGÊNCIA.</b> Usar somente quando o sistema estiver indisponível. Preencher à mão e registrar no sistema assim que ele voltar, anexando esta via.</div>' + corpo +
+      '.ct .ct-lin{border-bottom:1px solid #8A7289;height:24px}.ct .ct-lin+small{font-size:9px;color:#8A7289}.ct .rq-pe{margin-top:auto;font-size:10px;color:#8A7289;border-top:1px solid #F5ECF4;padding-top:6px;line-height:1.45}' +
+      // textos longos (cláusulas) em blocos que a paginação separa; tabelas para preencher à mão
+      '.ct .rq-tt{font-size:9.5px;line-height:1.42;color:#3d0e0b;text-align:justify}.ct .rq-tt p{margin:0 0 3px}.ct .rq-tt h4,.ct .rq-tt .tt-sec{font-size:9.5px;margin:6px 0 2px;color:' + cor2 + '}.ct .rq-tt ul{margin:2px 0 4px;padding-left:18px}.ct .tp-item,.ct .tt-item{margin:0 0 5px}.ct .tp-item b,.ct .tt-item b{display:block;color:' + cor2 + ';margin:4px 0 2px}.ct .tp-lista{margin:1px 0 4px;padding-left:20px}.ct .tp-lista li{margin:0 0 2px}.ct .tp-lista.cols{columns:2;column-gap:20px}.ct .tp-lista.cols li{break-inside:avoid}' +
+      '.ct .ct-tab{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px}.ct .ct-tab th{background:' + fundo + ';color:' + cor2 + ';font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:4px 5px;border:1px solid #DCBDDB}.ct .ct-tab td{height:21px;border:1px solid #DCBDDB;padding:1px 5px}.ct .ct-tab td.r{font-weight:700;color:' + cor2 + ';font-size:9.5px}' +
+      // CVH: o aviso fica no alto, à direita do logo do papel timbrado (logo de 57 a 129 px), e o título começa abaixo do logo
+      '.ct .ct-topo{position:absolute;top:0;right:0;width:262px;box-sizing:border-box;border:1.5px solid ' + cor + ';border-radius:10px;padding:5px 10px 6px;font-size:9.5px;line-height:1.4;text-align:justify}.ct .ct-topo b{display:block;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:' + cor + ';margin-bottom:1px}.ct .ct-topo+h1{margin-top:66px}' +
+      '.ct .ct-v{display:block;font-size:11px;border-bottom:1px solid #8A7289;min-height:13px}.ct .ct-op{font-size:11px;margin-top:4px}.ct .ct-op b{color:' + cor2 + ';margin-right:6px}</style>';
+    return '<div class="req-pdf ct sem-tb">' + css + '<div class="rq-c">' + (dea ? '<img src="dea-horizontal.png" alt="" style="display:block;width:190px;height:auto;margin:0 0 10px">' : '<div class="ct-topo"><b>Via de contingência</b>Usar somente quando o sistema estiver indisponível. Preencher à mão e registrar no sistema assim que ele voltar, anexando esta via.</div>') + '<h1>' + titulo + '</h1>' +
+      (dea ? '<div class="ct-al"><b>CONTINGÊNCIA.</b> Usar somente quando o sistema estiver indisponível. Preencher à mão e registrar no sistema assim que ele voltar, anexando esta via.</div>' : '') + corpo +
       '<div class="rq-pe">' + (dea ? B.nome + ' · CNPJ ' + B.cnpj + ' · ' + B.tel + '<br>' + B.end + ' · Responsável técnico: ' + B.rt + '<br>' : '') + titulo + ' · via de contingência</div></div></div>';
   },
-  f(r, w, alto) { return '<div class="ct-f' + (w ? ' w' + w : '') + (alto ? ' alto' : '') + '"><span>' + r + '</span><u></u></div>'; },
+  e(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); },
+  // campo com o valor já impresso (ex.: espécie fixa do termo)
+  fv(r, v, w) { return '<div class="ct-f' + (w ? ' w' + w : '') + '"><span>' + r + '</span><b class="ct-v">' + this.e(v) + '</b></div>'; },
+  op(t, L) { return '<div class="ct-op"><b>' + t + '</b>' + L.map(this.ck).join('') + '</div>'; },
+  f(r, w, alto) { return '<div class="ct-f' + (w ? ' w' + w : '') + (alto ? ' alto' : '') + '"><span>' + r + '</span><u' + (typeof alto === 'number' ? ' style="height:' + alto + 'px"' : '') + '></u></div>'; },
   ck(t) { return '<span class="ct-ck"><i></i>' + t + '</span>'; },
   sec(t) { return '<div class="rq-sec">' + t + '</div>'; },
   assin(rots) { return '<div class="ct-g" style="margin-top:6px">' + rots.map((r) => '<div' + (r[1] ? ' class="w' + r[1] + '"' : '') + '><div class="ct-lin"></div><small>' + r[0] + '</small></div>').join('') + '</div>'; },
@@ -1793,7 +1812,7 @@ window.CVH_CONTINGENCIA = {
       sec('Solicitação') + '<div class="ct-b"><div>' + ck('Rotina') + ck('Urgência') + ck('Emergência') + ck('Reserva para cirurgia') + '</div><div style="margin-top:4px">' + ck('Concentrado de hemácias (CH)') + ck('Plasma fresco congelado (PFC)') + ck('Crioprecipitado (CRIO)') + ck('Concentrado de plaquetas (CP)') + ck('Sangue total (ST)') + '</div>' +
       '<div class="ct-g" style="margin-top:4px">' + f('Quantidade ou volume (mL)') + f('Previsão do procedimento') + f('Cirurgia em') + '</div><div style="margin-top:6px">' + ck('Tipagem sanguínea') + ck('Prova de compatibilidade') + ck('Teste de Coombs') + ck('Equipo de transfusão') + '</div></div>' +
       sec('Informações clínicas') + '<div class="ct-b"><div class="ct-g">' + f('Diagnóstico ou suspeita clínica', 3) + f('Indicação clínica', 3) + '</div><div style="margin-top:6px;font-size:11px"><b>Primeira transfusão</b> ' + ck('Sim') + ck('Não') + ' <b>Reação transfusional</b> ' + ck('Sim') + ck('Não') + ck('Desconhecido') + ' <b>Sangramento ativo</b> ' + ck('Sim') + ck('Não') + '</div><div class="ct-g" style="margin-top:4px">' + f('Data da última transfusão') + '</div></div>' +
-      sec('Exames da solicitação') + '<div class="ct-b"><div class="ct-g">' + f('Hematócrito (%)') + f('Hemoglobina (g/dL)') + f('Hemácias (×10⁶/µL)') + f('Plaquetas (×10³/µL)') + f('Proteína total (g/dL)') + f('TP / TTPa (s)') + f('Fibrinogênio (mg/dL)') + f('Data do exame') + '</div></div>' +
+      sec('Exames da solicitação') + '<div class="ct-b"><div class="ct-g" style="grid-template-columns:repeat(4,minmax(0,1fr))">' + f('Hematócrito (%)') + f('Hemoglobina (g/dL)') + f('Hemácias (×10⁶/µL)') + f('Plaquetas (×10³/µL)') + f('Proteína total (g/dL)') + f('TP / TTPa (s)') + f('Fibrinogênio (mg/dL)') + f('Data do exame') + '</div></div>' +
       sec('Observações') + '<div class="ct-b"><div class="ct-g">' + f('', 3, true) + '</div></div>' +
       sec('Assinatura do médico veterinário solicitante') + this.assin([['Nome legível'], ['CRMV/UF'], ['Data e hora'], ['Assinatura', 3]]);
     return this.base('Requisição de bolsa', corpo, b);
@@ -1802,7 +1821,7 @@ window.CVH_CONTINGENCIA = {
   termoResp(b) {
     b = b || this.banco(); const TT = window.CVH_TERMO_TESTES, f = this.f.bind(this), ck = this.ck, sec = this.sec;
     const corpo = '<div class="ct-b"><div class="ct-g">' + f('Animal') + f('Espécie') + f('Raça') + f('Responsável', 2) + f('Idade') + f('Médico veterinário solicitante', 2) + f('Liberação nº') + '</div><div style="margin-top:6px;font-size:11px"><b>Não realizado pelo banco de sangue</b> ' + ck('Tipagem sanguínea') + ck('Prova de compatibilidade') + ' ' + ck('Tipagem já feita fora') + ck('Transporte por meios próprios do responsável') + '</div></div>' +
-      sec(TT.titulo) + '<div class="ct-t">' + TT.html({ tipagem: false, prova: false, meiosProprios: true }) + '</div>' +
+      sec(TT.titulo) + '<div class="rq-tt">' + TT.html({ tipagem: false, prova: false, meiosProprios: true }) + '</div>' +
       sec('Médico veterinário responsável pela transfusão') + this.assin([['Nome legível'], ['CRMV/UF'], ['Data'], ['Assinatura', 3]]) +
       sec('Responsável pelo paciente') + this.assin([['Nome legível'], ['CPF'], ['Data'], ['Assinatura', 3]]);
     return this.base('Termo de responsabilidade', corpo, b);
@@ -1828,6 +1847,84 @@ window.CVH_CONTINGENCIA = {
       '<div class="bx" style="display:flex;flex-direction:column;gap:3px">' + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + ln('Registro') + ln('Solicitação') + '</div>' + ln('Hospital / clínica') + ln('Tipagem do paciente') + '</div>' +
       '<div class="bx" style="display:flex;flex-direction:column;gap:3px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + ln('Nº doação') + ln('Hemocomponente') + ln('Volume (mL)') + ln('Tipagem da doação') + '</div>' + ln('Prova de compatibilidade (COMP ou INCOMP)') + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + ln('Prova: data e hora') + ln('Liberada por') + '</div>' + ln('Liberação: data e hora') + '</div>' +
       '<div style="font-size:7px;line-height:1.22;margin-top:auto">Conferir os dados de identificação do paciente. Transfundir somente com prescrição médica. Conferir os resultados dos exames no rótulo da bolsa. Utilizar equipo de infusão específico para transfusão. Não adicionar ou infundir conjuntamente medicamentos. Em caso de reação transfusional, suspenda imediatamente a transfusão e comunique ao médico do paciente e à agência transfusional.</div></div>';
+  },
+  // termo de consentimento sem conclusão de PCR (cão ou gato), com as cláusulas do painel e as três assinaturas à mão (Plínio, 11/12/2026)
+  termoPcr(esp, b) {
+    b = b || this.banco(); const T = window.CVH_TERMO_PCR, E2 = T.especies[esp] || T.especies.cao, f = this.f.bind(this), sec = this.sec, e = this.e;
+    const corpo = '<p class="ct-p" style="font-weight:700;color:#7E287F">' + e(T.titulo) + ' · Espécie ' + e(E2.nome) + '</p><p class="ct-p">' + e(T.introducao(esp)) + '</p>' +
+      sec('1. Qualificação das partes e identificação do procedimento') + '<div class="ct-b"><p class="ct-p" style="margin:0"><b>Banco de sangue fornecedor.</b> ' + e(T.banco) + '</p></div>' +
+      sec('Médico(a) veterinário(a) requisitante / assistente') + '<div class="ct-b"><div class="ct-g">' + f('Nome completo', 2) + f('CRMV/UF') + f('Clínica / hospital veterinário solicitante', 3) + f('Endereço profissional', 3) + f('Telefone / WhatsApp') + f('E-mail profissional', 2) + '</div></div>' +
+      sec('Responsável legal pelo paciente receptor') + '<div class="ct-b"><div class="ct-g">' + f('Nome completo', 2) + f('CPF ou RG nº') + f('Endereço residencial', 3) + f('Telefone') + f('E-mail', 2) + '</div></div>' +
+      sec('Dados do paciente receptor') + '<div class="ct-b"><div class="ct-g">' + f('Nome do animal', 2) + this.fv('Espécie', E2.nome[0].toUpperCase() + E2.nome.slice(1)) + f('Raça') + f('Idade') + f('Peso (kg)') + '</div>' + this.op('Sexo', ['Macho', 'Fêmea']) + '<div class="ct-g" style="margin-top:4px">' + f('Diagnóstico / motivo da indicação transfusional (quadro clínico de urgência)', 3, true) + '</div></div>' +
+      sec('Dados do hemocomponente liberado · uso exclusivo do CVH') + '<div class="ct-b"><div class="ct-g">' + f('Nº da bolsa') + f('Data / hora da liberação', 2) + '</div>' + this.op('Hemocomponente', E2.componentes) + '</div>' +
+      '<p class="ct-p" style="font-size:9.5px;color:#6B526A;margin-top:6px">' + e(T.anexo) + '</p>' +
+      sec('2. Cláusulas contratuais e declaração técnico-jurídica') + '<div class="rq-tt">' + T.html(esp) + '</div>' +
+      sec('3. Assinaturas e manifestação de vontade') + '<p class="ct-p">Estando as partes devidamente esclarecidas, justas e acordadas, firmam o presente termo. Local Brasília/DF, ______ de ____________________ de ________.</p>' +
+      sec('Responsável pelo animal') + this.assin([['Nome completo', 2], ['CPF'], ['Assinatura', 3]]) +
+      sec('Médico(a) veterinário(a) responsável pelo animal') + this.assin([['Nome completo'], ['CPF'], ['CRMV/UF'], ['Assinatura', 3]]) +
+      sec('CVH · responsável técnico ou médico veterinário') + this.assin([['Nome completo'], ['CPF'], ['CRMV/UF'], ['Assinatura', 3]]);
+    return this.base('Termo de consentimento sem conclusão de PCR · ' + E2.nome, corpo, b);
+  },
+  // documentos da câmara portátil (contrato anual, termos do médico veterinário e do responsável, vistoria): o texto vem do servidor
+  // (camContingencia), já com os dados do CVH; o que é de cada reserva chega marcado e vira linha para preencher
+  camara(k, doc) {
+    const M = '⁣', e = this.e, f = this.f.bind(this), sec = this.sec; doc = doc || {};
+    const nomes = { contrato: 'Contrato de uso da câmara portátil', termoVet: 'Termo de guarda e uso da câmara portátil', termoResp: 'Termo de contratação e ciência do responsável', vistoria: 'Termo de vistoria de entrega da câmara' };
+    const tit = (doc.titulo || []).map((t, i) => '<p class="ct-p" style="text-align:center;font-weight:' + (i ? 600 : 800) + ';color:#7E287F;margin:' + (i ? '0 0 4px' : '2px 0') + '">' + e(t) + '</p>').join('');
+    const longo = (r) => /^(Avarias|Testes|Dados complementares)$/.test(r);
+    const campo = (c) => { const v = String(c.val || ''); if (v.indexOf(M) < 0) return this.fv(e(c.rot), v, c.larga ? 3 : 0);
+      const un = v.split(M).join('').replace(/[()]/g, '').trim(); return f(e(c.rot) + (un ? ' (' + e(un) + ')' : ''), c.larga || longo(c.rot) ? 3 : 0, longo(c.rot)); };
+    const cab = (doc.cab || []).length ? '<div class="ct-b"><div class="ct-g">' + doc.cab.map((c) => c.sub ? '<div class="w3 ct-p" style="margin:2px 0">' + e(c.sub) + '</div>' : campo(c)).join('') + '</div></div>' : '';
+    // assinaturas do modelo saem do texto e vão para os quadros no fim
+    const ass = /^(Médico veterinário|Responsável pelo animal|Data da assinatura)\b/, L = String(doc.corpo || '').split('\n').filter((l) => l.trim() && !(ass.test(l.trim()) && l.indexOf(M) >= 0)), G = [];
+    L.forEach((l) => { if (/^\d+\.\s/.test(l) || !G.length) G.push([]); G[G.length - 1].push(l); });
+    const lin = (l) => e(l).split(M).join('<span style="display:inline-block;min-width:120px;border-bottom:1px solid #8A7289;height:10px"></span>');
+    const corpo = G.map((g) => '<div class="tp-item">' + g.map((l, i) => i === 0 && /^\d+\.\s/.test(l) ? '<b>' + lin(l) + '</b>' : '<p>' + lin(l) + '</p>').join('') + '</div>').join('');
+    const mv = [['Médico veterinário', [['Nome legível'], ['CRMV/UF'], ['Data'], ['Assinatura', 3]]]];
+    const sigs = { contrato: mv, termoVet: mv, termoResp: [['Responsável pelo animal', [['Nome legível'], ['CPF'], ['Data'], ['Assinatura', 3]]]],
+      vistoria: [['Entregue por (CVH)', [['Nome legível', 2], ['Data e hora'], ['Assinatura', 3]]], ['Recebida por', [['Nome legível'], ['Função'], ['Data e hora'], ['Assinatura', 3]]]] };
+    return this.base(nomes[k] || 'Câmara portátil', tit + cab + (corpo ? '<div class="rq-tt">' + corpo + '</div>' : '') + (sigs[k] || []).map(([t, r]) => sec(t) + this.assin(r)).join(''), 'cvh');
+  },
+  // ficha de monitoramento da transfusão, com os mesmos blocos do monitoramento do painel
+  monitoramento(b) {
+    b = b || this.banco(); const f = this.f.bind(this), ck = this.ck, sec = this.sec;
+    const MOM = ['Antes', '5 min', '15 min', '30 min', '1 h', '2 h', '3 h', '4 h', 'Fim', '1 h depois'];
+    const SIN = ['Febre', 'Tremores', 'Urticária ou prurido', 'Edema facial', 'Vômito ou salivação', 'Taquicardia', 'Taquipneia ou dispneia', 'Hipotensão ou colapso', 'Hemoglobinúria', 'Outro'];
+    const cols = [['Momento', 12], ['Hora', 8], ['T (°C)', 8], ['FC', 7], ['FR', 7], ['PA S/D/M (mmHg)', 16], ['SpO2 (%)', 9], ['Lactato', 9], ['Mucosas', 16], ['TPC', 8]];
+    const tab = '<table class="ct-tab"><tr>' + cols.map(([c, w]) => '<th style="width:' + w + '%">' + c + '</th>').join('') + '</tr>' + MOM.map((m) => '<tr><td class="r">' + m + '</td>' + cols.slice(1).map(() => '<td></td>').join('') + '</tr>').join('') + '</table>';
+    const corpo = sec('Paciente') + '<div class="ct-b"><div class="ct-g">' + f('Paciente') + f('Espécie') + f('Raça') + f('Sexo') + f('Idade') + f('Peso (kg)') + f('Responsável', 2) + f('Telefone') + f('Clínica', 2) + f('Data') + f('Indicação', 3) + '</div></div>' +
+      sec('Hemocomponente') + '<div class="ct-b"><div class="ct-g">' + f('Bolsa') + f('Componente') + f('Volume da bolsa (mL)') + f('Tipo sanguíneo da bolsa') + f('Hematócrito antes (%)') + f('Pré-medicação') + '</div>' +
+      this.op('Prova de compatibilidade', ['Realizada', 'Não feita antes da transfusão (emergência), amostra guardada']) + this.op('Acesso', ['Cefálica', 'Safena', 'Jugular', 'Intraóssea', 'Outro']) +
+      '<div class="ct-g" style="margin-top:4px">' + f('Taxa inicial (mL/kg/h)') + f('Taxa após 15 min (mL/kg/h)') + f('Volume transfundido (mL)') + f('Início') + f('Término') + '</div></div>' +
+      sec('Parâmetros clínicos') + tab +
+      sec('Reação transfusional') + '<div class="ct-b">' + this.op('Houve reação transfusional?', ['Não', 'Sim']) + '<div style="margin-top:2px">' + SIN.map(ck).join('') + '</div>' + this.op('Transfusão interrompida?', ['Não', 'Sim']) + '<div class="ct-g" style="margin-top:4px">' + f('Conduta', 3, true) + '</div></div>' +
+      sec('Hematócrito depois da transfusão') + '<div class="ct-b"><div class="ct-g" style="grid-template-columns:repeat(4,minmax(0,1fr))">' + ['Logo após', 'Após 6 h', 'Após 12 h', 'Após 24 h'].map((h) => f(h + ' (%)')).join('') + '</div></div>' +
+      sec('Evolução e observações') + '<div class="ct-b"><div class="ct-g">' + f('', 3, true) + f('', 3, true) + '</div></div>' +
+      sec('Médico veterinário') + this.assin([['Nome legível'], ['CRMV/UF'], ['Data e hora'], ['Assinatura', 3]]);
+    return this.base('Monitoramento da transfusão', corpo, b);
+  },
+  // ficha de doação de sangue (cão ou gato), na ordem da ficha do painel, com espaço para a etiqueta da doação e os desenhos para marcar lesões
+  fichaDoacao(esp, b) {
+    b = b || this.banco(); const gato = esp === 'gato', f = this.f.bind(this), sec = this.sec, op = this.op.bind(this);
+    const tabela = (cols, n) => '<table class="ct-tab"><tr>' + cols.map(([c, w]) => '<th style="width:' + w + '%">' + c + '</th>').join('') + '</tr>' + Array.from({ length: n }, () => '<tr>' + cols.map(() => '<td></td>').join('') + '</tr>').join('') + '</table>';
+    const etq = '<div style="grid-row:span 2;border:1.3px dashed #D8B1D3;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:9px;color:#A83FA4;letter-spacing:.06em;text-transform:uppercase;min-height:58px">Etiqueta da doação</div>';
+    const hF = gato ? 132 : 210, nL = gato ? 4 : 7, hO = gato ? 30 : 64;
+    const fig = (v, w) => '<figure style="margin:0;text-align:center"><img src="ficha-' + (gato ? 'gato' : 'cao') + '-' + v + '.png" alt="" style="height:' + hF + 'px;width:' + Math.round(w * hF / 150) + 'px;display:block;margin:0 auto"><figcaption style="font-size:9px;color:#8A7289;margin-top:2px">' + (v === 'dorsal' ? 'Dorsal' : 'Ventral') + '</figcaption></figure>';
+    const les = '<div class="ct-b" style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start"><div style="display:flex;gap:10px">' + fig('dorsal', gato ? 66 : 67) + fig('ventral', gato ? 74 : 67) + '</div><div>' + op('Avaliação', ['Sem alterações', 'Com lesões (marcar no desenho e numerar)']) +
+      '<div class="ct-g" style="grid-template-columns:minmax(0,1fr);margin-top:4px">' + Array.from({ length: nL }, (_, i) => f('Lesão ' + (i + 1))).join('') + '</div></div></div>';
+    const corpo = sec('Animal') + '<div class="ct-b"><div class="ct-g">' + f('Animal', 2) + etq + f('Responsável', 2) + f('Nº da doação') + f('Data') + f('Idade') + f('Raça') + f('Peso (kg)') + f('Microchip') + '</div>' +
+      op('Sexo', ['Macho', 'Fêmea']) + (gato ? op('Grupo sanguíneo', ['A', 'B', 'AB']) : op('DEA 1', ['Positivo +', 'Negativo -']) + op('DAL', ['Positivo +', 'Negativo -'])) + '</div>' +
+      sec('Exame clínico') + '<div class="ct-b">' + op('Mucosas', ['Normocorada', 'Hipocorada', 'Hipercorada']) + op('Linfonodos', ['Sem alterações', 'Alterados']) + op('Ausculta cardíaca', ['Ritmo sinusal', 'Arritmia sinusal']) + op('TPC', ['1"', '2"', '3"', '>4"']) +
+      '<div class="ct-g" style="margin-top:4px">' + f('FC (bpm)') + f('FR (mpm ou ofegante)') + f('PS x PD (mmHg)') + f('Temperatura (°C)') + f('SpO₂ (%)') + f('Linfonodos alterados') + '</div></div>' +
+      sec('Triagem laboratorial') + '<div class="ct-b"><div class="ct-g">' + f('HemoCX · HB (g/dL)') + f('HemoCX · HT (%)') + f('PPT (g/dL)') + f('Cor do plasma') + f('Aspecto do plasma', 2) + '</div>' +
+      op('Hemólise', ['Ausente', 'Discreta', 'Moderada', 'Acentuada']) + op('Lipemia', ['Ausente', '+', '++', '+++']) + op('Autocontrole do doador (cartão em gel)', ['Negativo', 'Positivo']) + '</div>' +
+      (gato ? sec('Sedação (MPA)') + tabela([['Fármaco', 34], ['Dose (mg/kg)', 16], ['Volume (mL)', 16], ['Via (IM, IV, SC)', 18], ['Hora', 16]], 3) + '<div class="ct-b" style="margin-top:4px"><div class="ct-g">' + f('Outros (jejum, acesso venoso, intercorrências da sedação)', 3) + '</div></div>' : '') +
+      sec('Coleta') + '<div class="ct-b"><div class="ct-g">' + f('Início da triagem') + f('Fim da triagem') + (gato ? f('Início e fim da doação') : f('Tempo de coleta (min)')) + (gato ? f('Tempo de coleta (min)') : '') + f('Volume coletado (mL)') + f('Lote da bolsa') + f('Validade da bolsa') + f('Seguimento') + '</div>' + op('', ['Não coletado']) + '</div>' +
+      (gato ? sec('Monitoramento da doação') + '<div class="ct-b" style="padding:4px 12px">' + op('ASA', ['I', 'II', 'III', 'IV', 'V']) + '</div>' + tabela([['Hora', 12], ['FC (bpm)', 11], ['FR (mpm)', 11], ['PS (mmHg)', 11], ['PD (mmHg)', 11], ['SpO₂ (%)', 11], ['TR (°C)', 11], ['MM', 11], ['TPC (s)', 11]], 5) : '') +
+      sec('Lesões corporais') + les +
+      sec('Observações') + '<div class="ct-b"><div class="ct-g">' + f('Observações iniciais', 3, hO) + f('Observações da doação', 3, hO) + f('Demais observações', 3, hO) + '</div></div>' +
+      sec('Médico veterinário') + this.assin([['Nome legível'], ['CRMV/UF'], ['Data e hora'], ['Assinatura', 3]]);
+    return this.base('Ficha de doação de sangue ' + (gato ? 'felina' : 'canina'), corpo, b);
   }
 };
 
