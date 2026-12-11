@@ -20,6 +20,12 @@ async function marcarIcone() {
   try { const n = (await self.registration.getNotifications()).length; if (self.navigator.setAppBadge) { if (n) await self.navigator.setAppBadge(n); else await self.navigator.clearAppBadge(); } } catch (_) { try { await self.navigator.setAppBadge(); } catch (__) {} }
 }
 self.addEventListener('notificationclose', (e) => e.waitUntil(marcarIcone()));
+let pend = null;
+self.addEventListener('message', (e) => {
+  const d = e.data || {};
+  if (d.tipo === 'cvh-abrir-ok') pend = null;
+  if (d.tipo === 'cvh-pendente' && pend && Date.now() - pend.t < 60000 && e.source) { e.source.postMessage({ tipo: 'cvh-abrir', url: pend.url }); pend = null; }
+});
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil((async () => {
@@ -27,7 +33,8 @@ self.addEventListener('notificationclick', (e) => {
     const abertos = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // abre o assunto do aviso: com o app já aberto, pede para ele ir até lá; fechado, abre direto no módulo
     const url = new URL((e.notification.data || {}).url || 'painel.html', self.registration.scope).href, pag = url.replace(/[?#].*$/, '');
-    for (const c of abertos) if (c.url.replace(/[?#].*$/, '') === pag) { c.postMessage({ tipo: 'cvh-abrir', url }); await c.focus(); return; }
+    // no iPhone a página parada às vezes perde a mensagem: o destino fica guardado e a página pede de novo quando volta (Plínio, 11/12/2026)
+    for (const c of abertos) if (c.url.replace(/[?#].*$/, '') === pag) { pend = { url, t: Date.now() }; c.postMessage({ tipo: 'cvh-abrir', url }); await c.focus(); return; }
     await self.clients.openWindow(url);
   })());
 });
