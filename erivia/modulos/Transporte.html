@@ -762,22 +762,78 @@ function resumoUber(L) {
   L.forEach((c) => { const x = porTipo[c.tipo] || (porTipo[c.tipo] = { n: 0, v: 0 }); x.n++; x.v += +c.valor || 0; });
   return { n: L.length, sem: L.length - com.length, tot, porTipo };
 }
+// conciliação do transporte: o que foi cobrado de transporte em cada cobrança e o que foi pago ao Uber nas corridas dela
+function concUber(U) {
+  const L = U.corridas || [], R = (U.recibos || []).filter((r) => !r.excluido), CB = U.cobrancas || [], f = S.per;
+  const recDe = {}; R.forEach((r) => { if (r.corrida) recDe[r.corrida] = r; });
+  const G = {}, grupo = (k) => G[k] || (G[k] = { k, cob: CB.find((c) => c.origem === k) || null, corridas: [], recibos: [], pago: 0, falta: 0 });
+  L.forEach((c) => { if (!c.atendimento) return; const g = grupo("A:" + c.atendimento); g.corridas.push(c); if (c.valor != null) g.pago += +c.valor; else g.falta++; });
+  R.forEach((r) => { if (r.cobranca && (!r.corrida || r.corrida.startsWith("U:"))) { const g = grupo(r.cobranca); g.recibos.push(r); g.pago += +r.valor; } });
+  CB.forEach((c) => { if (c.data >= f.ini && c.data <= f.fim && +c.transp > 0) grupo(c.origem); });
+  const lista = Object.values(G).map((g) => Object.assign(g, { cobrado: g.cob ? +g.cob.transp : null, data: g.cob ? g.cob.data : ((g.corridas[0] || g.recibos[0] || {}).data || "") }))
+    .filter((g) => g.data >= f.ini && g.data <= f.fim).sort((a, b) => (b.data + b.k).localeCompare(a.data + a.k));
+  const pagoTot = R.reduce((t, r) => t + (+r.valor || 0), 0) + L.filter((c) => c.valor != null && !recDe[c.chave]).reduce((t, c) => t + (+c.valor || 0), 0);
+  const cobradoTot = CB.filter((c) => c.data >= f.ini && c.data <= f.fim).reduce((t, c) => t + (+c.transp || 0), 0);
+  const conc = lista.filter((g) => g.cobrado != null && g.pago > 0 && !g.falta), sobra = conc.reduce((t, g) => t + g.cobrado - g.pago, 0);
+  return { lista, recDe, pagoTot, cobradoTot, sobra, nConc: conc.length, soltos: (U.recibos || []).filter((r) => !r.excluido && !r.corrida && !r.cobranca) };
+}
+const hm = (t) => { const d = new Date(t); return isNaN(d) ? "" : p2(d.getHours()) + ":" + p2(d.getMinutes()); };
 function telaUber() {
   const L = S.U ? S.U.corridas : null, f = S.per;
   const filtro = '<div class="cx"><div class="grade"><div><label>De</label><input type="date" id="fIni" value="' + f.ini + '"></div><div><label>Até</label><input type="date" id="fFim" value="' + f.fim + '"></div></div><div class="bts" style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" data-a="consultar">Consultar</button><button class="btn sec" data-a="uberNova">Corrida avulsa</button></div></div>';
   if (!L) return filtro + '<div class="cx vazio">Carregando…</div>';
-  const R = resumoUber(L);
-  return filtro + '<div class="kpis"><div class="kpi"><b>' + R.n + '</b><span>Corridas no período</span></div><div class="kpi"><b>' + (rs(R.tot) || "R$ 0,00") + '</b><span>Gasto com o Uber</span></div><div class="kpi"><b>' + R.sem + "</b><span>" + (R.sem === 1 ? "Corrida sem o valor" : "Corridas sem o valor") + "</span></div></div>" +
-    '<div class="cx"><h2>Corridas</h2><p class="nota" style="margin:0 0 8px">Entram sozinhas quando o link do Uber é colocado no atendimento ou na caixa. Toque na corrida para informar o valor pago.</p>' +
-    (L.length ? L.map((c) => '<div class="lin" data-a="uberVer" data-v="' + esc(c.chave) + '" role="button" style="cursor:pointer"><div class="t"><b>' + br(c.data) + " · " + esc(c.tipo) + (c.paciente ? " · " + esc(c.paciente) : "") + "</b><small>" + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.atendimento ? " · atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + "</small></div>" +
+  const R = resumoUber(L), K = concUber(S.U);
+  const kpis = '<div class="kpis"><div class="kpi"><b>' + (rs(K.pagoTot) || "R$ 0,00") + '</b><span>Pago ao Uber</span></div><div class="kpi"><b>' + (rs(K.cobradoTot) || "R$ 0,00") + '</b><span>Transporte cobrado</span></div>' +
+    '<div class="kpi"><b' + (K.sobra < 0 ? ' style="color:#9A3440"' : "") + ">" + (rs(K.sobra) || "R$ 0,00") + "</b><span>Sobra (" + K.nConc + (K.nConc === 1 ? " cobrança conciliada)" : " cobranças conciliadas)") + '</span></div><div class="kpi"><b>' + R.sem + "</b><span>" + (R.sem === 1 ? "Corrida sem o valor" : "Corridas sem o valor") + "</span></div></div>";
+  const linRec = (r) => '<div class="lin" data-a="uberRec" data-v="' + esc(r.id) + '" role="button" style="cursor:pointer"><div class="t"><b>' + br(r.data) + " · " + hm(r.ini) + (r.fim ? " às " + hm(r.fim) : "") + " · " + (r.sentido === "buscar" ? "chegando ao CVH" : r.sentido === "levar" ? "saindo do CVH" : "fora do CVH") + "</b><small>" + esc([r.origem, r.destino].filter(Boolean).join(" → ")) + "</small></div><span class=\"chip\">" + rs(r.valor) + "</span></div>";
+  const soltos = K.soltos.length ? '<div class="cx"><h2>Recibos do Uber sem corrida</h2><p class="nota" style="margin:0 0 8px">Chegaram pelo e-mail da Erívia e não bateram pelo horário com nenhuma corrida do painel. Toque no recibo para ligar à corrida ou à cobrança.</p>' + K.soltos.map(linRec).join("") + "</div>" : "";
+  const conc = '<div class="cx"><h2>Conciliação do transporte</h2><p class="nota" style="margin:0 0 8px">O transporte cobrado em cada atendimento e o que foi pago ao Uber nas corridas dele. A sobra entra no resultado.</p>' +
+    (K.lista.length ? K.lista.map((g) => { const c = g.cob, tit = c ? [c.clinica, c.paciente].filter(Boolean).join(" · ") : ((g.corridas[0] || {}).destino || (g.corridas[0] || {}).origem || ""), so = g.cobrado != null ? g.cobrado - g.pago : null;
+      const chip = g.falta ? '<span class="chip av">falta o valor</span>' : g.cobrado == null ? '<span class="chip ne">sem cobrança</span>' : !g.pago ? '<span class="chip ne">sem Uber</span>' : '<span class="chip ' + (so < 0 ? "al" : "ok") + '">sobra ' + rs(so) + "</span>";
+      return '<div class="lin" data-a="uberConc" data-v="' + esc(g.k) + '" role="button" style="cursor:pointer"><div class="t"><b>' + br(g.data) + " · " + esc(tit || g.k) + "</b><small>Cobrado " + (g.cobrado != null ? rs(g.cobrado) || "R$ 0,00" : "sem cobrança") + " · pago ao Uber " + (rs(g.pago) || "R$ 0,00") + (g.k.startsWith("H:") ? " · pedido do HemoPlus" : "") + "</small></div>" + chip + "</div>"; }).join("") : '<p class="vazio">Nenhuma cobrança com transporte no período.</p>') + "</div>";
+  return filtro + kpis + soltos + conc +
+    '<div class="cx"><h2>Corridas</h2><p class="nota" style="margin:0 0 8px">Entram sozinhas quando o link do Uber é colocado no atendimento ou na caixa. O valor vem do recibo do Uber que chega no e-mail da Erívia; sem o recibo, toque na corrida para informar o valor pago.</p>' +
+    (L.length ? L.map((c) => '<div class="lin" data-a="uberVer" data-v="' + esc(c.chave) + '" role="button" style="cursor:pointer"><div class="t"><b>' + br(c.data) + " · " + esc(c.tipo) + (c.paciente ? " · " + esc(c.paciente) : "") + "</b><small>" + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.atendimento ? " · atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + (K.recDe[c.chave] ? " · recibo do e-mail" : "") + "</small></div>" +
       (c.valor != null ? '<span class="chip ok">' + rs(c.valor) + "</span>" : '<span class="chip av">sem valor</span>') + "</div>").join("") : '<p class="vazio">Nenhuma corrida do Uber no período.</p>') +
-    (L.length ? '<div class="bts" style="margin-top:10px"><button class="btn sec peq" data-a="uberCsv">Planilha das corridas</button></div>' : "") + "</div>";
+    (L.length ? '<div class="bts" style="margin-top:10px"><button class="btn sec peq" data-a="uberCsv">Planilha das corridas</button></div>' : "") + "</div>" +
+    ((S.U.recibos || []).length ? '<div class="cx"><h2>Recibos do Uber do e-mail</h2><p class="nota" style="margin:0 0 8px">Todos os recibos do período, com o PDF. Cada um também está no financeiro, em Saídas.</p>' + S.U.recibos.map((r) => linRec(r).replace('</small></div>', (r.excluido ? " · fora da Erívia" : r.corrida || r.cobranca ? " · ligado" : " · sem ligação") + "</small></div>")).join("") + "</div>" : "");
+}
+// recibo do Uber do e-mail: ver o PDF e ligar à corrida, à cobrança ou como avulsa
+function abrirRecibo(id) {
+  const U = S.U || {}, r = (U.recibos || []).find((x) => x.id === id); if (!r) return;
+  const L = U.corridas || [], CB = U.cobrancas || [], perto = (d) => Math.abs(new Date(d + "T12:00:00Z") - new Date(r.data + "T12:00:00Z")) <= 864e5;
+  const usadas = new Set((U.recibos || []).filter((x) => x.id !== r.id && x.corrida && !x.excluido).map((x) => x.corrida));
+  const c = r.corrida ? L.find((x) => x.chave === r.corrida) : null, cb = r.cobranca ? CB.find((x) => x.origem === r.cobranca) : null;
+  const det = '<p class="nota">' + esc(r.origem) + " → " + esc(r.destino) + "<br>" + hm(r.ini) + (r.fim ? " às " + hm(r.fim) : "") + (r.km != null ? " · " + String(r.km).replace(".", ",") + " km" : "") + (r.minutos ? " · " + r.minutos + " min" : "") + (r.servico ? " · " + esc(r.servico) : "") + "<br><b>" + rs(r.valor) + "</b>" + (r.pagamento ? " · " + esc(r.pagamento) : "") + "</p>" + (r.arquivoUrl ? '<p><a href="' + esc(r.arquivoUrl) + '" target="_blank" rel="noopener">Abrir o recibo (PDF)</a></p>' : "");
+  let corpo = det;
+  if (r.excluido) corpo += '<p class="nota">Marcado como corrida fora da Erívia: não entra na conciliação nem no financeiro.</p><div class="bts" style="margin-top:12px"><button class="btn" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="voltar">Voltar para a conciliação</button></div>';
+  else if (r.corrida || r.cobranca) corpo += '<p class="nota">Ligado ' + (c ? "à corrida " + esc(c.tipo) + (c.paciente ? " · " + esc(c.paciente) : "") + " (" + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + ")" : r.corrida && r.corrida.startsWith("U:") ? "como corrida avulsa" : "") + (cb ? (c ? ", " : "") + "à cobrança de " + esc([cb.clinica, cb.paciente].filter(Boolean).join(" · ") || cb.origem) + " (" + br(cb.data) + ")" : "") + (r.ligado_por === "auto" ? ", pelo horário." : ".") + "</p>" +
+    '<div class="bts" style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn sec" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="desligar">Desligar</button><button class="btn sec" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="excluir">Não é da Erívia</button></div>';
+  else {
+    const tipo = r.sentido === "buscar" ? /^A:/ : r.sentido === "levar" ? /^[ER]:/ : /./;
+    const cand = L.filter((x) => perto(x.data) && !usadas.has(x.chave) && x.valor == null && !x.avulsa && tipo.test(x.chave));
+    const cobs = CB.filter((x) => perto(x.data) && +x.transp > 0);
+    corpo += "<h3>Corridas do painel sem o valor</h3>" + (cand.length ? cand.map((x) => '<div class="lin"><div class="t"><b>' + br(x.data) + " · " + esc(x.tipo) + (x.paciente ? " · " + esc(x.paciente) : "") + "</b><small>" + esc([x.origem, x.destino].filter(Boolean).join(" → ")) + (x.ini ? " · " + hm(x.ini) : "") + '</small></div><button class="btn peq" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="corrida" data-alvo="' + esc(x.chave) + '">Ligar</button></div>').join("") : '<p class="vazio">Nenhuma corrida sem o valor nesse dia.</p>') +
+      "<h3>Cobranças com transporte</h3>" + (cobs.length ? cobs.map((x) => '<div class="lin"><div class="t"><b>' + br(x.data) + " · " + esc([x.clinica, x.paciente].filter(Boolean).join(" · ") || x.origem) + "</b><small>Transporte cobrado " + rs(x.transp) + (x.origem.startsWith("H:") ? " · pedido do HemoPlus" : "") + '</small></div><button class="btn peq" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="cobranca" data-alvo="' + esc(x.origem) + '">Ligar</button></div>').join("") : '<p class="vazio">Nenhuma cobrança com transporte nesse dia.</p>') +
+      '<h3>Corrida sem cobrança</h3><label>Para que foi a corrida</label><input type="text" id="recDesc" placeholder="Ex.: levar documento ao contador">' +
+      '<div class="bts" style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="avulsa">Corrida avulsa</button><button class="btn sec" data-a="uberRecAcao" data-v="' + esc(r.id) + '" data-acao="excluir">Não é da Erívia</button></div>';
+  }
+  abrirGaveta("Recibo do Uber · " + br(r.data), corpo);
+}
+// cobrança na conciliação: o que foi cobrado, as corridas e os recibos
+function abrirConc(k) {
+  const K = concUber(S.U || {}), g = K.lista.find((x) => x.k === k); if (!g) return; const c = g.cob;
+  const so = g.cobrado != null ? g.cobrado - g.pago : null;
+  abrirGaveta("Conciliação · " + br(g.data), '<p class="nota">' + (c ? esc([c.clinica, c.paciente].filter(Boolean).join(" · ")) + "<br>" : "") + (k.startsWith("A:") ? "Atendimento " + esc(k.slice(2)) : k.startsWith("H:") ? "Pedido do HemoPlus " + esc(k.slice(2)) : esc(k)) + "</p>" +
+    '<table class="tb" style="width:100%"><tr><td>Transporte cobrado</td><td>' + (g.cobrado != null ? rs(g.cobrado) || "R$ 0,00" : "sem cobrança") + "</td></tr><tr><td>Pago ao Uber</td><td>" + (rs(g.pago) || "R$ 0,00") + (g.falta ? " (" + g.falta + (g.falta === 1 ? " corrida sem o valor)" : " corridas sem o valor)") : "") + "</td></tr>" + (so != null && g.pago ? "<tr><td><b>Sobra</b></td><td><b" + (so < 0 ? ' style="color:#9A3440"' : "") + ">" + rs(so) + "</b></td></tr>" : "") + "</table>" +
+    (g.corridas.length ? "<h3>Corridas</h3>" + g.corridas.map((x) => { const r = K.recDe[x.chave]; return '<div class="lin"><div class="t"><b>' + br(x.data) + " · " + esc(x.tipo) + "</b><small>" + esc([x.origem, x.destino].filter(Boolean).join(" → ")) + (r && r.arquivoUrl ? ' · <a href="' + esc(r.arquivoUrl) + '" target="_blank" rel="noopener">recibo</a>' : "") + "</small></div>" + (x.valor != null ? '<span class="chip ok">' + rs(x.valor) + "</span>" : '<span class="chip av">sem valor</span>') + "</div>"; }).join("") : "") +
+    (g.recibos.length ? "<h3>Recibos ligados à cobrança</h3>" + g.recibos.map((r) => '<div class="lin"><div class="t"><b>' + br(r.data) + " · " + hm(r.ini) + "</b><small>" + esc([r.origem, r.destino].filter(Boolean).join(" → ")) + (r.arquivoUrl ? ' · <a href="' + esc(r.arquivoUrl) + '" target="_blank" rel="noopener">recibo</a>' : "") + '</small></div><span class="chip ok">' + rs(r.valor) + "</span></div>").join("") : ""));
 }
 function abrirUber(ch) {
   const c = ch ? ((S.U || {}).corridas || []).find((x) => x.chave === ch) : null; if (ch && !c) return; S.uFoto = "";
   const campo = (id, rot, val, tipo, ph) => '<label>' + rot + '</label><input type="' + (tipo || "text") + '" id="' + id + '" value="' + esc(val || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + (tipo === "dec" ? ' inputmode="decimal"' : "") + ">";
   abrirGaveta(c ? c.tipo + " · " + br(c.data) : "Corrida avulsa do Uber",
-    (c ? '<p class="nota">' + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.paciente ? "<br>Paciente " + esc(c.paciente) : "") + (c.atendimento ? "<br>Atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + "</p>" + (c.link ? '<p><a href="' + esc(c.link) + '" target="_blank" rel="noopener">Abrir o link da corrida</a></p>' : "") + (c.doFinanceiro ? '<p class="nota">O valor veio do comprovante lançado no financeiro para este atendimento.</p>' : "")
+    (c ? '<p class="nota">' + esc([c.origem, c.destino].filter(Boolean).join(" → ")) + (c.paciente ? "<br>Paciente " + esc(c.paciente) : "") + (c.atendimento ? "<br>Atendimento " + esc(c.atendimento) : "") + (c.caixa ? " · caixa " + esc(c.caixa) : "") + "</p>" + (c.link ? '<p><a href="' + esc(c.link) + '" target="_blank" rel="noopener">Abrir o link da corrida</a></p>' : "") + (c.doFinanceiro ? '<p class="nota">O valor veio do comprovante lançado no financeiro para este atendimento.</p>' : "") + (() => { const r = ((S.U || {}).recibos || []).find((x) => x.corrida === c.chave && !x.excluido); return r ? '<p class="nota">O valor veio do recibo do Uber que chegou no e-mail da Erívia' + (r.arquivoUrl ? ' (<a href="' + esc(r.arquivoUrl) + '" target="_blank" rel="noopener">abrir o recibo</a>)' : "") + '. Para trocar, toque no recibo em Recibos do Uber do e-mail.</p>' : ""; })()
       : campo("uData", "Data da corrida", hojeISO(), "date") + campo("uDesc", "Para que foi a corrida", "", "text", "Ex.: levar documento ao contador") + campo("uOri", "Saída", "CVH") + campo("uDest", "Destino", "") + campo("uLink", "Link da corrida (opcional)", "", "text", "https://")) +
     campo("uVal", "Valor pago (R$)", c && c.valor != null ? String(c.valor).replace(".", ",") : "", "dec", "0,00") +
     '<label>Observação</label><textarea id="uObs" rows="2" style="width:100%">' + esc((c && c.obs) || "") + "</textarea>" +
@@ -1119,6 +1175,12 @@ document.addEventListener("click", async (ev) => {
     if (a === "uberNova") return abrirUber("");
     if (a === "uberSalvar") { b.disabled = true; try { const ch = b.dataset.v || ""; await trp("trpUberSalvar", Object.assign({ chave: ch, valor: $("#uVal").value, obs: $("#uObs").value, foto: S.uFoto || "" }, ch ? {} : { data: $("#uData").value, descricao: $("#uDesc").value, origem: $("#uOri").value, destino: $("#uDest").value, link: $("#uLink").value }));
         S.uFoto = ""; fecharGaveta(); toast("Corrida salva."); S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
+    if (a === "uberRec") { abrirRecibo(v); return; }
+    if (a === "uberConc") { abrirConc(v); return; }
+    if (a === "uberRecAcao") { const acao = b.dataset.acao;
+      if (acao === "excluir" && !b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar"; return; }
+      b.disabled = true; try { await trp("trpUberRecibo", v, { acao, corrida: acao === "corrida" ? b.dataset.alvo : "", cobranca: acao === "cobranca" ? b.dataset.alvo : "", descricao: acao === "avulsa" ? ($("#recDesc") || {}).value || "" : "" });
+        fecharGaveta(); toast(acao === "excluir" ? "Recibo fora da conciliação." : acao === "desligar" ? "Recibo desligado." : acao === "voltar" ? "Recibo de volta na conciliação." : "Recibo ligado."); S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); } catch (e) { toast(e.message, 6000); b.disabled = false; } return; }
     if (a === "uberApagar") { if (!b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar"; return; } await trp("trpUberApagar", v); fecharGaveta(); toast("Corrida apagada."); S.U = await trp("trpUber", S.per.ini, S.per.fim); pintar(); return; }
     if (a === "uberCsv") return uberCsv();
     if (a === "pNova") return abrirGaveta("Nova parada", formParada());
