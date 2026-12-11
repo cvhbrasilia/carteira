@@ -85,6 +85,7 @@ html,body{overflow-x:hidden;max-width:100%}
 .segm button[aria-pressed=true]{background:var(--verm-bt,#7E287F);color:#fff;border-color:var(--verm-bt,#7E287F)}
 .item.pos{border-color:#E4B0E2;background:#FDF4FD}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{border:1px dashed var(--bege);background:#FFFDFB;color:var(--tinta2);border-radius:10px;padding:6px 9px;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}.chip:hover{color:var(--vinho);border-color:var(--verm-bt,#7E287F)}
+.usg-fotos{display:grid;grid-template-columns:1fr 1fr;gap:10px}.usg-fotos>div{display:flex;flex-direction:column;gap:6px;min-width:0}.usg-fotos img{width:100%;border-radius:8px;display:block}.usg-fotos .btn{width:100%;justify-content:center}
 .foto-cx{display:flex;gap:12px;align-items:center;margin-top:10px;border:1px dashed var(--areia2);border-radius:12px;padding:10px;background:#FFFDFB}.foto-cx img{width:120px;max-height:110px;object-fit:contain;border-radius:8px;border:1px solid var(--areia2);background:#fff}.foto-cx b{color:var(--vinho);font-size:14px}
 .modal{position:fixed;inset:0;background:rgba(43,32,43,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:14px}.modal[hidden]{display:none}
 .modal .caixa{background:#fff;border-radius:16px;padding:16px;max-width:620px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}.modal h3{margin:0 0 4px;color:var(--vinho);font-size:16px}
@@ -2049,6 +2050,7 @@ const TIPOS = {
   tipagem: { nome: "Tipagem sanguínea", sub: "DEA 1 e DAL nos cães, grupos A, B e AB nos gatos" },
   tecsa: { nome: "PCR e sorologia da TECSA", sub: "Lê o PDF da TECSA pelo número da doação, com Ct, OD e cut-off" },
   fiv: { nome: "Teste rápido FIV e FeLV", sub: "Resultado com a foto do teste", so: "gato" },
+  ultrassom: { nome: "Ultrassonografia", sub: "Lê o PDF do laudo de ultrassom, com o texto e as imagens originais e os créditos ao médico veterinário" },
   coombs: { nome: "Teste de Coombs", sub: "Teste de antiglobulina direta" },
   compat: { nome: "Prova de compatibilidade", sub: "Em gel ou imunocromatográfica" },
   compatExt: { nome: "Prova de compatibilidade externa", sub: "Amostras de doador e receptor enviadas por médico veterinário de fora do CVH" },
@@ -2133,6 +2135,7 @@ function tituloPadrao() {
   if (t === "requisicao") return "Requisição de hemocomponentes e testes";
   if (t === "tipagem") return "Tipagem sanguínea";
   if (t === "fiv") return "Teste rápido FIV e FeLV";
+  if (t === "ultrassom") return "Ultrassonografia";
   if (t === "coombs") return "Teste de Coombs";
   if (t === "compat") return "Prova de compatibilidade";
   if (t === "tecsa") { const ex = (estado.t.exames || []).filter((e) => e.on), p = ex.some((e) => e.tipo === "pcr"), s = ex.some((e) => e.tipo === "sorologia"); return p && s ? "PCR e sorologia" : s ? "Sorologia" : "PCR em tempo real"; }
@@ -2163,6 +2166,7 @@ function iniciarTipo(k) {
   if (k === "coombs") estado.t = { res: "Negativo", grau: "", metodo: g ? "Imunocromatografia, Feline DAT Test (ALVEDIA LAB TEST)" : "Imunocromatografia, Canine DAT Test (ALVEDIA LAB TEST)", lote: "", validade: "", material: "Sangue com EDTA", nota: NOTA_COOMBS };
   if (k === "compat") estado.t = novaCompat();
   if (k === "requisicao") estado.t = { linhas: [], solicitante: null };
+  if (k === "ultrassom") estado.t = novaUsg();
   if (k === "tecsa") estado.t = { lido: false, exames: [], protocolo: "", liberado: "", rt: "Maria Cecilia C. Ferreira Martins, CRMV-MG 14208", arquivo: "", avisos: [] };
   if (k === "idexx") { estado.lido = false; estado.linhas = []; estado.notas = ""; estado.interp = ""; estado.avisos = []; estado.arquivos = []; GRAF = {}; LIDOS = []; }
   estado.exame.titulo = tituloPadrao(); ajustarNota(); kitsNoLaudo();
@@ -2457,7 +2461,7 @@ const CLINICA_CVH = "CVH - Centro Veterinário de Hemoterapia";
 // laudo de doador do CVH (ou clínica igual à do CVH): o CVH é banco de sangue, não clínica veterinária
 const ehCvh = () => !estado.receptor && (!String(estado.exame.clinica || "").trim() || estado.exame.clinica === CLINICA_CVH);
 // IDEXX, Citopet e TECSA feitos pelo CVH para os próprios doadores: exame de triagem, sem solicitante nem clínica
-const ehTriagem = () => ehCvh() && ["idexx", "tecsa"].includes(estado.tipo) && !String(estado.exame.solicitanteCrmv || "").trim() && (!String(estado.exame.solicitante || "").trim() || !!crmvSolicitante());
+const ehTriagem = () => ehCvh() && ["idexx", "tecsa", "ultrassom"].includes(estado.tipo) && !String(estado.exame.solicitanteCrmv || "").trim() && (!String(estado.exame.solicitante || "").trim() || !!crmvSolicitante());
 // exigências do CRMV no cabeçalho: CRMV do solicitante (do cadastro, quando é médico veterinário do CVH) e data da liberação
 function crmvSolicitante() {
   const X = estado.exame, nome = String(X.solicitante || "").trim(); let crmv = String(X.solicitanteCrmv || "").trim();
@@ -2933,6 +2937,7 @@ function blocosCorpo(x, w, cel) {
   else if (t === "coombs") B = blocosCoombs(x, w, cel);
   else if (t === "compat") B = [...(estado.tip ? [...comTip(() => blocosTipagem(x, w, cel)), ESP(10), { h: 0, quebra: true, el: () => [] }] : []), ...blocosCompat(x, w, cel)];
   else if (t === "tecsa") B = blocosTecsa(x, w, cel);
+  else if (t === "ultrassom") B = blocosUsg(x, w, cel);
   else if (t === "requisicao") B = blocosRequisicao(x, w, cel);
   const R = [...B, ...blocoTexto("OBSERVAÇÕES", estado.obs, x, w, cel ? 9.2 : 9.6)]; R.umaFolha = !!B.umaFolha; return R;
 }
@@ -2954,6 +2959,7 @@ function notaMetodo() {
   if (t === "idexx" && estado.exame.labNome) { const X = estado.exame; return "Exame realizado pelo laboratório " + X.labNome + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Intervalos de referência do laboratório. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx") return "Exame realizado no CVH, no analisador " + (estado.exame.equip || "IDEXX") + ". Intervalos de referência do fabricante para a espécie. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
   if (t === "tecsa") { const rg = registroTecsa(); return "Exames realizados pelo laboratório TECSA" + (rg ? " sob o registro " + rg : x.protocolo ? " (protocolo " + x.protocolo + ")" : "") + (x.liberado ? ", liberados em " + br(x.liberado) : "") + "." + (x.rt ? " Responsável técnica do laboratório " + x.rt + "." : "") + " O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
+  if (t === "ultrassom") return "Exame de ultrassonografia realizado fora do CVH" + ((estado.t.autor || {}).nome ? ", por " + estado.t.autor.nome + ((estado.t.autor || {}).crmv ? ", " + estado.t.autor.crmv : "") : "") + ". O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
   return "Exame realizado no CVH. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
 }
 // rubrica do médico veterinário (traço SVG em 300 × 120) desenhada no bloco da assinatura
@@ -3159,6 +3165,7 @@ function sincronizarImagens() {
   if (tp && !felino() && tp.dea1 && tp.dea1.on && estado.fotos.dea) IMG_DIN.fotoDea = estado.fotos.dea;
   if (tp && felino() && estado.fotos.gato) IMG_DIN.fotoGato = estado.fotos.gato;
   if (estado.tipo === "fiv" && estado.fotos.fiv) IMG_DIN.fotoFiv = estado.fotos.fiv;
+  if (estado.tipo === "ultrassom") (estado.t.fotos || []).forEach((k) => { if (estado.fotos[k]) IMG_DIN[k] = estado.fotos[k]; });
   // fita do Coombs e fitas da prova imunocromatográfica: foto original recortada (sem reconstruir)
   if (estado.tipo === "coombs" && estado.fotos.coombs) IMG_DIN.fotoCoombs = estado.fotos.coombs;
   if (estado.tipo === "compat" && estado.t.metodo !== "gel") (estado.t.provas || []).forEach((_, i) => { if (estado.fotos["xm" + i]) IMG_DIN["fotoXm" + i] = estado.fotos["xm" + i]; });
@@ -3883,11 +3890,101 @@ function formTipo() {
   }
   return "";
 }
+/* ═════════════ ultrassonografia de fora (Plínio, 11/12/2026) ═════════════ */
+// laudo de ultrassom feito por outro médico veterinário: texto e imagens exatamente como vieram, no padrão do CVH, com os créditos no fim
+function novaUsg() { return { lido: false, arquivo: "", secoes: [], notas: [], fotos: [], autor: { nome: "", crmv: "", empresa: "", codigo: "" }, avisos: [] }; }
+// página do PDF em imagem (largura de 1200 px, abaixo do limite de tela do iPhone)
+async function usgPaginas(f) {
+  const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise, P = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const pg = await doc.getPage(i), v1 = pg.getViewport({ scale: 1 }), k = Math.min(1200 / v1.width, Math.sqrt(14e6 / (v1.width * v1.height))), vp = pg.getViewport({ scale: k });
+    const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: x, viewport: vp }).promise; P.push(c);
+  }
+  return P;
+}
+// acha as imagens do exame: retângulos escuros com proporção de tela de ultrassom (as faixas pretas dos títulos ficam de fora)
+function usgAcharFotos(c) {
+  const W = c.width, H = c.height, d = c.getContext("2d").getImageData(0, 0, W, H).data, S = 4, w = Math.ceil(W / S), h = Math.ceil(H / S), m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((y * S) * W + x * S) * 4; if (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 < 50) m[y * w + x] = 1; }
+  const vis = new Uint8Array(w * h), R = [], fila = new Int32Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    if (!m[p] || vis[p]) continue; let a = 0, b = 0; fila[b++] = p; vis[p] = 1; let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0;
+    while (a < b) { const q = fila[a++], qx = q % w, qy = (q / w) | 0; n++; if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = qx + dx, ny = qy + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const r = ny * w + nx; if (m[r] && !vis[r]) { vis[r] = 1; fila[b++] = r; } } }
+    const bw = (x1 - x0 + 1) * S, bh = (y1 - y0 + 1) * S;
+    if (bw > W * 0.3 && bh > bw * 0.4 && bh < bw * 1.6 && n > (bw / S) * (bh / S) * 0.5) R.push({ x: x0 * S, y: y0 * S, w: Math.min(bw, W - x0 * S), h: Math.min(bh, H - y0 * S) });
+  }
+  return R.sort((p, q) => (Math.abs(p.y - q.y) < 20 ? p.x - q.x : p.y - q.y));
+}
+function usgRecorte(c, r) { const o = document.createElement("canvas"); o.width = r.w; o.height = r.h; o.getContext("2d").drawImage(c, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return { url: o.toDataURL("image/jpeg", 0.9), w: r.w, h: r.h }; }
+// para a leitura do texto: a página sem as imagens do exame (só o texto e a assinatura), em JPEG
+function usgSoTexto(pags, fotos) {
+  const partes = []; pags.forEach((c, i) => { const F = fotos[i]; if (!F.length) { partes.push([c, 0, c.height]); return; } const y0 = Math.min(...F.map((r) => r.y)), y1 = Math.max(...F.map((r) => r.y + r.h)); partes.push([c, 0, y0]); partes.push([c, y1, c.height]); });
+  const W = pags[0].width, H = partes.reduce((s, p) => s + p[2] - p[1], 0), o = document.createElement("canvas"); o.width = W; o.height = H; const x = o.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  let y = 0; partes.forEach(([c, a, b]) => { if (b > a) { x.drawImage(c, 0, a, c.width, b - a, 0, y, W, b - a); y += b - a; } });
+  return o.toDataURL("image/jpeg", 0.88).split(",")[1];
+}
+async function lerUsg(f) {
+  const st = $("#stLer"); st.className = "st"; st.textContent = "Separando as imagens do exame…";
+  const pags = await usgPaginas(f), achadas = pags.map(usgAcharFotos), t = novaUsg();
+  Object.keys(estado.fotos).filter((k) => /^usg\d+$/.test(k)).forEach((k) => delete estado.fotos[k]);
+  let n = 0; achadas.forEach((F, i) => F.forEach((r) => { const k = "usg" + n++; estado.fotos[k] = usgRecorte(pags[i], r); t.fotos.push(k); }));
+  st.textContent = "Lendo o texto do laudo (" + n + (n === 1 ? " imagem separada" : " imagens separadas") + ")…";
+  const j = await ponte("iaUltrassom", "image/jpeg", usgSoTexto(pags, achadas)) || {};
+  t.secoes = (j.secoes || []).map((s) => ({ titulo: String(s.titulo || "").trim(), itens: (s.itens || []).map((i) => ({ rotulo: String(i.rotulo || "").trim(), texto: String(i.texto || "").trim() })).filter((i) => i.rotulo || i.texto) })).filter((s) => s.itens.length);
+  t.notas = (j.notas || []).map((x) => String(x || "").trim()).filter(Boolean);
+  const A = j.autor || {}; t.autor = { nome: String(A.nome || "").trim(), crmv: String(A.crmv || "").trim(), empresa: String(A.empresa || "").trim(), codigo: String(A.codigo || "").trim() };
+  if (!t.secoes.length) throw new Error("Não consegui ler o texto do laudo. Tente de novo.");
+  const D = j.dados || {}, m = String(D.data || "").match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) estado.exame.data = m[3] + "-" + m[2] + "-" + m[1]; if (/^\d{1,2}:\d{2}$/.test(String(D.hora || "").trim())) estado.exame.hora = String(D.hora).trim().padStart(5, "0");
+  t.lido = true; t.arquivo = f.name; estado.t = t; estado.exame.titulo = tituloPadrao();
+}
+function formUsg() {
+  const t = estado.t;
+  const pdf = `<div class="cx"><h3>Laudo de ultrassom</h3><p class="nota">Escolha o PDF do laudo de ultrassom. O texto e as imagens entram exatamente como estão no original, no padrão do CVH, com os créditos ao médico veterinário que fez o exame no fim.</p>
+    <button type="button" class="btn" data-a="pdf-usg">${t.lido ? "Trocar o PDF" : "Escolher o PDF do ultrassom"}</button><input type="file" id="arqU" accept="application/pdf" hidden>
+    <p class="st" id="stLer"></p>${t.lido ? `<p class="nota">Lido: ${esc(t.arquivo)} · ${t.secoes.length} ${t.secoes.length === 1 ? "seção" : "seções"} · ${t.fotos.length} ${t.fotos.length === 1 ? "imagem" : "imagens"}. Confira o texto com o PDF original antes de assinar.</p>` : ""}</div>`;
+  if (!t.lido) return pdf;
+  const sec = t.secoes.map((s, i) => `<div class="item"><label>Título da seção</label>${inp(`data-ts="secoes.${i}.titulo"`, s.titulo)}${s.itens.map((it, j) => `<div style="margin-top:8px">${it.rotulo ? `<label>${esc(it.rotulo)}</label>` : ""}<textarea rows="${Math.min(9, Math.ceil(it.texto.length / 70) + 1)}" data-ts="secoes.${i}.itens.${j}.texto">${esc(it.texto)}</textarea></div>`).join("")}</div>`).join("");
+  const notas = t.notas.map((n, i) => `<textarea rows="2" data-ts="notas.${i}">${esc(n)}</textarea>`).join("");
+  const fotos = t.fotos.length ? `<div class="usg-fotos">${t.fotos.map((k, i) => estado.fotos[k] ? `<div><img src="${estado.fotos[k].url}" alt="Imagem ${i + 1}"><button type="button" class="btn sec mini" data-a="usg-tirar" data-k="${k}">Tirar do laudo</button></div>` : "").join("")}</div>` : `<p class="nota">Nenhuma imagem encontrada no PDF.</p>`;
+  const A = t.autor;
+  return pdf + `<div class="cx"><h3>Texto do laudo</h3><p class="nota">Transcrito do PDF sem mudar nada. Confira com o original e corrija só se a leitura errou.</p>${sec}${notas ? `<label style="margin-top:8px">Notas do final</label>${notas}` : ""}</div>
+    <div class="cx"><h3>Imagens do exame</h3>${fotos}</div>
+    <div class="cx"><h3>Créditos</h3><div class="grade">${campo("Médico veterinário que fez o exame", inp('data-ts="autor.nome"', A.nome), "larga")}${campo("CRMV", inp('data-ts="autor.crmv"', A.crmv))}${campo("Clínica ou serviço", inp('data-ts="autor.empresa"', A.empresa))}${campo("Código do laudo original", inp('data-ts="autor.codigo"', A.codigo), "larga")}</div></div>`;
+}
+const usgCreditos = () => { const A = estado.t.autor || {}; if (!A.nome) return ""; return "Exame realizado e laudado por " + A.nome + (A.crmv ? ", " + A.crmv : "") + (A.empresa ? " (" + A.empresa + ")" : "") + ". Texto e imagens reproduzidos do laudo original, sem alterações." + (A.codigo ? " Código identificador do laudo original: " + A.codigo + "." : ""); };
+// parágrafo justificado, com o rótulo em negrito no começo (como no original)
+function blocosParagrafo(rot, txt, x, w, tam) {
+  const tk = [...String(rot || "").split(/\s+/).filter(Boolean).map((t) => ({ t, b: true })), ...String(txt || "").split(/\s+/).filter(Boolean).map((t) => ({ t, b: false }))];
+  if (!tk.length) return []; tk.forEach((k) => (k.w = largura(k.t, tam, k.b)));
+  const esp = largura(" ", tam, false), L = []; let at = [], larg = 0;
+  tk.forEach((k) => { const nova = at.length ? larg + esp + k.w : k.w; if (nova > w && at.length) { L.push(at); at = [k]; larg = k.w; } else { at.push(k); larg = nova; } });
+  if (at.length) L.push(at);
+  const lh = tam + 3.4;
+  return L.map((ln, i) => ({ h: lh + (i === L.length - 1 ? 5 : 0), txt: true, el: (y) => {
+    const soma = ln.reduce((s, k) => s + k.w, 0), gap = i < L.length - 1 && ln.length > 1 ? (w - soma) / (ln.length - 1) : esp; let xx = x;
+    return ln.map((k) => { const e = T(xx, y + tam, k.t, tam, { b: k.b, c: k.b ? COR.BORDO : COR.TEXTO }); xx += k.w + gap; return e; }); } }));
+}
+function blocosUsg(x, w, cel) {
+  const t = estado.t, B = [], tam = cel ? 9.2 : 9.3;
+  t.secoes.forEach((s) => { B.push(secTit(x, w, s.titulo || "Relatório")); s.itens.forEach((it) => { String(it.texto || "").split(/\n+/).forEach((p, j) => B.push(...blocosParagrafo(j ? "" : it.rotulo, p, x, w, tam))); }); B.push(ESP(6)); });
+  t.notas.forEach((n) => B.push(...blocosNota(n, x, w, cel ? 8.2 : 8, COR.TXT2, true)));
+  const F = t.fotos.filter((k) => IMG_DIN[k]);
+  if (F.length) {
+    B.push(ESP(4), secTit(x, w, "Imagens"));
+    const gp = 8, cw = (w - gp) / 2;
+    for (let i = 0; i < F.length; i += 2) { const par = F.slice(i, i + 2), hh = Math.max(...par.map((k) => cw * IMG_DIN[k].h / IMG_DIN[k].w));
+      B.push({ h: hh + gp, el: (y) => par.map((k, j) => { const im = IMG_DIN[k], ih = cw * im.h / im.w; return E.img(k, x + j * (cw + gp), y, cw, ih); }) }); }
+  }
+  const cr = usgCreditos(); if (cr) B.push(ESP(6), ...blocoTexto("LAUDO ORIGINAL", cr, x, w, cel ? 9 : 9.2));
+  return B;
+}
 function montarForm() { montarForm0(); autoRaca(); }
 function montarForm0() {
   if (!estado.tipo) {
     // receptor: só os testes pré-transfusionais; doador: os exames da triagem (hemograma e bioquímica, TECSA, FIV e FeLV, tipagem)
-    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs", "idexx"] : ["idexx", "tipagem", "tecsa", "fiv"];
+    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs", "idexx"] : ["idexx", "tipagem", "tecsa", "fiv", "ultrassom"];
     const g = felino(), tipos = Object.entries(TIPOS).filter(([k, v]) => !v.oculto && PARA.includes(k) && !(v.so === "gato" && estado.paciente.especie && !g)).sort((a, b) => PARA.indexOf(a[0]) - PARA.indexOf(b[0]));
     $("#form").innerHTML = `<div class="cx"><h3>${estado.receptor ? "Laudos do paciente" : "Exames do doador"}${estado.paciente.nome ? " · " + esc(estado.paciente.nome) : ""}</h3><p class="nota">Escolha o laudo. Todos saem no padrão do CVH, em A4 e para celular, assinados com o seu CRMV.${estado.receptor ? " Receptor sem cadastro: você digita os dados e o laudo fica salvo e assinado no painel de laudos." : ""}</p>
       <div class="tipos">${tipos.map(([k, v]) => `<button type="button" class="tipo" data-a="tipo" data-v="${k}"><b>${esc(v.nome)}</b><small>${esc(v.sub)}</small></button>`).join("")}</div></div>`;
@@ -3908,6 +4005,7 @@ function montarForm0() {
       <div class="cx"><h3>Notas e interpretação</h3>${campo("Notas do equipamento", `<textarea rows="3" data-p="notas">${esc(estado.notas)}</textarea>`)}${campo("Interpretação (opcional, sai no laudo)", `<textarea rows="4" data-p="interp" placeholder="Comentário do médico veterinário sobre o resultado">${esc(estado.interp)}</textarea>`)}</div>` + caixaObs());
     return;
   }
+  if (estado.tipo === "ultrassom") { $("#form").innerHTML = topo + formUsg() + (estado.t.lido ? caixaExame() + caixaPaciente() + caixaObs() : ""); return; }
   if (estado.tipo === "tecsa") { $("#form").innerHTML = topo + formTipo() + (estado.t.lido ? caixaExame() + caixaPaciente() + caixaObs() : ""); return; }
   $("#form").innerHTML = topo + caixaExame() + caixaPaciente() + formTipo() + caixaObs();
   if (estado.tipo === "compat" && !(estado.t || {}).doadorExterno) pintarProvasRes();
@@ -3953,6 +4051,7 @@ function validar() {
   if (estado.receptor && !String(estado.paciente.nome || "").trim()) return "Preencha o nome do paciente.";
   if (!estado.receptor && !estado.animalId) return "Escolha o animal do cadastro.";
   if (k === "idexx" && (!estado.lido || !estado.linhas.some((l) => l.v != null || l.texto))) return "Escolha o PDF da IDEXX ou do Citopet.";
+  if (k === "ultrassom" && (!t.lido || !t.secoes.length)) return "Escolha o PDF do laudo de ultrassom.";
   if (k === "tecsa" && (!t.lido || !t.exames.some((e) => e.on))) return "Escolha o PDF da TECSA e deixe pelo menos um exame marcado.";
   if (k === "tipagem" && !estado.paciente.especie) return "Preencha a espécie do paciente.";
   if (k === "tipagem" && !felino() && !t.dea1.on && !t.dal.on) return "Marque o DEA 1, o DAL ou os dois.";
@@ -3973,6 +4072,7 @@ function resumoLaudo() {
   const k = estado.tipo, t = estado.t, R = k === "compat" && estado.tip && !SUB ? comTip(resumoLaudo) : [];
   if (k === "idexx") return estado.linhas.filter((l) => forma(l) === "alto" || forma(l) === "baixo").map((l) => ({ nome: l.nome, texto: valTxt(l) + " " + l.un, alerta: true }));
   if (k === "tipagem") { if (felino()) R.push({ nome: "Grupo sanguíneo", texto: t.grupo }); else { if (t.dea1.on) R.push({ nome: "DEA 1", texto: t.dea1.res + (t.dea1.res === "Positivo" && t.dea1.grau ? " " + t.dea1.grau : "") }); if (t.dal.on) R.push({ nome: "DAL", texto: t.dal.res + (t.dal.res === "Positivo" && t.dal.grau ? " " + t.dal.grau : "") }); } }
+  if (k === "ultrassom") R.push({ nome: "Ultrassonografia", texto: (t.autor && t.autor.nome) ? "laudo de " + t.autor.nome : "laudo de ultrassom" });
   if (k === "fiv") R.push({ nome: "FIV", texto: t.fiv, alerta: ehPos(t.fiv) }, { nome: "FeLV", texto: t.felv, alerta: ehPos(t.felv) });
   if (k === "coombs") R.push({ nome: "Coombs direto", texto: t.res + (ehPos(t.res) && t.grau ? " " + t.grau : ""), alerta: ehPos(t.res) });
   if (k === "compat") t.provas.forEach((p, i) => { const inc = incompat(p.maior) || (t.metodo === "gel" && t.menor && incompat(p.menor)); R.push({ nome: t.doadorExterno ? "Doador " + (p.doador || i + 1) : "Bolsa " + (p.bolsa || i + 1), texto: inc ? "Incompatível" : "Compatível", alerta: inc }); });
@@ -4136,6 +4236,12 @@ function ligar() {
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
+    if (t.id === "arqU" && t.files.length) {
+      const st = $("#stLer");
+      try { await lerUsg(t.files[0]); t.value = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
+      catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
+      return;
+    }
     if (t.id === "arqT" && t.files.length) {
       const st = $("#stLer"); st.className = "st"; st.textContent = "Lendo o PDF…";
       try { const f0 = t.files[0], { pags } = await abrirPdf(f0); aplicarTecsa(lerTecsa(pags), f0.name); estado.origens = await origensDe([f0]); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
@@ -4179,6 +4285,8 @@ function ligar() {
       } catch (e) { if (st) { st.className = "st erro"; st.textContent = "Não consegui juntar: " + (e.message || e); } b.disabled = false; }
     }
     if (a === "pdf-tecsa") $("#arqT").click();
+    if (a === "pdf-usg") $("#arqU").click();
+    if (a === "usg-tirar") { const k = b.dataset.k; estado.t.fotos = estado.t.fotos.filter((x) => x !== k); delete estado.fotos[k]; montarForm(); renderPrevia(); marcarSujo(true); }
     if (a === "foto") { const i = $("#arqFoto"); i.dataset.alvo = b.dataset.alvo; i.click(); }
     if (a === "fotoCam") { const i = $("#arqCam"); i.value = ""; i.dataset.alvo = b.dataset.alvo; i.click(); }
     if (a === "cadReceptor") { if (salvo && salvo.res && salvo.res.id) await ponte("receptorDoLaudo", { regId: salvo.res.id }); return; }
