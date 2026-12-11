@@ -2433,6 +2433,25 @@ function jaCadastrado() {
   return !!n && RECEPTORES.some((x) => x.cadastro && semAc((x.paciente || {}).nome).trim() === n && (!r || semAc((x.resp || {}).nome).trim().split(" ")[0] === r));
 }
 // animal do cadastro: busca pelo nome do animal, do responsável ou pelo microchip (também ao digitar o nome do paciente)
+// animal do cadastro pelo nome do paciente e do responsável lidos no exame (Plínio, 11/12/2026: "essa Isa é a Isa do Henrico?"):
+// aceita grafias parecidas (Enrico e Henrico, letras dobradas, acentos, um erro de digitação)
+const nomeSom = (x) => semAc(x).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/^h/, "").replace(/th/g, "t").replace(/ph/g, "f").replace(/y/g, "i").replace(/k/g, "c").replace(/w/g, "v").replace(/(.)\1+/g, "$1"));
+function distLev(a, b) { if (a === b) return 0; const m = a.length, n = b.length; if (!m || !n) return m || n; let v = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const w = [i]; for (let j = 1; j <= n; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = w; } return v[n]; }
+const palavraParecida = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && distLev(a, b) <= (Math.max(a.length, b.length) >= 7 ? 2 : 1));
+function nomeSemelhante(x, y) { const A = nomeSom(x), B = nomeSom(y); if (!A.length || !B.length) return false; return palavraParecida(A[0], B[0]) && (A.length === 1 || B.length === 1 || A.slice(1).some((w) => B.slice(1).some((z) => palavraParecida(w, z)))); }
+function animaisDoExame(pac, resp) {
+  const P = String(pac || "").trim(), R = String(resp || "").trim(); if (!P) return null;
+  const L = ANIMAIS.filter((a) => nomeSemelhante(a.nome, P)).map((a) => ({ a, r: R ? [a.resp].concat(a.respOutros || []).some((x) => x && nomeSemelhante(x, R)) : false }));
+  const comR = L.filter((x) => x.r), out = (comR.length ? comR : R ? [] : L).slice(0, 4).map((x) => x.a.id);
+  return out.length ? { ids: out } : null;
+}
+function sugExameHtml() {
+  const S = estado.sugExame; if (!S || !S.ids || estado.animalId) return "";
+  const L = S.ids.map((id) => ANIMAIS.find((a) => a.id === id)).filter(Boolean); if (!L.length) return "";
+  const lido = [S.lido && S.lido.pac, S.lido && S.lido.resp ? "responsável " + S.lido.resp : ""].filter(Boolean).join(", ");
+  return '<div class="larga cx-sug" style="background:#F6E4F5;border:1px solid #E2BEE1;border-radius:12px;padding:10px 12px"><p style="margin:0 0 8px"><b>' + (L.length === 1 ? "Este exame é deste doador?" : "Este exame é de um destes doadores?") + '</b>' + (lido ? '<br><small>No laudo está ' + esc(lido) + '.</small>' : "") + '</p><span style="display:flex;flex-wrap:wrap;gap:6px">' +
+    L.map((a) => '<button type="button" class="btn mini" data-a="usar-animal" data-v="' + esc(a.id) + '">' + esc([String(a.nome || "").toUpperCase(), a.resp, a.especie].filter(Boolean).join(" · ")) + "</button>").join("") + '<button type="button" class="btn sec mini" data-a="sug-exame-nao">Não é</button></span></div>';
+}
 function sugerirAnimal(txt) {
   const box = $("#anSug"); if (!box) return; const n = semAc(txt).trim();
   const L = n.length < 2 ? [] : ANIMAIS.filter((a) => semAc(a.nome).startsWith(n) || semAc(a.nome).includes(n) || semAc(a.resp || "").includes(n) || (a.respOutros || []).some((x) => semAc(x).includes(n)) || (n.length >= 4 && String(a.microchip || "").includes(n))).sort((a, b) => semAc(b.nome).startsWith(n) - semAc(a.nome).startsWith(n)).slice(0, 6);
@@ -3804,7 +3823,7 @@ function caixaPaciente() {
   const recentes = (estado.receptor && RECEPTORES.length ? `<label class="larga">Receptor cadastrado ou recente<select data-rcp="1"><option value="">Digitar um paciente novo</option>${RECEPTORES.map((r, i) => `<option value="${i}"${estado.rcpSel === String(i) ? " selected" : ""}>${esc([r.cadastro ? "cadastro" : "", r.paciente && r.paciente.nome, r.resp && r.resp.nome, r.exame && r.exame.clinica, r.em && !r.cadastro ? br(r.em.slice(0, 10)) : ""].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "") +
     (estado.receptor && !jaCadastrado() ? `<div class="larga"><button type="button" class="btn sec mini" data-a="rcp-cadastrar">Cadastrar este receptor</button><span class="nota" id="stRcp"> Abre o cadastro de receptores com os dados deste laudo, para usar nos próximos.</span></div>` : "");
   const anSel = estado.animalId ? ANIMAIS.find((a) => a.id === estado.animalId) : null;
-  const escolher = !CTX.animalId && !estado.receptor ? `<label class="larga">Animal do cadastro<input data-buscaan="1" autocomplete="off" placeholder="digite o nome do animal, do responsável ou o microchip" value="${esc(anSel ? anSel.nome + (anSel.resp ? " · " + anSel.resp : "") : "")}"></label><div class="larga" id="anSug"></div>` : "";
+  const escolher = !CTX.animalId && !estado.receptor ? `<label class="larga">Animal do cadastro<input data-buscaan="1" autocomplete="off" placeholder="digite o nome do animal, do responsável ou o microchip" value="${esc(anSel ? anSel.nome + (anSel.resp ? " · " + anSel.resp : "") : "")}"></label><div class="larga" id="anSug"></div>${sugExameHtml()}` : "";
   const esp = ["Canina", "Felina"].includes(P.especie) || !P.especie ? sel('data-pa="especie"', P.especie, [["", "escolha"], ["Canina", "Canina"], ["Felina", "Felina"]]) : inp('data-pa="especie"', P.especie);
   return `<div class="cx"><h3>Paciente</h3><div class="grade g4">${modoRec}${recentes}${escolher}${campo("Nome", inp('data-pa="nome"', P.nome, estado.receptor ? 'list="lRcpNomes" autocomplete="off"' : ""), "larga")}${estado.receptor ? `<datalist id="lRcpNomes">${[...new Set(RECEPTORES.filter((r) => r.cadastro && r.paciente && r.paciente.nome).map((r) => r.paciente.nome))].map((n) => `<option value="${esc(n)}">`).join("")}</datalist><div class="larga" id="rcpSug"></div>` : ""}${campo("Espécie", esp)}${campo("Raça", inp('data-pa="raca"', P.raca, 'autocomplete="off" placeholder="comece a digitar"'))}<label>Sexo${segm('data-a="sexo"', /^m/i.test(P.sexo) ? "M" : /^f/i.test(P.sexo) ? "F" : "", ["M", "F"])}</label>${campo("Idade", campoIdade(P.idade))}${estado.tipo === "idexx" || estado.receptor ? campo("Peso (kg)", inp('data-pa="peso" inputmode="decimal"', P.peso)) : ""}${campo("Microchip", inp('data-pa="microchip" inputmode="numeric"', P.microchip))}${estado.tipo === "tipagem" || estado.tip ? "" : campo("Tipo sanguíneo", campoTipo())}${campo("Responsável", inp('data-r="nome"', estado.resp.nome), "larga")}</div></div>`;
 }
@@ -3938,6 +3957,7 @@ async function lerUsg(f) {
   if (!t.secoes.length) throw new Error("Não consegui ler o texto do laudo. Tente de novo.");
   const D = j.dados || {}, m = String(D.data || "").match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) estado.exame.data = m[3] + "-" + m[2] + "-" + m[1]; if (/^\d{1,2}:\d{2}$/.test(String(D.hora || "").trim())) estado.exame.hora = String(D.hora).trim().padStart(5, "0");
   t.lido = true; t.arquivo = f.name; estado.t = t; estado.exame.titulo = tituloPadrao();
+  estado.sugExame = !CTX.animalId && !estado.animalId ? animaisDoExame(D.paciente, D.responsavel) : null; if (estado.sugExame) estado.sugExame.lido = { pac: String(D.paciente || '').trim(), resp: String(D.responsavel || '').trim() };
 }
 function formUsg() {
   const t = estado.t;
@@ -4302,6 +4322,7 @@ function ligar() {
     if (a === "rcp-usar") { aplicarReceptor(b.dataset.v); return; }
     if (a === "cli-usar") { usarClinica(b.dataset.v); return; }
     if (a === "usar-animal") { usarAnimal(b.dataset.v); ajustarNota(); mudou(true); return; }
+    if (a === "sug-exame-nao") { estado.sugExame = null; montarForm(); return; }
     if (a === "rcp-cadastrar") {
       // cadastro de receptores do painel, já preenchido com o que está no laudo; ao salvar, vira o receptor escolhido aqui
       const P = estado.paciente, X = estado.exame, st = $("#stRcp");
