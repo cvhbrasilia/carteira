@@ -263,7 +263,7 @@ function abrirParada(id) {
     (p.obs_motoboy ? '<p class="nota">Motoboy: ' + esc(p.obs_motoboy) + "</p>" : "") + (p.motivo_cancelamento ? '<p class="nota">Cancelada: ' + esc(p.motivo_cancelamento) + "</p>" : "") +
     ((p.fotos || []).length ? "<h2>Fotografias</h2><div>" + p.fotos.map((f) => '<a href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" style="width:96px;height:96px;object-fit:cover;border-radius:10px;margin:4px" alt="' + (f.tipo === "hodometro" ? "Hodômetro" : "Serviço") + '"></a>').join("") + "</div>" : "") +
     '<h2 style="margin-top:12px">Histórico</h2>' + (p.hist || []).map((h) => '<div class="ev"><b>' + esc(h.acao) + "</b> <small>" + esc(hora(h.em)) + " · " + esc(h.por) + "</small>" + (h.det ? "<br><small>" + esc(h.det) + "</small>" : "") + "</div>").join("") +
-    (p.status === "pendente" ? '<div class="bts" style="margin-top:12px"><button class="btn sec" data-a="pEditar" data-v="' + p.id + '">Editar</button><button class="btn perigo" data-a="pCancelar" data-v="' + p.id + '">Cancelar parada</button></div><div id="pForm"></div>' : ""));
+    (p.status === "pendente" ? '<div class="bts" style="margin-top:12px"><button class="btn sec" data-a="pEditar" data-v="' + p.id + '">Editar</button><button class="btn perigo" data-a="pCancelar" data-v="' + p.id + '">Cancelar parada</button></div><div id="pForm"></div>' : p.status === "em_deslocamento" ? '<div class="bts" style="margin-top:12px"><button class="btn perigo" data-a="pCancelar" data-v="' + p.id + '">Cancelar e avisar para voltar</button></div><div id="pForm"></div>' : ""));
 }
 function otimizar(tk) {
   const ps = S.D.paradas.filter((p) => p.motoboy === tk && p.data === S.dia), pend = ps.filter((p) => p.status === "pendente");
@@ -725,7 +725,7 @@ function telaVeiculo() {
   const cvh = S.D.conta === "cvh", fio = cvh && S.aba === "fio", v = (fio ? S.fioV : S.motoV) || (cvh ? "hoje" : "reg");
   // CVH: tudo do motoboy (ou da Fiorino) dentro da aba dele: rotas do dia, paradas, registros, quilometragem, combustível e celular
   const SUB = cvh ? [["hoje", "Rotas do dia"], ["par", "Paradas"], ["reg", "Registros"], ["km", "Quilometragem"], ["fuel", "Combustível"], ["cel", fio ? "Celular" : "Celulares"]] : [["reg", "Registros"], ["cel", "Celulares dos motoboys"]];
-  const abinha = '<div class="filtros cfgv" style="grid-template-columns:repeat(' + (cvh ? 3 : 2) + ',minmax(0,1fr))">' + SUB.map(([k, t]) => '<button style="font-size:14px;padding-left:4px;padding-right:4px" class="' + (v === k ? "on" : "") + '" data-a="veicV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
+  const abinha = '<div class="filtros cfgv" style="grid-template-columns:repeat(' + (cvh ? 3 : 2) + ',minmax(0,1fr))">' + SUB.map(([k, t]) => '<button style="font-size:min(14px,3.3vw);padding-left:3px;padding-right:3px;min-width:0" class="' + (v === k ? "on" : "") + '" data-a="veicV" data-v="' + k + '">' + t + "</button>").join("") + "</div>";
   if (cvh) S.vf = fio ? "fio" : "moto";
   if (v === "hoje") return abinha + telaHoje();
   if (v === "par") return abinha + telaParadas();
@@ -920,8 +920,10 @@ const vvRumo = (a, b) => { const r = (x) => x * Math.PI / 180, y = Math.sin(r(b[
 function vvMover(mk, de, para, ms) { const t0 = performance.now(); const passo = (t) => { const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; mk.setLatLng([de[0] + (para[0] - de[0]) * e, de[1] + (para[1] - de[1]) * e]); if (k < 1) mk._vvA = requestAnimationFrame(passo); }; cancelAnimationFrame(mk._vvA); mk._vvA = requestAnimationFrame(passo); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && VV.mapa) vvAtualizar(); });
 async function vvAtualizar() {
-  if (!VV.mapa || document.hidden || VV.pedindo) return; let D;
-  VV.pedindo = true; try { D = await trp("trpAoVivo"); } catch (e) { VV.pedindo = false; const a = $("#vvAt"); if (a) a.textContent = "Sem conexão, tentando de novo…"; return; } VV.pedindo = false;
+  // pedido que nunca respondeu (iPhone parado, rede trocando) não pode travar o mapa: depois de 10 s pede de novo (Plínio, 11/12/2026)
+  if (!VV.mapa || document.hidden || (VV.pedindo && Date.now() - (VV.pedidoEm || 0) < 10000)) return; let D;
+  const vez = VV.vez = (VV.vez || 0) + 1; VV.pedindo = true; VV.pedidoEm = Date.now();
+  try { D = await Promise.race([trp("trpAoVivo"), new Promise((_, n) => setTimeout(() => n(new Error("demorou")), 10000))]); if (vez !== VV.vez) return; } catch (e) { if (vez !== VV.vez) return; VV.pedindo = false; const a = $("#vvAt"); if (a) a.textContent = "Sem conexão, tentando de novo…"; return; } VV.pedindo = false;
   if (!VV.mapa) return; VV.dados = D; VV.dif = Date.now() - D.agora; const mapa = VV.mapa, B = [];
   if (D.base && D.base.lat != null && !VV.base) { VV.base = L.marker([D.base.lat, D.base.lng], { icon: L.divIcon({ className: "", html: '<div class="vv-b">' + VV_CASA + "</div>", iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 100 }).addTo(mapa).bindTooltip(esc(D.base.nome || "Base"), { direction: "top", offset: [0, -14] }); }
   if (VV.base) B.push(VV.base.getLatLng());
@@ -944,7 +946,7 @@ async function vvAtualizar() {
     else if (vvDist(o.ult, pos) > 0.0005) vvMover(o.mk, [o.mk.getLatLng().lat, o.mk.getLatLng().lng], pos, 1600);
     if (o.mkH !== html) { o.mk.setIcon(L.divIcon({ className: "", html, iconSize: [46, 46], iconAnchor: [23, 23] })); o.mkH = html; }
     o.ult = pos; o.rumo = rumo;
-    o.linha.setLatLngs(m.rastro && m.rastro.length ? m.rastro.concat([pos]) : []);
+    { const RU = m.rastro && m.rastro.length > 1 ? vvRuas(m) : null; o.linha.setLatLngs(m.rastro && m.rastro.length ? (RU ? RU.pts.concat(m.rastro.slice(RU.n), [pos]) : m.rastro.concat([pos])) : []); }
     // até o destino: o caminho pelas ruas (como no Google Maps); enquanto ele não chega do servidor, a linha reta tracejada
     if (m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null) { const R = vvRota(m, pos); o.alvo.setLatLngs(R ? [pos].concat(vvCorta(R.pts, pos)) : [pos, [m.atual.lat, m.atual.lng]]); o.alvo.setStyle(R ? { dashArray: null, color: "#1A73E8", weight: 5, opacity: .75 } : { dashArray: "2 9", color: "#123B40", weight: 3, opacity: .7 }); }
     else o.alvo.setLatLngs([]);
@@ -957,6 +959,16 @@ async function vvAtualizar() {
 }
 // movimento feito pelo próprio painel (não conta como o usuário mexendo no mapa)
 function vvProg(f) { VV.prog = true; try { f(); } finally { setTimeout(() => { VV.prog = false; }, 1300); } }
+// caminho já feito encaixado nas ruas (o traço puro do GPS fica torto); pede de novo quando chegam pontos novos
+const VRU = {};
+function vvRuas(m) {
+  const k = m.token + ":" + ((m.atual || {}).id || ""), r = VRU[k], n = m.rastro.length;
+  if ((!r || (n - r.pedidoN >= 3 && Date.now() - r.em > 8000)) && !(r && r.pedindo)) {
+    const base = r || {}; VRU[k] = Object.assign({}, base, { pedindo: true, pedidoN: n, em: Date.now() });
+    trp("trpRastroRuas", m.rastro).then((x) => { VRU[k] = Object.assign({}, VRU[k], { pedindo: false }, x && x.pts && x.pts.length > 1 ? { pts: x.pts, n } : {}); }).catch(() => { VRU[k].pedindo = false; });
+  }
+  return VRU[k] && VRU[k].pts ? VRU[k] : null;
+}
 // caminho pelas ruas até o destino: pedido de novo quando o motoboy sai do caminho (mais de 300 m) ou a cada 2 minutos
 const VR = {};
 function vvRota(m, pos) {
