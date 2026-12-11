@@ -843,7 +843,7 @@ function pintar() {
   $("#app").innerHTML = '<div class="topo"><h1>Logística ' + (ext ? esc(S.D.cfg && S.D.cfg.empresa || S.D.conta.toUpperCase()) : "CVH") + '<small>' + (ext ? "Motoboy, rotas, destinos e quilometragem" : SEM_FIO ? "Motoboy, rotas, pedidos, doadores, serviços gerais e quilometragem" : "Motoboy, Fiorino, rotas, pedidos, câmaras, doadores, serviços gerais e quilometragem") + '</small></h1>' + verConta + '</div><nav class="abas">' + (ext ? ABAS.filter(([k]) => k !== "ped" && k !== "fio") : ABAS_CVH).map(([k, t]) => '<button class="' + (S.aba === k ? "on" : "") + '" data-a="aba" data-v="' + k + '">' + t + (k === "ped" && n ? "<b>" + n + "</b>" : "") + "</button>").join("") + "</nav>" +
     (S.fuelTipo = null, { vivo: telaVivo, hoje: telaHoje, ped: telaTransporte, par: telaParadas, reg: telaRegistros, dest: telaDestinos, km: telaKm, fuel: telaFuel, rel: telaRel, moto: telaVeiculo, fio: telaVeiculo, uber: telaUber, cfg: telaCfg }[S.aba] || telaHoje)();
   tiqueRelogios();
-  if (S.aba === "vivo") { const novo = $("#vvMapa"); if (vvGuardado && novo && VV.mapa) { novo.replaceWith(vvGuardado); VV.mapa.invalidateSize(); vvCartoes(); if (!VV.timer) { VV.timer = setInterval(vvAtualizar, 4000); VV.tique = setInterval(vvCartoes, 1000); } } else vvIniciar(); } else vvParar();
+  if (S.aba === "vivo") { const novo = $("#vvMapa"); if (vvGuardado && novo && VV.mapa) { novo.replaceWith(vvGuardado); VV.mapa.invalidateSize(); vvCartoes(); if (!VV.timer) { VV.timer = setInterval(vvAtualizar, 2000); VV.tique = setInterval(vvCartoes, 1000); } } else vvIniciar(); } else vvParar();
 }
 /* ── Ao vivo (Plínio, 10/12/2026): mapa com a posição de cada motoboy, o caminho do deslocamento e as paradas do dia, atualizado sozinho ── */
 const VV = { mapa: null, timer: null, tique: null, M: {}, P: {}, base: null, fit: false, dados: null, seguir: "" };
@@ -882,17 +882,23 @@ async function vvIniciar() {
   // quem mexe no mapa (arrasta ou amplia) manda nele: deixa de seguir o motoboy e a tela não volta sozinha (Plínio, 10/12/2026)
   const soltar = () => { if (VV.prog) return; if (VV.seguir) { VV.seguir = ""; vvCartoes(); } VV.fit = true; };
   VV.mapa.on("dragstart", soltar); VV.mapa.on("zoomstart", soltar);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", keepBuffer: 4, updateWhenZooming: false }).addTo(VV.mapa);   // a CARTO passou a pedir chave (10/12/2026)
-  await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 4000); VV.tique = setInterval(vvCartoes, 1000);
+  // ruas pela MapTiler (mais rápida, com a chave do CVH); sem a chave, pelo servidor gratuito do OpenStreetMap (Plínio, 10/12/2026)
+  let ch = ""; try { ch = await trp("trpMapaChave"); } catch (_) {}
+  if (!VV.mapa) return;
+  if (ch) L.tileLayer("https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=" + encodeURIComponent(ch), { maxZoom: 20, attribution: "© MapTiler © OpenStreetMap", keepBuffer: 4, updateWhenZooming: false, crossOrigin: true }).addTo(VV.mapa);
+  else L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", keepBuffer: 4, updateWhenZooming: false }).addTo(VV.mapa);
+  // posição a cada 2 segundos; com a aba escondida, para de perguntar e volta na hora ao reaparecer
+  await vvAtualizar(); VV.timer = setInterval(vvAtualizar, 2000); VV.tique = setInterval(vvCartoes, 1000);
 }
 function vvParar() { clearInterval(VV.timer); clearInterval(VV.tique); VV.timer = VV.tique = null; if (VV.mapa) { try { VV.mapa.remove(); } catch (_) {} VV.mapa = null; } }
 const vvDist = (a, b) => { const R = 6371, r = (x) => x * Math.PI / 180, dLa = r(b[0] - a[0]), dLo = r(b[1] - a[1]), h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const vvRumo = (a, b) => { const r = (x) => x * Math.PI / 180, y = Math.sin(r(b[1] - a[1])) * Math.cos(r(b[0])), x = Math.cos(r(a[0])) * Math.sin(r(b[0])) - Math.sin(r(a[0])) * Math.cos(r(b[0])) * Math.cos(r(b[1] - a[1])); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
 // o marcador desliza até a posição nova (sem saltos), como nos apps de corrida
 function vvMover(mk, de, para, ms) { const t0 = performance.now(); const passo = (t) => { const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; mk.setLatLng([de[0] + (para[0] - de[0]) * e, de[1] + (para[1] - de[1]) * e]); if (k < 1) mk._vvA = requestAnimationFrame(passo); }; cancelAnimationFrame(mk._vvA); mk._vvA = requestAnimationFrame(passo); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && VV.mapa) vvAtualizar(); });
 async function vvAtualizar() {
-  if (!VV.mapa) return; let D;
-  try { D = await trp("trpAoVivo"); } catch (e) { const a = $("#vvAt"); if (a) a.textContent = "Sem conexão, tentando de novo…"; return; }
+  if (!VV.mapa || document.hidden || VV.pedindo) return; let D;
+  VV.pedindo = true; try { D = await trp("trpAoVivo"); } catch (e) { VV.pedindo = false; const a = $("#vvAt"); if (a) a.textContent = "Sem conexão, tentando de novo…"; return; } VV.pedindo = false;
   if (!VV.mapa) return; VV.dados = D; VV.dif = Date.now() - D.agora; const mapa = VV.mapa, B = [];
   if (D.base && D.base.lat != null && !VV.base) { VV.base = L.marker([D.base.lat, D.base.lng], { icon: L.divIcon({ className: "", html: '<div class="vv-b">' + VV_CASA + "</div>", iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 100 }).addTo(mapa).bindTooltip(esc(D.base.nome || "Base"), { direction: "top", offset: [0, -14] }); }
   if (VV.base) B.push(VV.base.getLatLng());
