@@ -2434,7 +2434,8 @@ function jaCadastrado() {
 // animal do cadastro: busca pelo nome do animal, do responsável ou pelo microchip (também ao digitar o nome do paciente)
 // animal do cadastro pelo nome do paciente e do responsável lidos no exame (Plínio, 11/12/2026: "essa Isa é a Isa do Henrico?"):
 // aceita grafias parecidas (Enrico e Henrico, letras dobradas, acentos, um erro de digitação)
-const nomeSom = (x) => semAc(x).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/^h/, "").replace(/th/g, "t").replace(/ph/g, "f").replace(/y/g, "i").replace(/k/g, "c").replace(/w/g, "v").replace(/(.)\1+/g, "$1"));
+// pela pronúncia: Isa e Iza, Henrico e Enrico, Kátia e Cátia, Thor e Tor, Yasmin e Iasmin, Luiz e Luis, Henrique e Enrique (Plínio, 11/12/2026)
+const nomeSom = (x) => semAc(x).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/^h/, "").replace(/th/g, "t").replace(/ph/g, "f").replace(/[sc]h/g, "x").replace(/qu/g, "c").replace(/c(?=[ei])/g, "s").replace(/z/g, "s").replace(/y/g, "i").replace(/k/g, "c").replace(/w/g, "v").replace(/(.)\1+/g, "$1"));
 function distLev(a, b) { if (a === b) return 0; const m = a.length, n = b.length; if (!m || !n) return m || n; let v = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const w = [i]; for (let j = 1; j <= n; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = w; } return v[n]; }
 const palavraParecida = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && distLev(a, b) <= (Math.max(a.length, b.length) >= 7 ? 2 : 1));
 function nomeSemelhante(x, y) { const A = nomeSom(x), B = nomeSom(y); if (!A.length || !B.length) return false; return palavraParecida(A[0], B[0]) && (A.length === 1 || B.length === 1 || A.slice(1).some((w) => B.slice(1).some((z) => palavraParecida(w, z)))); }
@@ -2443,6 +2444,17 @@ function animaisDoExame(pac, resp) {
   const L = ANIMAIS.filter((a) => nomeSemelhante(a.nome, P)).map((a) => ({ a, r: R ? [a.resp].concat(a.respOutros || []).some((x) => x && nomeSemelhante(x, R)) : false }));
   const comR = L.filter((x) => x.r), out = (comR.length ? comR : R ? [] : L).slice(0, 4).map((x) => x.a.id);
   return out.length ? { ids: out } : null;
+}
+// nome do exame diferente do animal escolhido: ultrassom (nome e responsável lidos no PDF) e os avisos da leitura da IDEXX e do TECSA
+function nomeConfirmar() {
+  const out = [], P = estado.paciente || {}, nome = P.nome || (an || {}).nome || "", resp = (estado.resp || {}).nome || (rp || {}).nome || "";
+  const t = estado.t || {};
+  if (estado.tipo === "ultrassom" && t.lido && t.lidoPac && nome) {
+    const okN = nomeSemelhante(t.lidoPac, nome), okR = !t.lidoResp || !resp || nomeSemelhante(t.lidoResp, resp);
+    if (!okN || !okR) out.push("O laudo de ultrassom é de " + t.lidoPac.toUpperCase() + (t.lidoResp ? ", responsável " + t.lidoResp : "") + ", e o animal escolhido é " + String(nome).toUpperCase() + (resp ? ", responsável " + resp : "") + ". Tem certeza de que é o mesmo animal?");
+  }
+  for (const a of (estado.avisos || []).concat(t.avisos || [])) if (/é diferente do cadastro|de outro animal|de outro doador|não é de nenhuma doação/.test(String(a))) out.push(String(a));
+  return [...new Set(out)];
 }
 function sugExameHtml() {
   const S = estado.sugExame; if (!S || !S.ids || estado.animalId) return "";
@@ -2453,7 +2465,8 @@ function sugExameHtml() {
 }
 function sugerirAnimal(txt) {
   const box = $("#anSug"); if (!box) return; const n = semAc(txt).trim();
-  const L = n.length < 2 ? [] : ANIMAIS.filter((a) => semAc(a.nome).startsWith(n) || semAc(a.nome).includes(n) || semAc(a.resp || "").includes(n) || (a.respOutros || []).some((x) => semAc(x).includes(n)) || (n.length >= 4 && String(a.microchip || "").includes(n))).sort((a, b) => semAc(b.nome).startsWith(n) - semAc(a.nome).startsWith(n)).slice(0, 6);
+  const som = nomeSom(txt).join(" "), porSom = (v) => som.length >= 2 && nomeSom(v).join(" ").includes(som);
+  const L = n.length < 2 ? [] : ANIMAIS.filter((a) => semAc(a.nome).startsWith(n) || semAc(a.nome).includes(n) || semAc(a.resp || "").includes(n) || porSom(a.nome) || porSom(a.resp || "") || (a.respOutros || []).some((x) => semAc(x).includes(n)) || (n.length >= 4 && String(a.microchip || "").includes(n))).sort((a, b) => semAc(b.nome).startsWith(n) - semAc(a.nome).startsWith(n)).slice(0, 6);
   box.innerHTML = L.length ? '<span style="display:flex;flex-wrap:wrap;gap:6px">' + L.map((a) => `<button type="button" class="btn sec mini" data-a="usar-animal" data-v="${esc(a.id)}">${esc([a.nome, a.resp, a.especie].filter(Boolean).join(" · "))}</button>`).join("") + "</span>" : (n.length >= 2 ? '<span class="nota">Nenhum animal do cadastro com esse nome.</span>' : "");
 }
 function campoTipo() {
@@ -3956,11 +3969,13 @@ async function lerUsg(f) {
   if (!t.secoes.length) throw new Error("Não consegui ler o texto do laudo. Tente de novo.");
   const D = j.dados || {}, m = String(D.data || "").match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) estado.exame.data = m[3] + "-" + m[2] + "-" + m[1]; if (/^\d{1,2}:\d{2}$/.test(String(D.hora || "").trim())) estado.exame.hora = String(D.hora).trim().padStart(5, "0");
   t.lido = true; t.arquivo = f.name; estado.t = t; estado.exame.titulo = tituloPadrao();
+  t.lidoPac = String(D.paciente || '').trim(); t.lidoResp = String(D.responsavel || '').trim();
   estado.sugExame = !CTX.animalId && !estado.animalId ? animaisDoExame(D.paciente, D.responsavel) : null; if (estado.sugExame) estado.sugExame.lido = { pac: String(D.paciente || '').trim(), resp: String(D.responsavel || '').trim() };
 }
 function formUsg() {
   const t = estado.t;
-  const pdf = `<div class="cx"><h3>Laudo de ultrassom</h3><p class="nota">Escolha o PDF do laudo de ultrassom. O texto e as imagens entram exatamente como estão no original, no padrão do CVH, com os créditos ao médico veterinário que fez o exame no fim.</p>
+  const ncU = nomeConfirmar();
+  const pdf = `<div class="cx"><h3>Laudo de ultrassom</h3>${ncU.map((m) => `<p class="aviso">${esc(m)}</p>`).join("")}<p class="nota">Escolha o PDF do laudo de ultrassom. O texto e as imagens entram exatamente como estão no original, no padrão do CVH, com os créditos ao médico veterinário que fez o exame no fim.</p>
     <button type="button" class="btn" data-a="pdf-usg">${t.lido ? "Trocar o PDF" : "Escolher o PDF do ultrassom"}</button><input type="file" id="arqU" accept="application/pdf" hidden>
     <p class="st" id="stLer"></p>${t.lido ? `<p class="nota">Lido: ${esc(t.arquivo)} · ${t.secoes.length} ${t.secoes.length === 1 ? "seção" : "seções"} · ${t.fotos.length} ${t.fotos.length === 1 ? "imagem" : "imagens"}. Confira o texto com o PDF original antes de assinar.</p>` : ""}</div>`;
   if (!t.lido) return pdf;
@@ -4146,6 +4161,9 @@ function avisoSalvar(msg) {
 }
 async function salvar() {
   const st = $("#st"), erro = validar(); if (erro) { st.textContent = erro; st.className = "st erro"; avisoSalvar(erro); return; }
+  // laudo de outro animal (Plínio, 11/12/2026: o laudo do BU foi para a ISA e chegou à carteira): nome diferente pede a confirmação antes de assinar
+  const nc = nomeConfirmar();
+  if (nc.length && estado.nomeOk !== JSON.stringify(nc)) { st.className = "st erro"; st.innerHTML = "<b>Confira se é o mesmo animal.</b> " + esc(nc.join(" ")) + ' <button type="button" class="btn mini" data-a="conf-nome">Tenho certeza, é o mesmo animal</button>'; st.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
   const sus = suspeitos();
   if (sus.length && estado.alertaOk !== JSON.stringify(sus)) { st.className = "st erro"; st.innerHTML = "Resultado que pede atenção: " + esc(sus.join("; ")) + ". Confira a prévia antes de liberar. <button type=\"button\" class=\"btn mini\" data-a=\"conf-alerta\">Conferi, salvar e assinar</button>"; st.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
   if (estado.receptor) { const P = Object.assign({}, estado.paciente), ts = tipagemTxt(); if (ts) P.tipo = ts; else if (!P.tipo) delete P.tipo; ponte("receptorGuardar", { paciente: P, resp: { nome: estado.resp.nome }, exame: { clinica: estado.exame.clinica || "", solicitante: estado.exame.solicitante || "", solicitanteCrmv: estado.exame.solicitanteCrmv || "", amostra: estado.exame.amostra || "" } }).catch(() => {}); ponte("novaRaca", estado.paciente.especie, estado.paciente.raca).catch(() => {}); }
@@ -4198,7 +4216,13 @@ function mostrarSalvo(res) {
   avisoUltimo();
 }
 // depois de salvar, a tela sobe até o resultado (no iPhone o deslizar suave dentro do módulo às vezes não acontece)
-function subirAoSalvo() { const el = $("#salvo"); try { el.scrollIntoView({ block: "start" }); } catch (_) {} setTimeout(() => { const y = el.getBoundingClientRect().top + window.scrollY - 8; window.scrollTo(0, Math.max(0, y)); document.documentElement.scrollTop = Math.max(0, y); }, 50); }
+// depois de assinar, a tela sobe até o quadro do laudo salvo (Salvar na carteira); no iPhone o campo em foco e a prévia que termina de desenhar
+// puxavam a tela de volta para baixo (Plínio, 11/12/2026): tira o foco e sobe de novo enquanto a prévia termina
+function subirAoSalvo() {
+  const el = $("#salvo"); if (!el) return; try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (_) {}
+  const vai = () => { try { const y = Math.max(0, el.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 8); window.scrollTo(0, y); document.documentElement.scrollTop = y; document.body.scrollTop = y; } catch (_) {} };
+  try { el.scrollIntoView({ block: "start" }); } catch (_) {} [50, 300, 800, 1500].forEach((t) => setTimeout(vai, t));
+}
 // avisa quando o laudo usou o último teste do lote
 function avisoUltimo() { const fim = [...new Set(kitsDoLaudo())].filter((k) => KITS[k] && restam(k) <= 0); if (fim.length) $("#salvo").insertAdjacentHTML("beforeend", `<p class="aviso">Este foi o último teste do lote de ${esc(fim.map((k) => KIT_NOME[k]).join(", "))}. No próximo laudo o painel pergunta se o lote novo é igual.</p>`); }
 async function baixar(v) {
@@ -4288,6 +4312,7 @@ function ligar() {
       return;
     }
     if (a === "conf-alerta") { estado.alertaOk = JSON.stringify(suspeitos()); return salvar(); }
+    if (a === "conf-nome") { estado.nomeOk = JSON.stringify(nomeConfirmar()); return salvar(); }
     if (a === "tipo") { if (b.dataset.v === "compatExt") { iniciarTipo("compat"); estado.t.doadorExterno = true; } else iniciarTipo(b.dataset.v); montarForm(); renderPrevia(); marcarSujo(true); }
     if (a === "trocar-tipo") { estado.tipo = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); }
     if (a === "pdf") { $("#arq").dataset.somar = ""; $("#arq").click(); }
