@@ -966,7 +966,7 @@ async function vvAtualizar() {
     else if (vvDist(o.ult, pos) > 0.0005) vvMover(o.mk, [o.mk.getLatLng().lat, o.mk.getLatLng().lng], pos, 1600);
     if (o.mkH !== html) { o.mk.setIcon(L.divIcon({ className: "", html, iconSize: [46, 46], iconAnchor: [23, 23] })); o.mkH = html; }
     o.ult = pos; o.rumo = rumo;
-    { const RU = m.rastro && m.rastro.length > 1 ? vvRuas(m) : null; o.linha.setLatLngs(m.rastro && m.rastro.length ? (RU ? RU.pts.concat(m.rastro.slice(RU.n), [pos]) : m.rastro.concat([pos])) : []); }
+    { const RU = m.rastro && m.rastro.length > 1 ? vvRuas(m) : null; o.linha.setLatLngs(m.rastro && m.rastro.length ? (RU ? RU.pts.concat(vvResto(m, RU), [pos]) : m.rastro.concat([pos])) : []); }
     // até o destino: o caminho pelas ruas (como no Google Maps); enquanto ele não chega do servidor, a linha reta tracejada
     if (m.atual && m.atual.status === "em_deslocamento" && m.atual.lat != null) { const R = vvRota(m, pos); o.alvo.setLatLngs(R ? [pos].concat(vvCorta(R.pts, pos)) : [pos, [m.atual.lat, m.atual.lng]]); o.alvo.setStyle(R ? { dashArray: null, color: "#1A73E8", weight: 5, opacity: .75 } : { dashArray: "2 9", color: "#7E287F", weight: 3, opacity: .7 }); }
     else o.alvo.setLatLngs([]);
@@ -982,13 +982,18 @@ function vvProg(f) { VV.prog = true; try { f(); } finally { setTimeout(() => { V
 // caminho já feito encaixado nas ruas (o traço puro do GPS fica torto); pede de novo quando chegam pontos novos
 const VRU = {};
 function vvRuas(m) {
-  const k = m.token + ":" + ((m.atual || {}).id || ""), r = VRU[k], n = m.rastro.length;
-  if ((!r || (n - r.pedidoN >= 3 && Date.now() - r.em > 8000)) && !(r && r.pedindo)) {
-    const base = r || {}; VRU[k] = Object.assign({}, base, { pedindo: true, pedidoN: n, em: Date.now() });
-    trp("trpRastroRuas", m.rastro).then((x) => { VRU[k] = Object.assign({}, VRU[k], { pedindo: false }, x && x.pts && x.pts.length > 1 ? { pts: x.pts, n } : {}); }).catch(() => { VRU[k].pedindo = false; });
+  const pid = (m.atual || {}).id || "", k = m.token + ":" + pid, r = VRU[k], n = m.rastro.length, ultT = n ? +m.rastro[n - 1][2] || 0 : 0;
+  // pontos novos desde o último pedido: pela hora (a lista do mapa guarda só os 400 últimos e para de crescer); sem a hora, pela contagem
+  const novos = r ? (ultT && r.pedidoT ? m.rastro.filter((p) => p[2] > r.pedidoT).length : n - r.pedidoN) : 0;
+  // pedaço ainda sem encaixe (o servidor faz até 4 por vez): pede de novo logo
+  if ((!r || (novos >= 3 && Date.now() - r.em > 8000) || (r.falta && Date.now() - r.em > 2500)) && !(r && r.pedindo)) {
+    const base = r || {}; VRU[k] = Object.assign({}, base, { pedindo: true, pedidoN: n, pedidoT: ultT, em: Date.now() });
+    trp("trpRastroRuas", pid || m.rastro).then((x) => { VRU[k] = Object.assign({}, VRU[k], { pedindo: false }, x && x.pts && x.pts.length > 1 ? { pts: x.pts, n, ate: x.ate || null, falta: !!x.falta } : {}); }).catch(() => { VRU[k].pedindo = false; });
   }
   return VRU[k] && VRU[k].pts ? VRU[k] : null;
 }
+// o que chegou depois do caminho encaixado (pela hora do ponto; sem a hora, pela contagem)
+const vvResto = (m, RU) => RU.ate ? m.rastro.filter((p) => p[2] > RU.ate) : m.rastro.slice(RU.n);
 // caminho pelas ruas até o destino: pedido de novo quando o motoboy sai do caminho (mais de 300 m) ou a cada 2 minutos
 const VR = {};
 function vvRota(m, pos) {
