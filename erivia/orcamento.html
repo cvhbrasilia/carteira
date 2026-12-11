@@ -60,7 +60,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261211154435';
+  var VERSAO = '20261211160559';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   function recarregar(v) { try { var u = new URL(location.href); u.searchParams.set('atualizado', v); location.replace(u.toString()); } catch (e) { location.reload(); } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
@@ -938,7 +938,7 @@ window.CVH_CONTINGENCIA = {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261211154435">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261211160559">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · Erívia</title>
 <style>
@@ -1009,9 +1009,12 @@ const cpfFmt = (c) => { c = String(c || "").replace(/\D/g, "").slice(0, 14); if 
 // desconto do Pix, em reais: a porcentagem do orçamento (10% se a equipe não mudou), sobre os itens do CVH, sem o transporte
 function descValor() { const dc = (O.itens || []).find((x) => x.k === "desconto" && !x.removido), pct = dc ? +dc.pct || 0 : 10; let b = 0; for (const x of O.itens) { if (x.removido || ["desconto", "transporte", "transpCamara"].includes(x.k) || !(x.fixo || M.has(x.k))) continue; b += +x.valor || 0; } return Math.round(b * pct) / 100; }
 // total cheio (crédito); o Pix tem o desconto
+// transporte (Plínio, 11/12/2026, com o servidor novo): valor digitado pela equipe vale como está; com teste e bolsa, ida e volta; só exames, só a ida; sem teste, só a volta
+const comBolsa = () => (O.itens || []).some((x) => x.k === "bolsa" && !x.removido && (x.fixo || M.has("bolsa")));
+const trValor = (x, comTeste) => O.regraTransp ? (x.manual ? +x.valor || 0 : x.idaVolta ? (comTeste ? (comBolsa() ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.ida) : x.idaVolta.volta) : 0) : (x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0);
 function total() {
   const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)); let t = 0;
-  for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0; else t += +x.valor || 0; }
+  for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += trValor(x, comTeste); else t += +x.valor || 0; }
   return Math.round(t * 100) / 100;
 }
 // bolsa trocada no Editar o orçamento (ex.: "Concentrado de hemácias canino até 100 mL"): o volume do alto acompanha o limite do item e a bolsa vem primeiro (Plínio, 08/12/2026)
@@ -1023,7 +1026,8 @@ function cartaoUrg() {
   const T = { emergencia: ["Transfusão de emergência", "O pagamento tem que ser feito em até 10 minutos depois de receber este link. A bolsa sai antes da amostra, e a amostra vem depois para confirmar a tipagem e a prova de compatibilidade."],
     urgente: ["Transfusão de urgência", "O pagamento tem que ser feito em até 30 minutos depois de receber este link. A Erívia envia a bolsa em até 3 horas depois de receber a amostra."],
     rotina: ["Transfusão de rotina", "A data da transfusão é combinada com a clínica."], reserva: ["Reserva de bolsa para cirurgia", "A bolsa fica reservada para a cirurgia."] }[O.urgencia];
-  if (!T || O.pagamentoConfirmado) return "";
+  // orçamento só de exames (sem bolsa): sem o quadro da transfusão (Plínio, 11/12/2026)
+  if (!T || O.pagamentoConfirmado || !comBolsa()) return "";
   return '<div class="cx" style="' + (O.urgencia === "emergencia" ? "background:#B43E49;color:#fff;border-color:#B43E49" : O.urgencia === "urgente" ? "background:#5E8C86;color:#fff;border-color:#5E8C86" : "") + '"><b style="display:block;font-size:17px">' + T[0] + '</b><p style="margin:4px 0 0;font-size:14.5px">' + T[1] + "</p></div>";
 }
 async function abrir() {
@@ -1037,7 +1041,7 @@ async function abrir() {
   pintar();
 }
 function topo(comMsg) {
-  return (O.teste ? '<div class="teste">ORÇAMENTO DE TESTE · nada aqui é cobrado</div>' : "") + '<h1>Orçamento da transfusão</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia</div>' +
+  return (O.teste ? '<div class="teste">ORÇAMENTO DE TESTE · nada aqui é cobrado</div>' : "") + '<h1>' + (comBolsa() ? 'Orçamento da transfusão' : 'Orçamento') + '</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia</div>' +
     '<div class="cx"><div class="pac">' + esc(O.paciente || "Paciente") + (comMsg && O.msgCalculo ? "" : "<small>" + esc([O.esp, O.peso ? O.peso + " kg" : "", volMostrar() ? "concentrado de hemácias, " + Math.round(volMostrar()) + " mL" : ""].filter(Boolean).join(" · ")) + "</small>") + "</div>" +
     (comMsg && O.msgCalculo ? '<p style="white-space:pre-wrap;font-size:14.5px;margin:10px 0 0">' + esc(O.msgCalculo) + "</p>" : "") + "</div>";
 }
@@ -1054,8 +1058,9 @@ function pintarOrcamento() {
     if (["tipagem", "prova"].includes(x.k)) { if (O.semTestes) return ""; x = Object.assign({}, x, { fixo: true }); }
     if (x.opcional && !M.has(x.k)) return '<button class="add" data-a="add" data-v="' + x.k + '">+ Adicionar: ' + esc(x.nome) + "</button>";
     let v = +x.valor || 0, nota = "";
-    if (x.k === "transporte") { v = x.idaVolta ? (comTeste ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.volta) : 0;
-      nota = x.semEndereco ? (trCalc() ? "A equipe da Erívia está cadastrando a clínica para calcular o transporte. O valor aparece aqui assim que ficar pronto." : "Calcule a taxa antes de aceitar o orçamento.") : (comTeste && x.idaVolta ? "Buscar a amostra " + R$(x.idaVolta.ida) + " e levar a bolsa " + R$(x.idaVolta.volta) + ". " : "Levar a bolsa. ") + "Valor estimado, que pode mudar para mais ou para menos no dia."; }
+    if (x.k === "transporte") { v = trValor(x, comTeste);
+      // só exames (sem bolsa): só buscar a amostra na clínica
+      nota = x.semEndereco ? (trCalc() ? "A equipe da Erívia está cadastrando a clínica para calcular o transporte. O valor aparece aqui assim que ficar pronto." : "Calcule a taxa antes de aceitar o orçamento.") : (comTeste && !comBolsa() ? "Buscar a amostra na clínica. " : comTeste && x.idaVolta && !(O.regraTransp && x.manual) ? "Buscar a amostra " + R$(x.idaVolta.ida) + " e levar a bolsa " + R$(x.idaVolta.volta) + ". " : comTeste ? "Buscar a amostra e levar a bolsa. " : "Levar a bolsa. ") + "Valor estimado, que pode mudar para mais ou para menos no dia."; }
     // com a câmara, o transporte aparece numa linha só (amostra, bolsa e câmara)
     const tc = (O.itens || []).find((y) => y.k === "transpCamara" && !y.removido);
     if (x.k === "transpCamara") return "";
@@ -1081,8 +1086,8 @@ const cliPergunta = () => !!(O.transporte && O.transporte.pelaEquipe && O.transp
 function cxClinica() {
   if (!cliPergunta()) return "";
   const T = O.transporte, ok = O.cadastro.clinicaConfirmada;
-  return '<div class="cx' + (ok ? "" : " atn") + '" id="cxCli"><h2>Clínica da transfusão</h2><p style="margin:0">O transporte foi calculado para <b>' + esc(T.clinica) + "</b>" + (T.endereco ? " (" + esc(T.endereco) + ")" : "") + ".</p>" +
-    (ok ? '<p class="ok" style="margin:10px 0 0">Confirmado. A transfusão vai ser nessa clínica.</p>' : '<p style="margin:8px 0 0">A transfusão vai ser mesmo nessa clínica? Confira se não mudou.</p><div class="bts"><button class="btn" data-a="cli-sim">Sim, é nessa clínica</button><button class="btn sec" data-a="cli-nao">Não, mudou</button></div>') + "</div>";
+  return '<div class="cx' + (ok ? "" : " atn") + '" id="cxCli"><h2>' + (comBolsa() ? 'Clínica da transfusão' : 'Clínica onde está a amostra') + '</h2><p style="margin:0">O transporte foi calculado para <b>' + esc(T.clinica) + "</b>" + (T.endereco ? " (" + esc(T.endereco) + ")" : "") + ".</p>" +
+    (ok ? '<p class="ok" style="margin:10px 0 0">' + (comBolsa() ? 'Confirmado. A transfusão vai ser nessa clínica.' : 'Confirmado. A amostra é buscada nessa clínica.') + '</p>' : '<p style="margin:8px 0 0">' + (comBolsa() ? 'A transfusão vai ser mesmo nessa clínica?' : 'A amostra vai ser buscada nessa clínica?') + ' Confira se não mudou.</p><div class="bts"><button class="btn" data-a="cli-sim">Sim, é nessa clínica</button><button class="btn sec" data-a="cli-nao">Não, mudou</button></div>') + "</div>";
 }
 // sem os testes: aviso, prazo da tipagem pela espécie e as duas assinaturas do termo (responsável e médico veterinário)
 const diasTipagem = () => /gat|fel/i.test(O.esp || "") ? 30 : 60;
@@ -1111,7 +1116,7 @@ function pintarSemTestes() {
 function pintarTaxa() {
   const op = (m, rot) => '<button class="' + (TX.modo === m ? "on" : "") + '" data-a="tx-modo" data-v="' + m + '">' + rot + "</button>";
   const f = (k, rot, ph, tipo) => '<label for="t_' + k + '">' + rot + '</label><input type="' + (tipo || "text") + '" id="t_' + k + '" value="' + esc(TX[k] || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + ">";
-  return topo() + '<div class="cx"><h2>Calcular a taxa de transporte</h2><p style="font-size:14.5px;margin:0 0 10px">Diga onde vai ser a transfusão. A Erívia calcula o transporte e o valor aparece neste link.</p>' +
+  return topo() + '<div class="cx"><h2>Calcular a taxa de transporte</h2><p style="font-size:14.5px;margin:0 0 10px">' + (comBolsa() ? 'Diga onde vai ser a transfusão.' : 'Diga onde a amostra vai ser buscada.') + ' A Erívia calcula o transporte e o valor aparece neste link.</p>' +
     '<div class="opc">' + op("endereco", "Tenho o endereço") + op("maps", "Tenho o link do Google Maps") + op("nome", "Só sei o nome e a cidade") + "</div>" +
     f("clinica", "Nome da clínica", "Ex.: Clínica Casa dos Bichos") +
     (TX.modo === "endereco" ? f("endereco", "Endereço da clínica", "Rua, número, bairro e cidade") : TX.modo === "maps" ? f("maps", "Link do Google Maps", "https://maps.app.goo.gl/...", "url") + '<p style="font-size:13px;color:var(--tinta2);margin:4px 0 0">No Google Maps, abra a clínica, toque em Compartilhar e copie o link.</p>' : f("cidade", "Cidade ou bairro", "Ex.: Taguatinga Norte")) + "</div>" +
@@ -1152,8 +1157,8 @@ function pintarCadastro() {
     // endereço do responsável (obrigatório): o CEP preenche rua, bairro, cidade e UF
     '<label style="margin-top:14px">Endereço do responsável</label><div class="g2">' + f("cep", "CEP") + f("numero", "Número") + '</div><div class="cpfok" id="cepMsg"></div>' + f("rua", "Rua") + f("comp", "Complemento (opcional)") + '<div class="g2" style="grid-template-columns:1fr 1fr 70px">' + f("bairro", "Bairro") + f("cidade", "Cidade") + f("uf", "UF") + '</div>') +
     f("vet", "Médico veterinário que acompanha") + f("crmv", "CRMV") + '<label class="ck"><input type="checkbox" id="c_crmvNaoSei"' + (c.crmvNaoSei ? " checked" : "") + "> Não sei o CRMV</label></div>" +
-    '<div class="cx"><h2>Onde vai ser a transfusão?</h2><p style="font-size:14px;margin:0 0 4px">A clínica do exame nem sempre é a da transfusão. Confirme ou corrija.</p>' + f("clinica", "Clínica") + (O.clinicaEndereco ? '<p id="cliEnd" style="font-size:14px;margin:4px 0 0;color:var(--tinta2)"' + (String(c.clinica || "").trim().toLowerCase() === String(O.clinica || "").trim().toLowerCase() ? "" : " hidden") + '>' + esc(O.clinicaEndereco) + "</p>" : "") +
-    '<label class="ck"><input type="checkbox" id="c_clinicaConfirmada"' + (c.clinicaConfirmada ? " checked" : "") + "> Confirmo que a transfusão será nesta clínica</label></div>" +
+    '<div class="cx"><h2>' + (comBolsa() ? 'Onde vai ser a transfusão?' : 'Onde a amostra vai ser buscada?') + '</h2><p style="font-size:14px;margin:0 0 4px">' + (comBolsa() ? 'A clínica do exame nem sempre é a da transfusão. Confirme ou corrija.' : 'Confirme a clínica ou corrija.') + '</p>' + f("clinica", "Clínica") + (O.clinicaEndereco ? '<p id="cliEnd" style="font-size:14px;margin:4px 0 0;color:var(--tinta2)"' + (String(c.clinica || "").trim().toLowerCase() === String(O.clinica || "").trim().toLowerCase() ? "" : " hidden") + '>' + esc(O.clinicaEndereco) + "</p>" : "") +
+    '<label class="ck"><input type="checkbox" id="c_clinicaConfirmada"' + (c.clinicaConfirmada ? " checked" : "") + "> " + (comBolsa() ? "Confirmo que a transfusão será nesta clínica" : "Confirmo que a amostra está nesta clínica") + "</label></div>" +
     // cirurgia com a câmara: a data, se já estiver marcada (senão o CVH busca depois)
     (O.cirurgia ? '<div class="cx"><h2>Cirurgia</h2><label>A cirurgia já tem data marcada?</label><div class="opc2"><button type="button" data-a="cirSim" class="' + (c.cirTem === true ? "on" : "") + '">Sim</button><button type="button" data-a="cirNao" class="' + (c.cirTem === false ? "on" : "") + '">Ainda não</button></div>' +
       (c.cirTem === true ? '<label for="c_cirurgia">Data e horário da cirurgia</label><input type="datetime-local" id="c_cirurgia" value="' + esc(c.cirurgia || "") + '">' : c.cirTem === false ? '<p style="font-size:14px;margin:8px 0 0">Tudo bem. O CVH combina a data com você depois.</p>' : "") + "</div>" : "") +
@@ -1282,7 +1287,7 @@ document.addEventListener("click", async (e) => {
   if (a === "add") { M.add(b.dataset.v); return pintar(); }
   if (a === "cli-sim") { O.cadastro.clinica = O.transporte.clinica; O.cadastro.clinicaConfirmada = true; return pintar(); }
   if (a === "cli-nao") { TX.clinica = ""; erro = ""; tela = "taxa"; return pintar(); }
-  if (a === "enviarResp") { const u = location.origin + location.pathname + "?o=" + encodeURIComponent(K) + "&r=1", msg = "Olá! Segue o orçamento da transfusão" + (O.paciente ? " de " + O.paciente : "") + "!\n\nConfira e responda pelo link.\n\n" + u;
+  if (a === "enviarResp") { const u = location.origin + location.pathname + "?o=" + encodeURIComponent(K) + "&r=1", msg = "Olá! Segue o orçamento" + (comBolsa() ? " da transfusão" : "") + (O.paciente ? " de " + O.paciente : "") + "!\n\nConfira e responda pelo link.\n\n" + u;
     if (navigator.share) { try { await navigator.share({ text: msg }); return; } catch (_) { return; } } location.href = "https://wa.me/?text=" + encodeURIComponent(msg); return; }
   { const a2 = a === "aceitarCli" ? "aceitar" : a; if (a2 === "aceitar") O.pagaCli = a === "aceitarCli" || (modoVet() && O.pagaCli); }
   if ((a === "aceitar" || a === "aceitarCli") && cliPergunta() && !O.cadastro.clinicaConfirmada) { erro = "Confirme a clínica da transfusão, logo acima."; pintar(); const c = $("#cxCli"); if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
