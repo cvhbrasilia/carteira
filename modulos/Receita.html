@@ -3205,6 +3205,134 @@ window.CVH_DOCX = (() => {
   if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
 })();
 
+// Painel CVH · negrito, itálico, riscado e listas nos textos que a equipe escreve (Plínio, 12/12/2026: "bem fácil de clicar e editar").
+// O texto fica guardado no jeito do WhatsApp (*negrito*, _itálico_, ~riscado~, "• " e "1. " no começo da linha), que continua legível
+// em qualquer lugar (aviso no celular, mensagem copiada para o WhatsApp). Na tela, cvhFmt(texto) mostra a formatação.
+// Campo: <textarea data-fmt> vira uma caixa que já mostra a formatação, com os botões em cima; o textarea continua no formulário
+// (escondido) com o texto, então o resto do código não muda.
+(function () {
+  if (window.__cvhFmt) return; window.__cvhFmt = 1;
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  // marcas do WhatsApp: só valem coladas no texto e com espaço, pontuação ou o começo e o fim da linha em volta (e-mail e nome_com_traço não viram itálico)
+  var LINKS = false;
+  function emLinha(t) {
+    var h = esc(t), M = [['\\*', 'b'], ['_', 'i'], ['~', 's']], U = [];
+    if (LINKS) h = h.replace(/https?:\/\/[^\s<]+/g, function (u) { U.push(u); return '\u0000' + (U.length - 1) + '\u0000'; });
+    for (var k = 0; k < M.length; k++) {
+      var m = M[k][0], tag = M[k][1];
+      h = h.replace(new RegExp('(^|[\\s(\\[{>"\'«“]|&quot;|&gt;)' + m + '(?=\\S)([^\\n]*?\\S)' + m + '(?=$|[\\s.,;:!?)\\]}<"\'»”…-]|&quot;|&lt;)', 'g'), function (x, a, b) { return a + '<' + tag + '>' + b + '</' + tag + '>'; });
+    }
+    if (LINKS) h = h.replace(/\u0000(\d+)\u0000/g, function (x, k) { var u = U[+k]; return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
+    return h;
+  }
+  // texto guardado para HTML: linhas, listas com marcador e numeradas
+  window.cvhFmt = function (s, op) {
+    LINKS = !!(op && op.links); var L = String(s == null ? '' : s).replace(/\r/g, '').split('\n'), out = [], lista = null, abre = function (t) { if (lista !== t) { fecha(); lista = t; out.push(t === 'ul' ? '<ul class="fmt-ul">' : '<ol class="fmt-ol">'); } }, fecha = function () { if (lista) { out.push(lista === 'ul' ? '</ul>' : '</ol>'); lista = null; } };
+    var linhas = [];
+    for (var i = 0; i < L.length; i++) {
+      var l = L[i], mu = /^\s*[•\-–]\s+(.*)$/.exec(l), mo = /^\s*(\d{1,3})[.)]\s+(.*)$/.exec(l);
+      if (mu) { if (linhas.length) { out.push(linhas.join('<br>')); linhas = []; } abre('ul'); out.push('<li>' + emLinha(mu[1]) + '</li>'); continue; }
+      if (mo) { if (linhas.length) { out.push(linhas.join('<br>')); linhas = []; } abre('ol'); out.push('<li>' + emLinha(mo[2]) + '</li>'); continue; }
+      fecha(); linhas.push(emLinha(l));
+    }
+    fecha(); if (linhas.length) out.push(linhas.join('<br>'));
+    LINKS = false; return out.join('');
+  };
+  // texto sem as marcas (aviso no celular, prévias curtas)
+  window.cvhFmtLimpo = function (s) { var d = document.createElement('div'); d.innerHTML = window.cvhFmt(s).replace(/<li>/g, '<li>• ').replace(/<br>|<\/li>/g, '\n'); return (d.textContent || '').replace(/\n{3,}/g, '\n\n').trim(); };
+  var CSS = '.fmt-cx{border:1px solid #E2D6C8;border-radius:12px;background:#fff;overflow:hidden;max-width:100%;box-sizing:border-box}' +
+    '.fmt-cx:focus-within{border-color:#C49A6C;box-shadow:0 0 0 3px rgba(196,154,108,.18)}' +
+    '.fmt-bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:6px;background:#F7F1EA;border-bottom:1px solid #EEE5DB}' +
+    '.fmt-bar button{min-height:40px;border:1px solid #C6B098;border-radius:10px;background:#EEE5DB;color:#5F130F;font:inherit;font-size:17px;line-height:1;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}' +
+    '.fmt-bar button.on{background:#C49A6C;border-color:#C49A6C;color:#fff}' +
+    '.fmt-ed{min-height:96px;padding:10px 12px;outline:none;font:inherit;font-size:16px;line-height:1.45;color:#2b2320;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;-webkit-user-select:text;user-select:text}' +
+    '.fmt-ed:empty:before{content:attr(data-ph);color:#a8988c}' +
+    '.fmt-ed ul,.fmt-ed ol,.fmt-ul,.fmt-ol{margin:2px 0;padding-left:22px;text-align:left}.fmt-ed li,.fmt-ul li,.fmt-ol li{margin:1px 0}' +
+    '.fmt-flut{border:1px solid #EEE5DB;border-radius:12px;margin:0 0 6px}';
+  function estilo() { if (document.getElementById('fmtCss')) return; var st = document.createElement('style'); st.id = 'fmtCss'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
+  // caixa de edição para texto guardado: o que estiver formatado aparece formatado
+  function paraEditor(s) { var h = window.cvhFmt(s); return h; }
+  // o que está na caixa volta para o texto guardado
+  function deEditor(raiz) {
+    var linhas = [''], add = function (t) { linhas[linhas.length - 1] += t; }, nova = function () { linhas.push(''); };
+    function marca(no) {
+      if (no.nodeType !== 1) return ''; var t = no.tagName, st = no.getAttribute('style') || '';
+      if (t === 'B' || t === 'STRONG' || /font-weight:\s*(bold|[6-9]00)/i.test(st)) return '*';
+      if (t === 'I' || t === 'EM' || /font-style:\s*italic/i.test(st)) return '_';
+      if (t === 'S' || t === 'STRIKE' || t === 'DEL' || /line-through/i.test(st)) return '~';
+      return '';
+    }
+    function andar(no, lista, n) {
+      for (var c = no.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { add(c.nodeValue.replace(/ /g, ' ')); continue; }
+        if (c.nodeType !== 1) continue; var t = c.tagName;
+        if (t === 'BR') { nova(); continue; }
+        if (t === 'UL' || t === 'OL') { if (linhas[linhas.length - 1] !== '') nova(); var k = 0; for (var li = c.firstChild; li; li = li.nextSibling) { if (li.nodeType !== 1) continue; k++; add(t === 'UL' ? '• ' : k + '. '); andar(li); nova(); } continue; }
+        var bloco = t === 'DIV' || t === 'P' || t === 'LI';
+        if (bloco && linhas[linhas.length - 1] !== '') nova();
+        var m = marca(c), ini = linhas.length - 1, pos = linhas[ini].length;
+        andar(c);
+        if (m) {
+          // marca só em volta do texto (sem os espaços das pontas), linha por linha
+          for (var j = ini; j < linhas.length; j++) { var a = j === ini ? pos : 0, s0 = linhas[j], meio = s0.slice(a), mm = /^(\s*)([\s\S]*?)(\s*)$/.exec(meio);
+            if (mm[2]) linhas[j] = s0.slice(0, a) + mm[1] + m + mm[2] + m + mm[3]; }
+        }
+        if (bloco && t !== 'LI') nova();
+      }
+    }
+    andar(raiz);
+    return linhas.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+  }
+  var desc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  function montar(ta) {
+    if (ta.__fmt) return; ta.__fmt = 1; estilo();
+    var cx = document.createElement('div'); cx.className = 'fmt-cx';
+    var bar = document.createElement('div'); bar.className = 'fmt-bar';
+    var B = [['bold', '<b>N</b>', 'Negrito'], ['italic', '<i style="font-family:Georgia,serif">I</i>', 'Itálico'], ['strikeThrough', '<s>R</s>', 'Riscado'], ['insertUnorderedList', '•&#8202;☰', 'Lista com marcadores'], ['insertOrderedList', '1.', 'Lista numerada']];
+    B.forEach(function (b) { var bt = document.createElement('button'); bt.type = 'button'; bt.innerHTML = b[1]; bt.title = b[2]; bt.setAttribute('aria-label', b[2]); bt.dataset.cmd = b[0];
+      // sem tirar o foco do texto (o que está selecionado continua selecionado)
+      bt.addEventListener('pointerdown', function (e) { e.preventDefault(); }); bt.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      bt.addEventListener('click', function (e) { e.preventDefault(); if (document.activeElement !== ed) { ed.focus(); var r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+        try { document.execCommand('styleWithCSS', false, false); } catch (_) {} document.execCommand(b[0], false, null); sync(); estado(); });
+      bar.appendChild(bt); });
+    var ed = document.createElement('div'); ed.className = 'fmt-ed'; ed.contentEditable = 'true'; ed.setAttribute('role', 'textbox'); ed.setAttribute('aria-multiline', 'true');
+    ed.dataset.ph = ta.getAttribute('placeholder') || ''; if (ta.rows) ed.style.minHeight = Math.max(72, ta.rows * 24) + 'px';
+    ed.innerHTML = paraEditor(desc.get.call(ta));
+    cx.appendChild(bar); cx.appendChild(ed); ta.parentNode.insertBefore(cx, ta); ta.style.display = 'none';
+    var max = +ta.getAttribute('maxlength') || 0;
+    function sync() { var v = deEditor(ed); if (max && v.length > max) v = v.slice(0, max); if (desc.get.call(ta) !== v) { desc.set.call(ta, v); ta.dispatchEvent(new Event('input', { bubbles: true })); } }
+    function estado() { bar.querySelectorAll('button').forEach(function (bt) { var on = false; try { on = document.queryCommandState(bt.dataset.cmd); } catch (_) {} bt.classList.toggle('on', !!on && document.activeElement === ed); }); }
+    ed.addEventListener('input', function () { sync(); estado(); });
+    ed.addEventListener('blur', function () { sync(); ta.dispatchEvent(new Event('change', { bubbles: true })); });
+    ed.addEventListener('keyup', estado); ed.addEventListener('mouseup', estado);
+    document.addEventListener('selectionchange', function () { if (document.activeElement === ed) estado(); });
+    // colar: só o texto (sem as cores e letras de outro lugar)
+    ed.addEventListener('paste', function (e) { var t = (e.clipboardData || window.clipboardData); if (!t) return; e.preventDefault(); document.execCommand('insertText', false, t.getData('text/plain')); });
+    // o código que preenche o campo continua escrevendo no textarea: a caixa acompanha
+    Object.defineProperty(ta, 'value', { configurable: true, get: function () { return desc.get.call(ta); }, set: function (v) { desc.set.call(ta, v); if (deEditor(ed) !== String(v || '')) ed.innerHTML = paraEditor(v); } });
+    ta.focus = function () { ed.focus(); };
+  }
+  function marcas(ta) {
+    if (ta.__fmt) return; ta.__fmt = 1; estilo();
+    var bar = document.createElement('div'); bar.className = 'fmt-bar fmt-flut'; bar.hidden = true;
+    [['*', '<b>N</b>', 'Negrito'], ['_', '<i style="font-family:Georgia,serif">I</i>', 'Itálico'], ['~', '<s>R</s>', 'Riscado'], ['• ', '•&#8202;☰', 'Lista com marcadores'], ['1. ', '1.', 'Lista numerada']].forEach(function (b) {
+      var bt = document.createElement('button'); bt.type = 'button'; bt.innerHTML = b[1]; bt.title = b[2]; bt.setAttribute('aria-label', b[2]);
+      bt.addEventListener('pointerdown', function (e) { e.preventDefault(); }); bt.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      bt.addEventListener('click', function (e) { e.preventDefault(); var v = desc.get.call(ta), a = ta.selectionStart || 0, z = ta.selectionEnd || 0, nv, c1, c2;
+        if (b[0].length > 1) { var ini = v.lastIndexOf('\n', a - 1) + 1, bloco = v.slice(ini, z), k = 0; var novo = bloco.split('\n').map(function (l) { k++; return (b[0] === '• ' ? '• ' : k + '. ') + l.replace(/^\s*(•|\d{1,3}[.)])\s+/, ''); }).join('\n'); nv = v.slice(0, ini) + novo + v.slice(z); c1 = ini; c2 = ini + novo.length; }
+        else if (a === z) { nv = v.slice(0, a) + b[0] + b[0] + v.slice(z); c1 = c2 = a + 1; }
+        else { var sel = v.slice(a, z), mm = /^(\s*)([\s\S]*?)(\s*)$/.exec(sel); nv = v.slice(0, a) + mm[1] + b[0] + mm[2] + b[0] + mm[3] + v.slice(z); c1 = a + mm[1].length + 1; c2 = c1 + mm[2].length; }
+        desc.set.call(ta, nv); ta.focus(); try { ta.setSelectionRange(c1, c2); } catch (_) {} ta.dispatchEvent(new Event('input', { bubbles: true })); });
+      bar.appendChild(bt); });
+    var alvo = ta.closest('.chat-bar') || ta; alvo.parentNode.insertBefore(bar, alvo);
+    ta.addEventListener('focus', function () { bar.hidden = false; }); ta.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== ta) bar.hidden = true; }, 150); });
+  }
+  function um(ta) { if (ta.getAttribute('data-fmt') === 'marcas') marcas(ta); else montar(ta); }
+  function varrer(r) { if (!r || !r.querySelectorAll) return; if (r.matches && r.matches('textarea[data-fmt]')) um(r); r.querySelectorAll('textarea[data-fmt]').forEach(um); }
+  function iniciar() { estilo(); varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+})();
+
 // Campo de foto com câmera (capture) no Android: em vez do seletor do sistema, que em alguns celulares e no app abre a galeria,
 // a câmera abre na própria tela com "Tirar a foto"; a foto entra no mesmo campo, como se tivesse vindo da câmera do celular.
 // Vale para todas as páginas e módulos (laudos, estoque, transporte, motoboy, Intensivet). No iPhone e no computador nada muda.
