@@ -1559,9 +1559,20 @@ function regBolsa(u) {
   const col = String(u.coleta || "").replace(/[\u2010-\u2015\u2212]/g, "-").trim(); if (!col) return "";
   const lib = (x) => { const D = x.dados || {}; return D.liberadaFluxo || (D.uso && (D.uso.porLiberacao || D.uso.retiradaEm || D.uso.transfundidaEm)) || D.reservaInfo; };
   const em = (x) => { const D = x.dados || {}; return String((D.liberadaFluxo || {}).em || (D.uso || {}).retiradaEm || (D.reservaInfo || {}).em || x.id); };
-  const L = S.uni.filter((x) => x.coleta === u.coleta && x.id !== u.id && lib(x) && em(x) < em(u));
+  const L = S.uni.filter((x) => x.coleta === u.coleta && x.id !== u.id && lib(x) && (em(x) < em(u) || (em(x) === em(u) && x.id < u.id)));
   return col + "/" + (L.length + 1);
 }
+// alíquotas do mesmo atendimento: uma etiqueta de reserva para cada bolsinha, com o código e o volume de cada uma (Plínio, 12/12/2026)
+const ehAliq = (u) => /-A\d+$/.test((u || {}).id || "");
+function bolsasReserva(u) {
+  const D = u.dados || {}, atId = D.atendimento || (D.reservaInfo || {}).atendimento || "", at = (S.at || []).find((x) => x.id === atId);
+  const ids = ((((at || {}).dados || {}).calculo || {}).aliquotas || {}).ids || [];
+  if (!ehAliq(u) || !ids.includes(u.id)) return [u];
+  const L = ids.map((i) => S.uni.find((x) => x.id === i)).filter((x) => x && (x.id === u.id || (["reservada", "transito"].includes(x.situacao) && ((x.dados || {}).reservaInfo || {}).atendimento === atId)));
+  return L.length ? L : [u];
+}
+// os dados do formulário valem para todas; o registro de cada bolsinha é o dela (se não foi mudado à mão)
+const resDe = (R, u0, x) => x.id === u0.id ? R : Object.assign({}, R, { registro: R.registro === regBolsa(u0) ? regBolsa(x) : R.registro });
 function dadosReserva(u) {
   const D = u.dados || {}, R = D.reservaInfo || {}, U = Object.assign({}, R.hp || {}, D.uso || {}), UP = U.paciente || {};
   // reserva digitada ou feita pela HemoCalculadora ("Prova de compatibilidade · Thor"): nome do animal e responsável para achar o pedido e o receptor
@@ -1595,28 +1606,31 @@ function etqReservaHtml(u, R, qr) {
     (R.solicitacao ? '<div style="display:grid;grid-template-columns:1fr 1fr;border-bottom:' + B + ';font-size:9.5px"><div style="' + c + ";border-right:" + B + '">Registro <b>' + esc(R.registro) + '</b></div><div style="' + c + '">Solicitação <b>' + esc(R.solicitacao) + "</b></div></div>" : '<div style="' + c + ";border-bottom:" + B + ';font-size:9.5px">Registro <b>' + esc(R.registro) + "</b></div>") +
     '<div style="' + c + ";border-bottom:" + B + ';font-size:9.5px">Hospital / Clínica <b>' + esc(R.clinica) + "</b></div>" +
     '<div style="display:flex;align-items:center;border-bottom:' + B + '"><div style="' + c + ';font-size:9px;width:98px;flex:none">Tipagem do paciente</div><div class="faixa" style="flex:1;min-width:0;font-size:' + (R.tipPac.length > 30 ? 9.5 : R.tipPac.length > 26 ? 10.5 : R.tipPac.length > 16 ? 12.5 : 15) + 'px;font-weight:800;text-align:center;padding:3px 2px;line-height:1.1;overflow-wrap:anywhere">' + esc(R.tipPac || " ") + "</div></div>" +
-    '<div style="display:grid;grid-template-columns:88px minmax(0,1fr);border-bottom:' + B + '"><div style="' + c + ";border-right:" + B + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Nº doação</span><b style="font-size:15px;font-weight:800;line-height:1.1;white-space:nowrap;display:inline-block">' + esc(String(u.coleta || "").replace(/[\u2010-\u2015\u2212]/g, "-")) + '</b></div><div style="' + c + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Hemocomponente</span><b style="font-size:' + (comp.length > 16 ? 11.5 : 13) + 'px;font-weight:800;line-height:1.1">' + esc(comp) + "</b></div></div>" +
+    '<div style="display:grid;grid-template-columns:88px minmax(0,1fr);border-bottom:' + B + '"><div style="' + c + ";border-right:" + B + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Nº doação</span><b style="font-size:' + (ehAliq(u) ? 11 : 15) + 'px;font-weight:800;line-height:1.1;white-space:nowrap;display:inline-block">' + esc(ehAliq(u) ? u.id : String(u.coleta || "").replace(/[\u2010-\u2015\u2212]/g, "-")) + '</b></div><div style="' + c + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Hemocomponente</span><b style="font-size:' + (comp.length > 16 ? 11.5 : 13) + 'px;font-weight:800;line-height:1.1">' + esc(comp) + "</b></div></div>" +
     '<div style="display:grid;grid-template-columns:88px minmax(0,1fr);border-bottom:' + B + '"><div style="' + c + ";border-right:" + B + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Volume</span><b style="font-size:12px;font-weight:800;line-height:1.1">' + esc(u.volume_ml != null ? Math.round(u.volume_ml) + " mL" : "") + '</b></div><div style="' + c + ';display:flex;flex-direction:column;gap:1px"><span style="' + lab + '">Tipagem da doação</span><b style="font-size:' + (String(R.tipDoa || "").length > 20 ? 10.5 : 12) + 'px;font-weight:800;line-height:1.1">' + esc(R.tipDoa) + "</b></div></div>" +
     '<div style="display:grid;grid-template-columns:1fr 1fr"><div style="padding:1px 6px;border-right:' + B + ';display:flex;flex-direction:column;gap:0"><span style="' + lab + '">Prova de compatibilidade</span><div style="display:flex;align-items:center;gap:6px"><b style="font-size:' + (R.provaFeita === false ? 10 : 13) + 'px;font-weight:800;line-height:1.05">' + esc(R.prova) + '</b><span style="font-size:7.5px;line-height:1.15">' + (R.provaFeita === false ? '' : 'Realizada por <b>Plínio Rossi</b><br>') + esc(R.provaEm) + '</span></div></div><div style="padding:1px 6px;display:flex;flex-direction:column;gap:0"><span style="' + lab + '">Reserva / liberação</span><span style="font-size:7.5px;line-height:1.15">Liberada por <b>' + esc(R.liberadoPor) + "</b><br>" + esc(R.liberadoEm) + "</span></div></div></div>" +
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:4px"><div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px"><div style="display:flex;flex-direction:column;gap:1px">' + (codHemo(u) ? barrasEtq(codHemo(u), 28) : "") + '<b style="font-size:10px">' + esc(codHemo(u)) + '</b></div><div style="display:flex;flex-direction:column;gap:1px">' + barrasEtq(u.coleta, 28) + '<b style="font-size:10px">' + esc(u.coleta) + '</b></div></div><span class="q">' + qr + "</span></div>" +
+    '<div style="display:flex;align-items:center;gap:10px;padding-top:4px"><div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px"><div style="display:flex;flex-direction:column;gap:1px">' + (codHemo(u) ? barrasEtq(codHemo(u), 28) : "") + '<b style="font-size:10px">' + esc(codHemo(u)) + '</b></div><div style="display:flex;flex-direction:column;gap:1px">' + barrasEtq(ehAliq(u) ? u.id : u.coleta, 28) + '<b style="font-size:10px">' + esc(ehAliq(u) ? u.id : u.coleta) + '</b></div></div><span class="q">' + qr + "</span></div>" +
     '<div class="fino enc" style="font-size:7.2px;line-height:1.25;padding-top:3px">' + (ext ? "<b>*Tipagem externa não foi realizada pelo CVH.</b> " : "") + esc(OBS_RESERVA) + "</div></div>";
 }
 const CAMPOS_RES = [["paciente", "Paciente"], ["responsavel", "Responsável"], ["sexo", "Sexo (M ou F)"], ["especie", "Espécie"], ["raca", "Raça"], ["idade", "Idade"], ["registro", "Registro"], ["solicitacao", "Solicitação"], ["clinica", "Hospital / clínica"], ["tipPac", "Tipagem do paciente"], ["tipDoa", "Tipagem da doação"], ["prova", "Prova de compatibilidade (COMP ou INCOMP)"], ["provaEm", "Prova: data e hora"], ["liberadoPor", "Liberada por"], ["liberadoEm", "Liberação: data e hora"]];
 function formEtqRes(u, R) {
-  return '<div class="cx" style="margin-top:12px" id="erForm" data-id="' + esc(u.id) + '"><h2>Etiqueta de reserva e liberação</h2><p class="nota">Os campos vêm do pedido, do cadastro do receptor e do HemoPlusVet. Complete o que faltar; a prévia muda na hora.</p>' +
+  const L = bolsasReserva(u), vr = L.length > 1;
+  return '<div class="cx" style="margin-top:12px" id="erForm" data-id="' + esc(u.id) + '"><h2>Etiqueta' + (vr ? "s" : "") + ' de reserva e liberação' + (vr ? " · " + L.length + " alíquotas" : "") + '</h2><p class="nota">Os campos vêm do pedido, do cadastro do receptor e do HemoPlusVet. Complete o que faltar; a prévia muda na hora.' + (vr ? " Sai uma etiqueta para cada alíquota (" + L.map((x) => esc(x.id)).join(", ") + "), cada uma com o código e o volume dela." : "") + '</p>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px">' + CAMPOS_RES.map(([k, t]) => '<label style="display:flex;flex-direction:column;gap:2px;font-size:13px">' + esc(t) + '<input type="text" data-er="' + k + '" value="' + esc(R[k] || "") + '"></label>').join("") + "</div>" +
-    '<div id="erPrev" style="margin-top:10px"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>Quantidade</span>' + qtdHtml("resQtd", 1) + '</div><button class="btn peq" data-a="etqResZebra" data-v="' + esc(u.id) + '">Imprimir na Zebra grande</button></div></div></div><p><small>Na impressora de etiquetas, papel 100 × 100 mm, tamanho real (100%).</small></p></div>';
+    '<div id="erPrev" style="margin-top:10px"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>' + (vr ? "Cópias de cada" : "Quantidade") + '</span>' + qtdHtml("resQtd", 1) + '</div><button class="btn peq" data-a="etqResZebra" data-v="' + esc(u.id) + '">' + (vr ? "Imprimir as " + L.length + " etiquetas na Zebra grande" : "Imprimir na Zebra grande") + '</button></div></div></div><p><small>Na impressora de etiquetas, papel 100 × 100 mm, tamanho real (100%).</small></p></div>';
 }
 const lerRes = () => { const R = {}; document.querySelectorAll("[data-er]").forEach((i) => { R[i.dataset.er] = i.value.trim(); }); R.paciente = R.paciente.toUpperCase(); R.clinica = R.clinica.toUpperCase(); R.tipPac = R.tipPac.toUpperCase(); R.tipDoa = R.tipDoa.toUpperCase(); R.prova = R.prova.toUpperCase(); R.provaFeita = !!R.prova && !/N[ÃA]O/.test(R.prova); if (!R.tipPac) R.tipPac = "NÃO TIPADO"; return R; };
 async function previaRes() {
   const f = $("#erForm"), el = $("#erPrev"); if (!f || !el) return; const u = S.uni.find((x) => x.id === f.dataset.id); if (!u) return;
-  el.innerHTML = "<style>#erPrev *{box-sizing:border-box}#erPrev .et{box-shadow:0 1px 8px rgba(0,0,0,.18);margin:4px auto}" + CSS_N.replace(/@page\{[^}]*\}/g, "").replace(/page-break-after:always;?/g, "") + "</style>" + etqReservaHtml(u, lerRes(), await qrHtml(u.id));
+  const R = lerRes(), L = bolsasReserva(u); let h = "";
+  for (const x of L) h += (L.length > 1 ? '<p class="nota" style="margin:10px 0 2px;text-align:center"><b>' + esc(x.id) + "</b>" + (x.volume_ml != null ? " · " + Math.round(x.volume_ml) + " mL" : "") + "</p>" : "") + etqReservaHtml(x, resDe(R, u, x), await qrHtml(x.id));
+  el.innerHTML = "<style>#erPrev *{box-sizing:border-box}#erPrev .et{box-shadow:0 1px 8px rgba(0,0,0,.18);margin:4px auto}" + CSS_N.replace(/@page\{[^}]*\}/g, "").replace(/page-break-after:always;?/g, "") + "</style>" + h;
   await esperarImagensEtq(el.innerHTML); encaixarEtq(el);
-  const et = el.querySelector(".et"), larg = el.clientWidth - 4; if (et && larg > 0 && larg < 378) et.style.zoom = (larg / 378).toFixed(3);
+  const larg = el.clientWidth - 4; if (larg > 0 && larg < 378) el.querySelectorAll(".et").forEach((et) => { et.style.zoom = (larg / 378).toFixed(3); });
 }
 document.addEventListener("input", (e) => { if (e.target && e.target.dataset && e.target.dataset.er) { clearTimeout(previaRes.t); previaRes.t = setTimeout(previaRes, 250); } });
 async function imprimirReserva(id) {
-  const u = S.uni.find((x) => x.id === id); if (!u) return; let h = etqReservaHtml(u, lerRes(), await qrHtml(u.id)); await esperarImagensEtq(h); h = encaixarHtml(h, CSS_N);
+  const u = S.uni.find((x) => x.id === id); if (!u) return; const R = lerRes(); let h = ""; for (const x of bolsasReserva(u)) h += etqReservaHtml(x, resDe(R, u, x), await qrHtml(x.id)); await esperarImagensEtq(h); h = encaixarHtml(h, CSS_N);
   imprimirDoc("Etiqueta de reserva " + u.id, "<style>#impArea *{box-sizing:border-box}#impArea .et:last-child{page-break-after:auto}" + CSS_N + "</style>" + h);
 }
 const CSS_PQ = "@page{size:50mm 30mm;margin:0}.et.pq{width:189px;height:113px;padding:6px 10px 6px;overflow:hidden;page-break-after:always;font-family:'Proza Libre',Arial,sans-serif;color:#000;background:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pq .faixa{background:#000;color:#fff;font-weight:800}.pq .q svg{width:28px;height:28px;display:block}";
@@ -1757,7 +1771,20 @@ function passosEmb(u, r, at) {
     passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + dig, M.caixa ? "" : "ou passe no leitor") +
     '<div class="emb-p"><b>4. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
-    '<button class="btn" data-a="embSaida" style="width:100%"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button>" + (M.bolsa && M.caixa ? "" : '<small style="display:block;margin-top:4px">Leia a bolsa e a caixa para liberar a saída.</small>') + "</div></div>";
+    (ETQ_GATE && etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" :
+    '<button class="btn" data-a="embSaida" style="width:100%"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button>" + (M.bolsa && M.caixa ? "" : '<small style="display:block;margin-top:4px">Leia a bolsa e a caixa para liberar a saída.</small>')) + "</div></div>";
+}
+const ETQ_GATE = false;
+// etiquetas que faltam para a saída da caixa: a de reserva de cada bolsa e a de entrega do motoboy (Plínio, 12/12/2026)
+function etqFaltaCaixa(r) {
+  const G = (r.dados || {}).emb || {}, feitas = G.etqRes || [], f = (r.unidades || []).filter((i) => !feitas.includes(i));
+  return (f.length ? ["etiqueta de reserva " + (f.length > 1 ? "das bolsas " : "da bolsa ") + f.join(", ")] : []).concat(G.etqEnt ? [] : ["etiqueta de entrega da caixa"]);
+}
+// depois de imprimir uma etiqueta da caixa: busca a caixa de novo e refaz os passos (a saída aparece quando todas saírem)
+async function avisarCaixaEtq() {
+  const M = S.emb; if (!M) return;
+  try { const r = await est("estRemessaAcao", M.rem, "conferir", {}); const i = S.rem.findIndex((x) => x.id === r.id); if (i >= 0) S.rem[i] = r; } catch (e) { return; }
+  embalagem({ unidade: M.uni, atendimento: M.at });
 }
 // embalagem de um atendimento (vindo do preparo): etiqueta nova da bolsa e etiqueta (QR) da caixa de isopor
 async function embalagem(E0) {
@@ -1889,12 +1916,13 @@ async function zplReserva(u, R, n) {
   z += zf(34, 212, 26, 24, "Registro " + R.registro) + (R.solicitacao ? zbox(400, 202, 2, 44) + zf(410, 212, 26, 24, "Solicitação " + R.solicitacao) : "") + zbox(24, 246, 752, 2);
   z += zf(34, 256, 26, 24, "Hospital / Clínica " + R.clinica) + zbox(24, 290, 752, 2);
   z += zfb(34, 296, 20, 18, 196, 2, "L", "Tipagem do paciente") + zbox(240, 292, 536, 52) + zfb(240, 302, 34, 30, 536, 1, "C", R.tipPac || " ", 1) + zbox(24, 344, 752, 2);
-  z += zf(34, 352, 22, 20, "Nº doação") + zf(34, 378, 34, 26, u.coleta) + zbox(220, 346, 2, 66) + zf(230, 352, 22, 20, "Hemocomponente") + zf(230, 378, 30, 26, comp) + zbox(24, 412, 752, 2);
+  z += zf(34, 352, 22, 20, "Nº doação") + (ehAliq(u) ? zfb(34, 380, 28, 21, 184, 1, "L", u.id) : zf(34, 378, 34, 26, u.coleta)) + zbox(220, 346, 2, 66) + zf(230, 352, 22, 20, "Hemocomponente") + zf(230, 378, 30, 26, comp) + zbox(24, 412, 752, 2);
   z += zf(34, 420, 22, 20, "Volume") + zf(34, 444, 30, 28, u.volume_ml != null ? Math.round(u.volume_ml) + " mL" : "") + zbox(220, 414, 2, 62) + zf(230, 420, 22, 20, "Tipagem da doação") + zf(230, 444, 30, 26, R.tipDoa) + zbox(24, 476, 752, 2);
   z += zf(34, 481, 18, 16, "Prova de compatibilidade") + zf(34, 500, R.provaFeita === false ? 20 : 26, R.provaFeita === false ? 18 : 24, R.prova) + (R.provaFeita === false ? "" : zf(150, 498, 18, 16, "Realizada por Plínio Rossi")) + zf(150, 514, 18, 16, R.provaEm) + zbox(400, 478, 2, 50);
   z += zf(410, 481, 18, 16, "Reserva / liberação") + zf(410, 498, 18, 16, "Liberada por " + R.liberadoPor) + zf(410, 514, 18, 16, R.liberadoEm);
-  z += (hc ? zbar(24, 538, 52, hc) + zf(24, 594, 24, 22, hc) : "") + zbar(330, 538, 52, u.coleta) + zf(330, 594, 24, 22, u.coleta) + zqr(680, 526, u.id, 3);
-  z += zfb(24, 626, 21, 19, 752, 7, "L", (ext ? "*Tipagem externa não foi realizada pelo CVH. " : "") + OBS_RESERVA);
+  z += (hc ? zbar(24, 538, 52, hc) + zf(24, 594, 24, 22, hc) : "") + zbar(330, 538, 52, ehAliq(u) ? u.id : u.coleta) + zf(330, 594, 24, 22, ehAliq(u) ? u.id : u.coleta) + zqr(680, 526, u.id, 3);
+  // o texto não passa por baixo do QR (Plínio, 12/12/2026): coluna até antes dele, com as linhas que faltarem para baixo
+  z += zfb(24, 626, 20, 18, 640, 9, "L", (ext ? "*Tipagem externa não foi realizada pelo CVH. " : "") + OBS_RESERVA);
   return z + "^CI0^PQ" + (n || 1) + "^XZ";
 }
 // quantidade com setinhas e envio para a fila; acompanha até a etiqueta sair
@@ -1963,7 +1991,8 @@ function lido(txt) {
     // etiqueta do HemoPlusVet: "!" e o número da doação sem o hífen (!5800 = 580-0); com outras bolsas da mesma doação no estoque, confirma o componente
     const dig = (x) => String(x || "").replace(/\D/g, ""), pelaDoacao = !!ub.coleta && /^[!*]?\d[\d-]*$/.test(C) && dig(C) === dig(ub.coleta) && (coletaSo || confirm("Esta etiqueta é da doação " + ub.coleta + ". Confirme que a bolsa lida é a " + M.uni + "."));
     const nz = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (nz(C) === nz(M.uni) || (codHemo(ub) && C === String(codHemo(ub)).toUpperCase()) || (coletaSo && C === String(ub.coleta).toUpperCase()) || pelaDoacao) { M.bolsa = true; embGuardar({ bolsa: true }); bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
+    const rcB = S.rem.find((x) => x.id === M.rem);
+    if (nz(C) === nz(M.uni) || (rcB && (rcB.unidades || []).some((i) => nz(i) === nz(C))) || (codHemo(ub) && C === String(codHemo(ub)).toUpperCase()) || (coletaSo && C === String(ub.coleta).toUpperCase()) || pelaDoacao) { M.bolsa = true; embGuardar({ bolsa: true }); bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     // a etiqueta da caixa traz o código com a chave (RBQ1KF.T372HV); o código digitado pode vir só com o número da caixa
     const rc = S.rem.find((x) => x.id === M.rem);
     // digitado à mão: letras e números que se confundem (6 e G, 0 e O, 1 e I, 5 e S, 8 e B, 2 e Z) contam como iguais, com ou sem o ponto e a chave
@@ -2257,11 +2286,11 @@ document.addEventListener("click", async (ev) => {
   if (a === "etqDireto") return imprimirDireto(v.split("|"));
   if (a === "etqAba") { const u = S.uni.find((x) => x.id === S.uniAberta); if (!u) return; if (v === "res") return acaoUnidade("etqRes"); S.etqAbaOn = v; $("#uForm").innerHTML = etqAbasHtml(u) + escolherEtiqueta([v]); previaEtiqueta(v); return; }
   if (a === "etqResImp") return imprimirReserva(v);
-  if (a === "entImp") { const r = S.rem.find((x) => x.id === v) || (S.entBolsa && S.entBolsa.id === v ? S.entBolsa : null); if (r) { b.disabled = true; try { await pdfEntrega(r, qtdDe("entQtd")); } catch (e) { toast(e.message || String(e), 7000); } finally { b.disabled = false; } } return; }
+  if (a === "entImp") { const r = S.rem.find((x) => x.id === v) || (S.entBolsa && S.entBolsa.id === v ? S.entBolsa : null); if (r) { b.disabled = true; try { await pdfEntrega(r, qtdDe("entQtd")); if (r.situacao === "preparo" && S.rem.includes(r)) { const r2 = await est("estRemessaAcao", r.id, "conferir", { etqEnt: true }); const i = S.rem.findIndex((x) => x.id === r2.id); if (i >= 0) S.rem[i] = r2; avisarCaixaEtq(); } } catch (e) { toast(e.message || String(e), 7000); } finally { b.disabled = false; } } return; }
   if (a === "qtdMais" || a === "qtdMenos") { const el = document.getElementById(v); if (el) el.textContent = Math.max(1, Math.min(50, qtdDe(v) + (a === "qtdMais" ? 1 : -1))); return; }
   if (a === "etqVer") { const el = $("#etqPrev"); if (el) el.dataset.id = v; document.querySelectorAll(".etq-ver [data-a=etqVer]").forEach((x) => x.classList.toggle("on", x.dataset.v === v)); previaEtiqueta(v); return; }
   if (a === "etqZebra") { const f = fmtDe(v.split("|"), b.dataset.f), n = qtdDe("etqQtd"), us = v.split("|").map((i) => S.uni.find((u) => u.id === i)).filter(Boolean); b.disabled = true; try { const L = []; for (const u of us) L.push([f === "z50" ? "pequena" : "grande", f === "z50" ? await zplPequena(u, n) : await zplBolsa(u, n), n, u.id]); if (await imprimirZebra(L)) voltarDaEtiqueta(); } catch (e) { toast(e.message, 7000); } finally { b.disabled = false; } return; }
-  if (a === "etqResZebra") { const u = S.uni.find((x) => x.id === v); if (!u) return; const n = qtdDe("resQtd"); b.disabled = true; try { if (await imprimirZebra([["grande", await zplReserva(u, lerRes(), n), n, "reserva " + u.id]])) voltarDaEtiqueta(); } finally { b.disabled = false; } return; }
+  if (a === "etqResZebra") { const u = S.uni.find((x) => x.id === v); if (!u) return; const n = qtdDe("resQtd"), R = lerRes(); b.disabled = true; try { const J = []; for (const x of bolsasReserva(u)) J.push(["grande", await zplReserva(x, resDe(R, u, x), n), n, "reserva " + x.id]); if (await imprimirZebra(J)) { avisarCaixaEtq(); voltarDaEtiqueta(); } } finally { b.disabled = false; } return; }
   if (a === "etqLista") { const ids = v.split("|"); const el = document.getElementById("etqBox"); if (el) { el.innerHTML = escolherEtiqueta(ids); previaEtiqueta(ids[0]); } return; }
   if (a === "remNova") return abrirRemNova();
   if (a === "eqQR") { const el = $("#eqQrBox"); if (el) el.innerHTML = escolherQr("equip"); return; }
