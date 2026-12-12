@@ -3259,9 +3259,18 @@ function lerFitaDea(fonte, inteira, gato) {
   }
   // linha do DEA 1 de verdade: precisa sobressair do que está dos dois lados (degradê, borda ou mancha não contam);
   // e uma linha mais clara que a membrana no lugar do DEA 1 é o branco do negativo
-  const [, c, t0] = best, med = (i0, i1) => { const a2 = []; for (let i = Math.max(0, i0); i <= Math.min(L - 1, i1); i++) a2.push(d[i]); a2.sort((p, q) => p - q); return a2.length ? a2[Math.floor(a2.length / 2)] : 0; };
+  let [, c, t0] = best; const med = (i0, i1) => { const a2 = []; for (let i = Math.max(0, i0); i <= Math.min(L - 1, i1); i++) a2.push(d[i]); a2.sort((p, q) => p - q); return a2.length ? a2[Math.floor(a2.length / 2)] : 0; };
   const lado = Math.max(5, Math.round(L * 0.012)), viz = Math.max(12, Math.round(L * 0.03));
   const prom = (i) => d[i] - Math.max(med(i - viz, i - lado), med(i + lado, i + viz));
+  // fita felina: o controle é a primeira linha (C, depois A e B). A linha A costuma sair mais forte que o controle e era lida como
+  // controle, e o laudo ficava sem a linha A (MAGNUS, 12/12/2026). Havendo uma linha antes da mais forte, ela é o controle
+  if (gato) {
+    const ate = c - Math.max(lado * 2, Math.round(L * 0.08)), lim = 0.2 * d[c];
+    for (let j = Math.max(3, c - Math.round(L * 0.45)); j < ate; j++) {
+      if (prom(j) < lim) continue; let k = j; for (let q = j; q <= Math.min(ate, j + lado * 2); q++) if (d[q] > d[k]) k = q;
+      t0 = c; c = k; break;
+    }
+  }
   let t = t0; { const w0 = c + Math.round(L * 0.17), w1 = Math.min(L - 8, c + Math.round(L * 0.36)); for (let j = w0; j < w1; j++) if (prom(j) > prom(t)) t = j; }
   const esp0 = c + Math.round(L * 0.237), branco = (() => { let mn = 0; for (let j = esp0 - Math.round(L * 0.03); j <= esp0 + Math.round(L * 0.03); j++) if (j > 0 && j < L) mn = Math.min(mn, d[j] - Math.max(med(j - viz, j - lado), med(j + lado, j + viz))); return mn < -0.05 * d[c]; })();
   void branco;
@@ -3530,7 +3539,12 @@ function aplicarEtiqueta(d) {
   if (clin && !/^(cvh|clube)/i.test(clin)) { X.clinica = titulo(clin); feitos.push("clínica"); }
   if (d.animal && !P.nome) { P.nome = titulo(d.animal); feitos.push("paciente"); }
   if (d.responsavel && !R.nome) { R.nome = titulo(d.responsavel); feitos.push("responsável"); }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(d.coleta || "")) { X.data = d.coleta; if (/^\d{1,2}:\d{2}/.test(d.hora || "")) X.hora = d.hora.slice(0, 5).padStart(5, "0"); feitos.push("data da coleta"); }
+  // data da coleta lida na etiqueta: só vale se for dos últimos 30 dias (a leitura trocou 2026 por 2023 e o laudo virou segunda via, MAGNUS 12/12/2026)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d.coleta || "")) {
+    const dias = (Date.parse(hojeISO() + "T12:00:00") - Date.parse(d.coleta + "T12:00:00")) / 864e5;
+    if (dias >= 0 && dias <= 30) { X.data = d.coleta; if (/^\d{1,2}:\d{2}/.test(d.hora || "")) X.hora = d.hora.slice(0, 5).padStart(5, "0"); feitos.push("data da coleta"); }
+    else estado.dataEtiquetaErrada = br(d.coleta);
+  }
   if (d.nascimento && !P.idade) { const i = idadeEntre(d.nascimento, X.data); if (i) { P.idade = i; feitos.push("idade"); } }
   return feitos;
 }
@@ -3540,7 +3554,8 @@ async function lerEtiqueta(fonte, silencioso) {
   msg("Lendo a etiqueta da amostra…");
   try {
     const a = jpegDe(fonte, 1600), d = await ponte("ia", "etiquetaAmostra", a.mime, a.b64), f = aplicarEtiqueta(d);
-    msg(f.length ? "Etiqueta lida. Preenchi " + f.join(", ") + ". Confira antes de salvar." : silencioso ? "" : "Não encontrei dados de etiqueta nesta foto.");
+    const dErr = estado.dataEtiquetaErrada; estado.dataEtiquetaErrada = null;
+    msg((f.length ? "Etiqueta lida. Preenchi " + f.join(", ") + ". Confira antes de salvar." : silencioso && !dErr ? "" : dErr ? "" : "Não encontrei dados de etiqueta nesta foto.") + (dErr ? " A data da coleta lida na etiqueta (" + dErr + ") não é de agora e não entrou. Confira a data do exame." : ""), !!dErr);
     if (f.length) mudou(true);
   } catch (e) { if (!silencioso) msg(e.message || String(e), true); else msg(""); }
 }
