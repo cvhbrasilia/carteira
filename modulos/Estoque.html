@@ -1751,7 +1751,10 @@ function imprimirDoc(titulo, corpo) {
 document.addEventListener("change", async (e) => { const i = e.target; if (!i || i.id !== "embFotoIn" || !i.files.length || !S.emb) return;
   try { const f = i.files[0], img = await new Promise((ok, erro) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => erro(new Error("Não consegui abrir a foto.")); im.src = u; });
     const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    S.emb.foto = cv.toDataURL("image/jpeg", 0.78); embGuardar({ foto: S.emb.foto.split(",")[1] }); toast("Foto da bolsa guardada.", 2500); embalagem({ unidade: S.emb.uni, atendimento: S.emb.at }); } catch (err) { toast(err.message, 6000); } });
+    const M = S.emb, de = M.multi ? (M.fotoAlvo || "") : ""; M.foto = cv.toDataURL("image/jpeg", 0.78);
+    if (M.multi && de) { await embGuardar({ foto: M.foto.split(",")[1], fotoDe: de }); if (!M.fotos.includes(de)) M.fotos.push(de); toast("Foto da bolsa " + de + " guardada.", 2500); }
+    else { embGuardar({ foto: M.foto.split(",")[1] }); toast("Foto da bolsa guardada.", 2500); }
+    embalagem({ unidade: M.uni, atendimento: M.at }); } catch (err) { toast(err.message, 6000); } finally { i.value = ""; } });
 // sequência da embalagem: ler a bolsa, foto da bolsa, ler a caixa e dar a saída (Uber ou motoboy)
 async function embGuardar(o) {
   const M = S.emb; if (!M) return;
@@ -1761,18 +1764,33 @@ async function embGuardar(o) {
 function passosEmb(u, r, at) {
   // o que já foi feito fica guardado na caixa (servidor): ao voltar, em qualquer aparelho, continua de onde parou
   const G = (r.dados || {}).emb || {};
-  const M = S.emb = S.emb && S.emb.rem === r.id ? S.emb : { rem: r.id, uni: u.id, at: at.id || "", bolsa: !!G.bolsa, caixa: !!G.caixa, foto: G.foto ? "salva" : "", via: G.via || (at.modalidade === "uber" ? "uber" : "motoboy"), link: G.link || "" };
+  const M = S.emb = S.emb && S.emb.rem === r.id ? S.emb : { rem: r.id, uni: u.id, at: at.id || "", bolsa: !!G.bolsa, caixa: !!G.caixa, foto: G.foto ? "salva" : "", via: G.via || (at.modalidade === "uber" ? "uber" : "motoboy"), link: G.link || "", lidas: (G.lidas || []).slice(), fotos: Object.keys(G.fotos || {}) };
+  M.multi = embMulti(r);
   const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "", dig = '<input type="text" class="embDig" placeholder="digite o código" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">', digCx = '<input type="text" class="embDig" placeholder="ou digite só ' + esc(r.id) + '" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">';
   const passo = (t, feito, acoes, nota, um) => '<div class="emb-p"><b>' + t + ok(feito) + "</b>" + (acoes ? '<div class="emb-a"' + (um ? ' style="grid-template-columns:1fr"' : "") + ">" + acoes + "</div>" : "<span></span>") + (nota ? "<small>" + nota + "</small>" : "") + "</div>";
   // sem tela de leitor: câmera ou código digitado; o leitor de código de barras funciona em qualquer momento
   return '<p><b>Caixa ' + esc(r.id) + "</b> criada para este atendimento. Etiquetas abaixo.</p>" +
+    (M.multi ? embBolsasHtml(r, M, passo, dig) :
     passo("1. Ler a etiqueta da bolsa " + esc(u.id), M.bolsa, M.bolsa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.bolsa ? "" : "ou passe no leitor") +
-    passo("2. Foto da bolsa com a etiqueta", M.foto, '<button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button>", "", true) +
-    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + digCx, M.caixa ? "" : "ou passe no leitor") +
-    '<div class="emb-p"><b>4. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
+    passo("2. Foto da bolsa com a etiqueta", M.foto, '<button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button>", "", true)) +
+    passo((M.multi ? "2" : "3") + ". Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + digCx, M.caixa ? "" : "ou passe no leitor") +
+    '<div class="emb-p"><b>' + (M.multi ? "3" : "4") + '. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
     (etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" :
-    '<button class="btn" data-a="embSaida" style="width:100%"' + (M.bolsa && M.caixa ? "" : " disabled") + ">Dar a saída · bolsa em trânsito</button>" + (M.bolsa && M.caixa ? "" : '<small style="display:block;margin-top:4px">Leia a bolsa e a caixa para liberar a saída.</small>')) + "</div></div>";
+    '<button class="btn" data-a="embSaida" style="width:100%"' + (embProntas(M) && M.caixa ? "" : " disabled") + ">Dar a saída · " + (M.multi ? "bolsas" : "bolsa") + " em trânsito</button>" + (embProntas(M) && M.caixa ? "" : '<small style="display:block;margin-top:4px">' + (M.multi ? "Leia e fotografe cada bolsa e leia a caixa para liberar a saída." : "Leia a bolsa e a caixa para liberar a saída.") + "</small>")) + "</div></div>";
+}
+// caixa com mais de uma bolsa (alíquotas), criada a partir de 12/12/2026 18h45: cada bolsa é lida pelo próprio código, na ordem, e fotografada (Plínio, 12/12/2026)
+const embMulti = (r) => (r.unidades || []).length > 1 && !!r.criado && new Date(r.criado) >= new Date(ETQ_DESDE);
+const embProntas = (M) => !M.multi ? M.bolsa : (S.rem.find((x) => x.id === M.rem) || { unidades: [] }).unidades.every((i) => M.lidas.includes(i) && M.fotos.includes(i));
+// a bolsa da vez: a primeira que falta ler ou fotografar
+function embDaVez(r, M) { return (r.unidades || []).find((i) => !M.lidas.includes(i) || !M.fotos.includes(i)) || ""; }
+function embBolsasHtml(r, M, passo, dig) {
+  const U = r.unidades || [], vez = embDaVez(r, M), feitas = U.filter((i) => M.lidas.includes(i) && M.fotos.includes(i)).length;
+  const lista = U.map((i) => '<span style="display:flex;justify-content:space-between;gap:8px"><span>' + esc(i) + "</span><span>" + (M.lidas.includes(i) ? "lida ✓" : "a ler") + " · " + (M.fotos.includes(i) ? "foto ✓" : "sem foto") + "</span></span>").join("");
+  return passo("1. Ler e fotografar cada bolsa (" + feitas + " de " + U.length + ")", feitas === U.length, "", lista) +
+    (vez ? (!M.lidas.includes(vez) ? passo("Ler a etiqueta da bolsa " + esc(vez), false, '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, "ou passe no leitor") :
+      passo("Foto da bolsa " + esc(vez) + " com a etiqueta", false, '<button class="btn peq sec" data-a="embFoto" data-v="' + esc(vez) + '">Tirar a foto</button>', "", true)) :
+      passo("Tirar outra foto de uma bolsa", false, '<select id="embFotoDe">' + U.map((i) => '<option value="' + esc(i) + '">' + esc(i) + "</option>").join("") + '</select><button class="btn peq sec" data-a="embFoto" data-v="">Tirar outra foto</button>', "")) ;
 }
 // etiquetas que faltam para a saída da caixa: a de reserva de cada bolsa e a de entrega do motoboy (Plínio, 12/12/2026)
 // vale para as caixas criadas a partir de 12/12/2026 18h45 (as que já estavam em preparo seguem como antes)
@@ -1996,13 +2014,20 @@ function lido(txt) {
     const dig = (x) => String(x || "").replace(/\D/g, ""), pelaDoacao = !!ub.coleta && /^[!*]?\d[\d-]*$/.test(C) && dig(C) === dig(ub.coleta) && (coletaSo || confirm("Esta etiqueta é da doação " + ub.coleta + ". Confirme que a bolsa lida é a " + M.uni + "."));
     const nz = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const rcB = S.rem.find((x) => x.id === M.rem);
-    if (nz(C) === nz(M.uni) || (rcB && (rcB.unidades || []).some((i) => nz(i) === nz(C))) || (codHemo(ub) && C === String(codHemo(ub)).toUpperCase()) || (coletaSo && C === String(ub.coleta).toUpperCase()) || pelaDoacao) { M.bolsa = true; embGuardar({ bolsa: true }); bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
+    if (M.multi && rcB) { const U = rcB.unidades || [], vez = embDaVez(rcB, M);
+      const achada = U.find((i) => { const x = S.uni.find((y) => y.id === i) || {}; return nz(i) === nz(C) || (codHemo(x) && C === String(codHemo(x)).toUpperCase()); });
+      if (achada) {
+        if (vez && M.lidas.includes(vez) && !M.fotos.includes(vez)) { bip(false); return toast("Tire primeiro a foto da bolsa " + vez + ".", 6000); }
+        if (M.lidas.includes(achada)) { bip(false); return toast("A bolsa " + achada + " já foi lida." + (vez ? " Agora é a " + vez + "." : ""), 6000); }
+        if (achada !== vez) { bip(false); return toast("Esta é a etiqueta da bolsa " + achada + ". Leia agora a da " + vez + ".", 7000); }
+        M.lidas.push(achada); bip(); toast("Bolsa " + achada + " conferida. Agora a foto dela.", 3000); embGuardar({ bolsaId: achada }); return embalagem({ unidade: M.uni, atendimento: M.at }); } }
+    if (!M.multi && (nz(C) === nz(M.uni) || (codHemo(ub) && C === String(codHemo(ub)).toUpperCase()) || (coletaSo && C === String(ub.coleta).toUpperCase()) || pelaDoacao)) { M.bolsa = true; embGuardar({ bolsa: true }); bip(); toast("Bolsa " + M.uni + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     // a etiqueta da caixa traz o código com a chave (RBQ1KF.T372HV); o código digitado pode vir só com o número da caixa
     const rc = S.rem.find((x) => x.id === M.rem);
     // digitado à mão: letras e números que se confundem (6 e G, 0 e O, 1 e I, 5 e S, 8 e B, 2 e Z) contam como iguais, com ou sem o ponto e a chave
     const amb = (x) => nz(x).replace(/O/g, "0").replace(/[IL]/g, "1").replace(/G/g, "6").replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2");
     if (C === M.rem.toUpperCase() || (rc && C === String(qrCaixa(rc)).toUpperCase()) || amb(C) === amb(M.rem) || (rc && amb(C) === amb(qrCaixa(rc)))) { M.caixa = true; embGuardar({ caixa: true }); bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
-    if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é a bolsa " + M.uni + " nem a caixa " + M.rem + ". Confira.", 6000); }
+    if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é " + (M.multi ? "uma bolsa desta caixa" : "a bolsa " + M.uni) + " nem a caixa " + M.rem + ". Confira.", 6000); }
     bip(false); return toast("O código " + c + " não confere com a bolsa " + M.uni + " nem com a caixa " + M.rem + ". Confira o que foi digitado.", 7000); }
   const u = acharUni(C), r = S.rem.find((x) => x.id === C);
   // remessa em montagem: a leitura marca a bolsa
@@ -2172,7 +2197,7 @@ async function abrirCamera(alvo) {
   bip.liberar && bip.liberar();
   const caixa = alvo === "caixa", cx = $("#camE"), v = cx.querySelector("video"), continua = () => !caixa && (!!document.querySelector("[data-sel]") || (S.aba === "conf" && !!S.conf));
   // fracionamento: diz qual bolsa ler, a mãe ou a de transferência (Plínio, 12/12/2026)
-  $("#camEt").textContent = caixa ? "Aponte para o código de barras da caixa de isopor" : alvo === "transf" ? (S.fw && S.fw.aliq ? "Aponte para o código de barras do kit de bolsas de transferência (vazias)" : "Aponte para o código de barras da bolsa de transferência (vazia)") : alvo === "mae" ? "Aponte para o código da bolsa mãe" : continua() ? "Leia as bolsas da remessa, uma depois da outra" : "Aponte para o código da bolsa"; $("#camEl").innerHTML = ""; cx.classList.add("on");
+  $("#camEt").textContent = caixa ? "Aponte para o código de barras da caixa de isopor" : alvo === "transf" ? (S.fw && S.fw.aliq ? "Aponte para o código de barras do kit de bolsas de transferência (vazias)" : "Aponte para o código de barras da bolsa de transferência (vazia)") : alvo === "mae" ? "Aponte para o código da bolsa mãe" : continua() ? "Leia as bolsas da remessa, uma depois da outra" : S.emb && S.emb.multi && embDaVez(S.rem.find((x) => x.id === S.emb.rem) || {}, S.emb) ? "Aponte para o código da bolsa " + embDaVez(S.rem.find((x) => x.id === S.emb.rem) || {}, S.emb) : "Aponte para o código da bolsa"; $("#camEl").innerHTML = ""; cx.classList.add("on");
   // caixa de isopor: só código de barras (nunca QR), lido a cada quadro pelo leitor de barras, sem perder tempo procurando QR
   const st = CAM = { vivo: true, fluxo: null, ult: {}, det: null, jq: null, soBarras: caixa };
   if (!("BarcodeDetector" in window)) { carregarJsQR().catch(() => {}); carregarZX().catch(() => {}); }
@@ -2265,7 +2290,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "ctCopiar") { const u = S.uni.find((x) => x.id === v); if (!u) return; const t = textoRequisicao(Object.assign({}, u, { dados: Object.assign({}, u.dados, { contatoCVH: { notas: ($("#ctNotas") || {}).value || "" } }) })); try { await navigator.clipboard.writeText(t); toast("Dados copiados. Cole no formulário da requisição.", 5000); } catch (e) { $("#ctNotas").value += "\n\n" + t; toast("Não consegui copiar sozinho. Os dados foram para o campo; selecione e copie.", 7000); } return; }
   if (a === "rem") return abrirRem(v);
   if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; embGuardar({ via: v, link: S.emb.link }); } return embalagem({ unidade: S.emb.uni, atendimento: S.emb.at }); }
-  if (a === "embFoto") return tirarFoto($("#embFotoIn"), "Enquadre a embalagem e toque em Tirar a foto");
+  if (a === "embFoto") { const de = v || ($("#embFotoDe") || {}).value || ""; if (S.emb) S.emb.fotoAlvo = de; return tirarFoto($("#embFotoIn"), de && S.emb && S.emb.multi ? "Enquadre a bolsa " + de + " com a etiqueta e toque em Tirar a foto" : "Enquadre a embalagem e toque em Tirar a foto"); }
   if (a === "embSaida") { const M = S.emb; if (!M) return;
     // caixa de isopor: precisa estar fria há 15 min
     { const at0 = (S.at || []).find((x) => x.remessa_id === M.rem || x.id === M.at) || {}, g = ((at0.dados || {}).envio || {}).geloEm, min = g ? Math.floor((Date.now() - Date.parse(g)) / 6e4) : null;
