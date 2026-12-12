@@ -68,7 +68,7 @@ svg.folha{display:block;width:100%;height:auto;font-family:"Receita DEA+",sans-s
 
 /* computador: o formulário e a prévia rolam cada um no seu lado (a prévia fica à vista enquanto o formulário desce) */
 @media screen and (min-width:901px){html,body{height:100%;overflow:hidden}.wrap{height:100%;box-sizing:border-box;padding-bottom:16px;grid-template-rows:minmax(0,1fr)}.wrap>*{min-height:0;overflow-y:auto;overscroll-behavior:contain}.wrap>:first-child{padding-bottom:40px}.lado{position:static;align-self:stretch}}
-.enc-op{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%}.prio-op{grid-template-columns:repeat(4,minmax(0,1fr))}.enc-op button{min-width:0;overflow-wrap:break-word;hyphens:auto}.enc-op button{border:1px solid var(--areia2);background:#fff;color:var(--vinho);border-radius:10px;padding:10px;font:inherit;font-size:14.5px;cursor:pointer}.enc-op button[aria-pressed=true]{background:var(--verm-bt,#7E287F);color:#fff;border-color:var(--verm-bt,#7E287F);font-weight:700}
+.enc-op{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%}.prio-op{grid-template-columns:repeat(4,minmax(0,1fr))}.sel-cab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 4px;font-size:13px;font-weight:700;color:var(--marrom2,#8A5588)}.sel-cab span{padding-left:4px}.sel-l{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:6px}.sel-n{display:flex;align-items:center;justify-content:center;border:1px solid var(--areia2);border-radius:10px;padding:10px;font-weight:700;color:var(--vinho);background:#F4F1ED}.enc-op button{min-width:0;overflow-wrap:break-word;hyphens:auto}.enc-op button{border:1px solid var(--areia2);background:#fff;color:var(--vinho);border-radius:10px;padding:10px;font:inherit;font-size:14.5px;cursor:pointer}.enc-op button[aria-pressed=true]{background:var(--verm-bt,#7E287F);color:#fff;border-color:var(--verm-bt,#7E287F);font-weight:700}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#F3F0EC;color:#7E287F;border-color:#BFB6AD}
@@ -642,13 +642,36 @@ function folhaDe(x, sem) {
   const naFolha = (y) => { let z = y, k = 0; while (z && z.id !== raiz.id && z.encaixe && k++ < 20) z = por(z.encaixe); return z && z.id === raiz.id; };
   return L.filter(naFolha).sort((a, b) => (a.data + (a.criadoEm || "")).localeCompare(b.data + (b.criadoEm || "")));
 }
+// protocolo do TECSA por datas (Plínio, 12/12/2026): "a partir de" uma data (até hoje) ou "só da data"; escolhe as amostras e, em cada uma, se é prioridade.
+// É uma ficha à parte (origem tecsa-sel:), fora das folhas do dia e dos encaixes; sai sempre numa folha nova, na ordem de coleta
+const ehSel = (r) => /^tecsa-sel:/.test((r && r.origem) || "");
+const ordemColeta = (a, b) => String(a.dataColeta || "").localeCompare(String(b.dataColeta || "")) || String(a.numero || "").localeCompare(String(b.numero || ""), "pt-BR", { numeric: true });
+function buscaDe(r) {
+  if (!r.busca) { const d0 = new Date(); d0.setDate(d0.getDate() - 7); const ds = r.animais.map((a) => a.dataColeta).filter(Boolean).sort(); r.busca = { modo: "apartir", de: ds[0] || d0.toISOString().slice(0, 10) }; }
+  return r.busca;
+}
+function amostrasDaBusca(r) {
+  const B = buscaDe(r), hj = hojeISO(), ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(B.de || "") && (B.modo === "dia" ? d === B.de : d >= B.de && d <= hj);
+  const L = DOACOES.filter((d) => String(d.numero || "").trim() && ok(d.data)).map((d) => ({ numero: String(d.numero).trim(), dataColeta: d.data, d }));
+  return L.sort(ordemColeta);
+}
+// a amostra entra com o que já estava na ficha do dia (exame a mais, observação); sem a ficha, com o cadastro do animal
+function entradaAmostra(x) {
+  const f = estado.lista.find((y) => y.origem === "tecsa:" + x.dataColeta), j = f && (f.animais || []).find((a) => String(a.numero || "").trim() === x.numero);
+  if (j) return Object.assign(JSON.parse(JSON.stringify(j)), { dataColeta: x.dataColeta });
+  const an = x.d && animalDe(x.d.animalId); if (!an) return null;
+  return Object.assign(cabAnimal(an, x.dataColeta, x.numero), { etq: x.d.etq || "", obs: "", dataColeta: x.dataColeta });
+}
+function novoProtocoloPorDatas() {
+  const r = novaReq({ data: hojeISO(), origem: "tecsa-sel:" + hojeISO(), lab: "tecsa", exames: LABS.tecsa.rotina.slice(), animais: [] }); buscaDe(r); return r;
+}
 // prioridade por amostra (Plínio, 12/12/2026): a ficha guarda os números das amostras marcadas, separados por vírgula
 const prioL = (r) => String((r && r.prioridade) || "").split(",").map((x) => x.trim()).filter(Boolean);
 const animaisDaFolha = (x, sem) => folhaDe(x, sem).reduce((t, y) => t.concat((y.animais || []).map((a) => Object.assign({}, a, { prio: prioL(y).includes(String(a.numero || "").trim()), diaFicha: diaDaFicha(y) }))), []);
 // só a folha mais recente (a última ficha impressa de cada folha, que ninguém encaixou por cima), pela data da ficha do dia (origem),
 // não pela data escrita na tela. Encaixe só se as coletas novas couberem nas linhas livres; reimprimir tudo numa folha nova sempre (Plínio, 12/12/2026)
 function folhasRecentes(r) {
-  if (!ehProt(r)) return [];
+  if (!ehProt(r) || ehSel(r)) return [];
   const d0 = diaDaFicha(r), lim = new Date(d0 + "T12:00:00"); lim.setDate(lim.getDate() - 10); const de = lim.toISOString().slice(0, 10);
   return estado.lista.filter((x) => x.id !== r.id && /^tecsa:/.test(x.origem || "") && x.impressoEm && diaDaFicha(x) <= d0 && diaDaFicha(x) >= de && (x.animais || []).length && !estado.lista.some((y) => y.id !== r.id && y.impressoEm && y.encaixe === x.id))
     .map((x) => ({ x, todos: animaisDaFolha(x, r.id) })).map((o) => Object.assign(o, { occ: o.todos.length % PR_LINHAS, cabe: true })).map((o) => Object.assign(o, { cabe: !!o.occ && PR_LINHAS - o.occ >= r.animais.length }))
@@ -679,7 +702,7 @@ function paginasTecsa(r0, imprimir) {
     y += hC + 8;
     // data
     // reimpressão de várias fichas numa folha nova: o período das coletas, da primeira à última (Plínio, 12/12/2026)
-    const dts = jn ? [...new Set(folhaDe(jn.x, r0.id).map(diaDaFicha).concat([diaDaFicha(r0)]))].sort() : [], dTxt = dts.length > 1 ? br(dts[0]).slice(0, 5) + " a " + br(dts[dts.length - 1]) : br(r.data);
+    const dts = ehSel(r0) ? [...new Set(r0.animais.map((a) => a.dataColeta).filter(Boolean))].sort() : jn ? [...new Set(folhaDe(jn.x, r0.id).map(diaDaFicha).concat([diaDaFicha(r0)]))].sort() : [], dTxt = dts.length > 1 ? br(dts[0]).slice(0, 5) + " a " + br(dts[dts.length - 1]) : dts.length ? br(dts[0]) : br(r.data);
     el.push(E.ret(PRX, y, 190, 28, { s: K, lw }), T(PRX + 8, y + 11, "Data:", 8.5, { b: true, c: K }), T(PRX + 46, y + 21, dTxt, dts.length > 1 ? 12.5 : 14, { b: true, c: K }));
     y += 36;
     // dados fixos (iguais em todo envio)
@@ -817,7 +840,7 @@ function citoForm(a, i) {
 function telaEditor() {
   estado.tela = "editor"; const r = estado.r, L = LABS[r.lab];
   const lista = ANIMAIS.slice().sort((a, b) => (b.doador - a.doador) || semAc(a.nome).localeCompare(semAc(b.nome)));
-  const faltam = doacoesDoDia(r.data).filter((d) => !r.animais.some((a) => a.animalId === d.animalId));
+  const faltam = ehSel(r) ? [] : doacoesDoDia(r.data).filter((d) => !r.animais.some((a) => a.animalId === d.animalId));
   $("#app").innerHTML = `<div class="wrap"><div>
     <div class="topo-ed"><button type="button" class="btn sec mini" data-a="voltar">‹ Requisições</button>${r.id ? `<span class="nota">${r.impressoEm ? "Impressa em " + br(r.impressoEm) + " às " + r.impressoEm.slice(11, 16) : "Salva, ainda não impressa"}</span>` : ""}</div>
     <div class="cx"><h3>Requisição</h3><div class="grade">
@@ -831,7 +854,11 @@ function telaEditor() {
       <div class="add"><input id="addAn" list="anL" placeholder="Acrescentar animal do cadastro" autocomplete="off"><datalist id="anL">${lista.map((a) => `<option value="${esc(a.nome)}">${esc([a.resp, a.doador ? "doador" : ""].filter(Boolean).join(" · "))}</option>`).join("")}</datalist><button type="button" class="btn mini" data-a="add">Acrescentar</button></div>
       <button type="button" class="btn sec mini" data-a="add-novo" style="margin-top:8px">+ Animal sem cadastro (digitar)</button>
     </div>
-    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3>${(() => { const F = folhasRecentes(r); if (!F.length) { r.encaixe = ""; r.juntar = ""; return ""; } if (r.encaixe && !F.some((o) => o.cabe && o.x.id === r.encaixe)) r.encaixe = ""; if (r.juntar && !F.some((o) => o.x.id === r.juntar)) r.juntar = ""; const nb = 1 + F.reduce((t, o) => t + (o.cabe ? 2 : 1), 0); return `<p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b></p><div class="enc-op" style="grid-template-columns:repeat(${nb},minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixe && !r.juntar}" data-a="encaixe" data-v="">Folha nova</button>${F.map((o) => (o.cabe ? `<button type="button" aria-pressed="${r.encaixe === o.x.id}" data-a="encaixe" data-v="${esc(o.x.id)}">Na ficha de ${br(diaDaFicha(o.x)).slice(0, 5)} já impressa</button>` : "") + `<button type="button" aria-pressed="${r.juntar === o.x.id}" data-a="juntar" data-v="${esc(o.x.id)}">Reimprimir tudo numa folha nova (${o.todos.length + r.animais.length} amostras)</button>`).join("")}</div>${r.encaixe ? `<p class="nota" style="margin:8px 0 12px">Coloque na impressora a folha azul de ${br(encaixeDe(r).x.data)}, com o cabeçalho para o mesmo lado da impressão anterior. Sai só ${r.animais.length === 1 ? "a coleta nova, na linha livre" : "as coletas novas, nas linhas livres"}. Na prévia, o que já está impresso aparece bem claro.</p>` : `<div style="height:12px"></div>`}`; })()}${(() => { const jn = juntarDe(r), L = (jn ? jn.todos : []).concat(r.animais).map((a) => String(a.numero || "").trim()).filter(Boolean), P = prioL(r); return L.length ? `<p class="nota" style="margin:10px 0 6px"><b>Prioridade</b> (sai escrito PRIORIDADE em vermelho na observação da amostra)</p><div class="enc-op prio-op">${L.map((n) => `<button type="button" data-a="prioridade" data-v="${esc(n)}" aria-pressed="${P.includes(n)}">${esc(n)}</button>`).join("")}</div>` : ""; })()}<p class="nota">Cabeçalho fixo (responsável DEA+, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, ${prioL(r).length ? "em cores, para a PRIORIDADE sair em vermelho" : "em preto e branco"}.</p>${(() => { const caes = r.animais.filter((x) => !ehGato(x.especie)); return caes.length ? `<p class="nota" style="margin:10px 0 6px"><b>Acrescentar em todas as coletas de cães (${caes.length})</b></p><span class="opc tx tx-todos">${TX.map((x) => `<button type="button" data-a="txTodos" data-v="${x.c}" aria-pressed="${caes.every((an) => txTem(an, x.c))}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>` : ""; })()}</div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
+    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3>${(() => { const F = folhasRecentes(r); if (!F.length) { r.encaixe = ""; r.juntar = ""; return ""; } if (r.encaixe && !F.some((o) => o.cabe && o.x.id === r.encaixe)) r.encaixe = ""; if (r.juntar && !F.some((o) => o.x.id === r.juntar)) r.juntar = ""; const nb = 1 + F.reduce((t, o) => t + (o.cabe ? 2 : 1), 0); return `<p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b></p><div class="enc-op" style="grid-template-columns:repeat(${nb},minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixe && !r.juntar}" data-a="encaixe" data-v="">Folha nova</button>${F.map((o) => (o.cabe ? `<button type="button" aria-pressed="${r.encaixe === o.x.id}" data-a="encaixe" data-v="${esc(o.x.id)}">Na ficha de ${br(diaDaFicha(o.x)).slice(0, 5)} já impressa</button>` : "") + `<button type="button" aria-pressed="${r.juntar === o.x.id}" data-a="juntar" data-v="${esc(o.x.id)}">Reimprimir tudo numa folha nova (${o.todos.length + r.animais.length} amostras)</button>`).join("")}</div>${r.encaixe ? `<p class="nota" style="margin:8px 0 12px">Coloque na impressora a folha azul de ${br(encaixeDe(r).x.data)}, com o cabeçalho para o mesmo lado da impressão anterior. Sai só ${r.animais.length === 1 ? "a coleta nova, na linha livre" : "as coletas novas, nas linhas livres"}. Na prévia, o que já está impresso aparece bem claro.</p>` : `<div style="height:12px"></div>`}`; })()}${ehSel(r) ? (() => { const B = buscaDe(r), L = amostrasDaBusca(r), P = prioL(r), noR = (n) => r.animais.some((a) => String(a.numero || "").trim() === n);
+      return `<p class="nota" style="margin:0 0 6px"><b>Amostras por data</b></p><div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" data-a="sel-modo" data-v="apartir" aria-pressed="${B.modo === "apartir"}">A partir de</button><button type="button" data-a="sel-modo" data-v="dia" aria-pressed="${B.modo === "dia"}">Só da data</button></div>
+        <label style="margin-top:8px">${B.modo === "dia" ? "Data" : "A partir de (até hoje)"}<input type="date" data-busca="de" value="${esc(B.de || "")}"></label>
+        ${L.length ? `<div class="sel-cab"><span>Amostra</span><span>Prioridade</span></div>${L.map((x) => `<div class="enc-op sel-l"><button type="button" data-a="sel-am" data-v="${esc(x.numero)}" data-d="${esc(x.dataColeta)}" aria-pressed="${noR(x.numero)}">${esc(x.numero)}${x.dataColeta ? ` · ${br(x.dataColeta).slice(0, 5)}` : ""}</button><button type="button" data-a="sel-pr" data-v="${esc(x.numero)}" data-d="${esc(x.dataColeta)}" aria-pressed="${P.includes(x.numero)}">Prioridade</button></div>`).join("")}` : `<p class="nota">Nenhuma coleta ${B.modo === "dia" ? "nesta data" : "a partir desta data"}.</p>`}${(() => { const fora = r.animais.filter((a) => !L.some((x) => x.numero === String(a.numero || "").trim())); return fora.length ? `<p class="nota" style="margin-top:8px">Também escolhidas, de outras datas: ${esc(fora.map((a) => a.numero + (P.includes(String(a.numero || "").trim()) ? " (prioridade)" : "")).join(", "))}.</p>` : ""; })()}<div style="height:12px"></div>`; })()
+    : `<button type="button" class="btn sec mini" data-a="sel-novo" style="margin:0 0 12px">Escolher amostras por data</button>` + (() => { const jn = juntarDe(r), L = (jn ? jn.todos : []).concat(r.animais).map((a) => ({ n: String(a.numero || "").trim(), d: a.diaFicha || diaDaFicha(r) })).filter((x) => x.n), P = prioL(r); return L.length ? `<div class="sel-cab"><span>Amostra</span><span>Prioridade</span></div>${L.map((x) => `<div class="enc-op sel-l"><span class="sel-n">${esc(x.n)} · ${br(x.d).slice(0, 5)}</span><button type="button" data-a="prioridade" data-v="${esc(x.n)}" aria-pressed="${P.includes(x.n)}">Prioridade</button></div>`).join("")}<div style="height:12px"></div>` : ""; })()}<p class="nota">Cabeçalho fixo (responsável DEA+, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, ${prioL(r).length ? "em cores, para a PRIORIDADE sair em vermelho" : "em preto e branco"}.</p>${(() => { const caes = r.animais.filter((x) => !ehGato(x.especie)); return caes.length ? `<p class="nota" style="margin:10px 0 6px"><b>Acrescentar em todas as coletas de cães (${caes.length})</b></p><span class="opc tx tx-todos">${TX.map((x) => `<button type="button" data-a="txTodos" data-v="${x.c}" aria-pressed="${caes.every((an) => txTem(an, x.c))}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>` : ""; })()}</div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
       <div class="rap"><button type="button" class="btn sec mini" data-a="rotina">Rotina do doador</button><button type="button" class="btn sec mini" data-a="limpar">Desmarcar todos</button></div>
       ${L.grupos.map((G) => `<details class="gr"${G.itens.some((it) => r.exames.some((x) => exParte(x).id === it[0])) || G.g === "Análise hematológica" || G.g === "Análise bioquímica" ? " open" : ""}><summary>${esc(G.g)} <small>${G.itens.filter((it) => r.exames.some((x) => exParte(x).id === it[0])).length || ""}</small></summary><div class="exs">${G.itens.map((it) => { const x = r.exames.find((e) => exParte(e).id === it[0]);
         return `<label class="ex"><input type="checkbox" data-ex="${it[0]}"${x ? " checked" : ""}><span>${esc(it[1])}</span></label>${it[2] && x ? `<input class="loc" data-loc="${it[0]}" placeholder="Local da coleta" value="${esc(exParte(x).local)}">` : ""}`; }).join("")}</div></details>`).join("")}
@@ -909,6 +936,14 @@ function ligar() {
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "encaixe") { r.encaixe = b.dataset.v; r.juntar = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "prioridade") { const P = prioL(r), n = b.dataset.v; r.prioridade = (P.includes(n) ? P.filter((x) => x !== n) : P.concat([n])).join(","); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "sel-novo") { estado.r = novoProtocoloPorDatas(); window.scrollTo(0, 0); return telaEditor(); }
+    if (a === "sel-modo") { buscaDe(r).modo = b.dataset.v; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "sel-am" || a === "sel-pr") {
+      const n = b.dataset.v, k = r.animais.findIndex((x) => String(x.numero || "").trim() === n), P = prioL(r), poe = () => { const x = amostrasDaBusca(r).find((y) => y.numero === n), e = x && entradaAmostra(x); if (!e) { toast("Não achei o cadastro do animal desta amostra."); return false; } r.animais.push(e); r.animais.sort(ordemColeta); return true; };
+      if (a === "sel-am") { if (k >= 0) { r.animais.splice(k, 1); r.prioridade = P.filter((x) => x !== n).join(","); } else if (!poe()) return; }
+      else { if (P.includes(n)) r.prioridade = P.filter((x) => x !== n).join(","); else { if (k < 0 && !poe()) return; r.prioridade = P.concat([n]).join(","); } }
+      marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return;
+    }
     if (a === "juntar") { r.juntar = b.dataset.v; r.encaixe = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "add-novo") { r.animais.push(cabVazio()); marcarSujo(true); telaEditor(); const d = document.querySelectorAll(".an")[r.animais.length - 1]; if (d) { d.scrollIntoView({ block: "center" }); const n = d.querySelector('[data-f="nome"]'); if (n) n.focus(); } return; }
     if (a === "tira") { r.animais.splice(+b.dataset.v, 1); marcarSujo(true); return telaEditor(); }
@@ -946,6 +981,7 @@ function ligar() {
   });
   document.addEventListener("change", (ev) => {
     const t = ev.target, r = estado.r; if (!r) return;
+    if (t.dataset.busca) { buscaDe(r).de = t.value; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (t.dataset.sx) { const an = r.animais[+t.dataset.i]; if (!an || !soEx(an)) return; const ordem = LABS[r.lab].grupos.flatMap((G) => G.itens.map((it) => it[0]));
       an.soEx = an.soEx.filter((x) => x !== t.dataset.sx); if (t.checked) an.soEx.push(t.dataset.sx); an.soEx.sort((x, y) => ordem.indexOf(x) - ordem.indexOf(y)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (!t.dataset.ex) return;
