@@ -68,7 +68,7 @@ svg.folha{display:block;width:100%;height:auto;font-family:"Receita DEA+",sans-s
 
 /* computador: o formulário e a prévia rolam cada um no seu lado (a prévia fica à vista enquanto o formulário desce) */
 @media screen and (min-width:901px){html,body{height:100%;overflow:hidden}.wrap{height:100%;box-sizing:border-box;padding-bottom:16px;grid-template-rows:minmax(0,1fr)}.wrap>*{min-height:0;overflow-y:auto;overscroll-behavior:contain}.wrap>:first-child{padding-bottom:40px}.lado{position:static;align-self:stretch}}
-.enc-op{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%}.enc-op button{min-width:0;overflow-wrap:break-word;hyphens:auto}.enc-op button{border:1px solid var(--areia2);background:#fff;color:var(--vinho);border-radius:10px;padding:10px;font:inherit;font-size:14.5px;cursor:pointer}.enc-op button[aria-pressed=true]{background:var(--verm-bt,#7E287F);color:#fff;border-color:var(--verm-bt,#7E287F);font-weight:700}
+.enc-op{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:100%}.prio-op{grid-template-columns:repeat(4,minmax(0,1fr))}.enc-op button{min-width:0;overflow-wrap:break-word;hyphens:auto}.enc-op button{border:1px solid var(--areia2);background:#fff;color:var(--vinho);border-radius:10px;padding:10px;font:inherit;font-size:14.5px;cursor:pointer}.enc-op button[aria-pressed=true]{background:var(--verm-bt,#7E287F);color:#fff;border-color:var(--verm-bt,#7E287F);font-weight:700}
 </style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#F3F0EC;color:#7E287F;border-color:#BFB6AD}
@@ -634,24 +634,30 @@ function caixaEsp(x, y, rot, on) {
 // encaixe numa ficha do TECSA já impressa e não enviada (Plínio, 08/12/2026): as coletas novas saem só nas linhas livres,
 // sem cabeçalho, sem linhas da tabela e sem rodapé, para imprimir por cima da mesma folha azul (a etiqueta já traz a data da coleta)
 // fichas impressas na mesma folha azul (uma por cima da outra): sobe pelo encaixe até a primeira e junta todas, na ordem (Plínio, 09/12/2026)
-function folhaDe(x) {
-  const L = estado.lista.filter((y) => y.impressoEm && /^tecsa:/.test(y.origem || "")), por = (id) => L.find((y) => y.id === id);
+const diaDaFicha = (r) => (/^tecsa:(\d{4}-\d{2}-\d{2})$/.exec(r.origem || "") || [])[1] || r.data;
+// sem: a ficha que está sendo editada não entra na folha (já impressa por cima dela, ela contaria duas vezes; Plínio, 12/12/2026)
+function folhaDe(x, sem) {
+  const L = estado.lista.filter((y) => y.impressoEm && /^tecsa:/.test(y.origem || "") && y.id !== sem), por = (id) => L.find((y) => y.id === id);
   let raiz = x, n = 0; while (raiz && raiz.encaixe && por(raiz.encaixe) && n++ < 20) raiz = por(raiz.encaixe);
   const naFolha = (y) => { let z = y, k = 0; while (z && z.id !== raiz.id && z.encaixe && k++ < 20) z = por(z.encaixe); return z && z.id === raiz.id; };
   return L.filter(naFolha).sort((a, b) => (a.data + (a.criadoEm || "")).localeCompare(b.data + (b.criadoEm || "")));
 }
-const animaisDaFolha = (x) => folhaDe(x).reduce((t, y) => t.concat(y.animais || []), []);
-function fichasParaEncaixe(r) {
+// prioridade por amostra (Plínio, 12/12/2026): a ficha guarda os números das amostras marcadas, separados por vírgula
+const prioL = (r) => String((r && r.prioridade) || "").split(",").map((x) => x.trim()).filter(Boolean);
+const animaisDaFolha = (x, sem) => folhaDe(x, sem).reduce((t, y) => t.concat((y.animais || []).map((a) => Object.assign({}, a, { prio: prioL(y).includes(String(a.numero || "").trim()), diaFicha: diaDaFicha(y) }))), []);
+// só a folha mais recente (a última ficha impressa de cada folha, que ninguém encaixou por cima), pela data da ficha do dia (origem),
+// não pela data escrita na tela. Encaixe só se as coletas novas couberem nas linhas livres; reimprimir tudo numa folha nova sempre (Plínio, 12/12/2026)
+function folhasRecentes(r) {
   if (!ehProt(r)) return [];
-  const lim = new Date(r.data + "T12:00:00"); lim.setDate(lim.getDate() - 10); const de = lim.toISOString().slice(0, 10);
-  // só a última ficha de cada folha (a que ninguém encaixou por cima); as linhas ocupadas contam todas as fichas da folha
-  return estado.lista.filter((x) => x.id !== r.id && /^tecsa:/.test(x.origem || "") && x.impressoEm && x.data < r.data && x.data >= de && (x.animais || []).length && !estado.lista.some((y) => y.id !== r.id && y.impressoEm && y.encaixe === x.id))
-    .map((x) => ({ x, todos: animaisDaFolha(x) })).map((o) => Object.assign(o, { occ: o.todos.length % PR_LINHAS })).filter((o) => o.occ && PR_LINHAS - o.occ >= r.animais.length)
-    .sort((a, b) => b.x.data.localeCompare(a.x.data));
+  const d0 = diaDaFicha(r), lim = new Date(d0 + "T12:00:00"); lim.setDate(lim.getDate() - 10); const de = lim.toISOString().slice(0, 10);
+  return estado.lista.filter((x) => x.id !== r.id && /^tecsa:/.test(x.origem || "") && x.impressoEm && diaDaFicha(x) <= d0 && diaDaFicha(x) >= de && (x.animais || []).length && !estado.lista.some((y) => y.id !== r.id && y.impressoEm && y.encaixe === x.id))
+    .map((x) => ({ x, todos: animaisDaFolha(x, r.id) })).map((o) => Object.assign(o, { occ: o.todos.length % PR_LINHAS, cabe: true })).map((o) => Object.assign(o, { cabe: !!o.occ && PR_LINHAS - o.occ >= r.animais.length }))
+    .sort((a, b) => (diaDaFicha(b.x) + (b.x.criadoEm || "")).localeCompare(diaDaFicha(a.x) + (a.x.criadoEm || ""))).slice(0, 1);
 }
+const fichasParaEncaixe = (r) => folhasRecentes(r).filter((o) => o.cabe);
 function encaixeDe(r) { if (!r || !r.encaixe) return null; return fichasParaEncaixe(r).find((o) => o.x.id === r.encaixe) || null; }
 // reimprimir tudo: folha nova com as fichas já impressas da folha e as coletas de agora
-function juntarDe(r) { if (!r || !r.juntar) return null; const x = estado.lista.find((y) => y.id === r.juntar); return x ? { x, todos: animaisDaFolha(x) } : null; }
+function juntarDe(r) { if (!r || !r.juntar) return null; const x = estado.lista.find((y) => y.id === r.juntar && y.id !== r.id); return x ? { x, todos: animaisDaFolha(x, r.id) } : null; }
 // prévia do encaixe: o que já está impresso na folha aparece bem claro, só para conferir a posição
 function clarear(els) {
   const c = (h) => h ? (h === "#EDEDED" || h === "#F2F2F2" ? "#F8F8F8" : "#CFCFCF") : h;
@@ -672,7 +678,9 @@ function paginasTecsa(r0, imprimir) {
     el.push(T(PRX + PRW - wR / 2, y + 30, "TECSA", 14, { b: true, c: K, a: "m" }), T(PRX + PRW - wR / 2, y + 45, tP > 1 ? "Folha " + (pg + 1) + " de " + tP : "", 8.5, { c: K, a: "m" }));
     y += hC + 8;
     // data
-    el.push(E.ret(PRX, y, 190, 28, { s: K, lw }), T(PRX + 8, y + 11, "Data:", 8.5, { b: true, c: K }), T(PRX + 46, y + 21, br(r.data), 14, { b: true, c: K }));
+    // reimpressão de várias fichas numa folha nova: o período das coletas, da primeira à última (Plínio, 12/12/2026)
+    const dts = jn ? [...new Set(folhaDe(jn.x, r0.id).map(diaDaFicha).concat([diaDaFicha(r0)]))].sort() : [], dTxt = dts.length > 1 ? br(dts[0]).slice(0, 5) + " a " + br(dts[dts.length - 1]) : br(r.data);
+    el.push(E.ret(PRX, y, 190, 28, { s: K, lw }), T(PRX + 8, y + 11, "Data:", 8.5, { b: true, c: K }), T(PRX + 46, y + 21, dTxt, dts.length > 1 ? 12.5 : 14, { b: true, c: K }));
     y += 36;
     // dados fixos (iguais em todo envio)
     // célula com rótulo e valor; o texto diminui se não couber
@@ -705,7 +713,10 @@ function paginasTecsa(r0, imprimir) {
         // código longo quebra em linhas dentro da coluna (o rótulo em negrito na primeira)
         const Lc = ce ? ["ACRESCENTAR EXAME NA REQUISIÇÃO"].concat(quebrar("Cód. exame: " + ce, 10, false, wO - 26)) : [], cab = "Cód. exame: ";
         Lc.forEach((l, j) => el.push(j === 0 ? T(ox, yy + 17, l, 9, { b: true, c: K }) : j === 1 && l.startsWith(cab) ? E.txt(ox, yy + 17 + 12.5, [seg(cab, 10, { b: true, c: K }), seg(l.slice(cab.length), 10, { c: K })]) : T(ox, yy + 17 + j * 12.5, l, 10, { c: K })));
-        quebrar(ob, 10, false, wO - 18).slice(0, Math.max(0, Math.floor((hL - 12) / 12.5) - Lc.length)).forEach((l, j) => el.push(T(ox, yy + 17 + (j + Lc.length) * 12.5, l, 10, { c: K })));
+        // PRIORIDADE em vermelho (Plínio, 12/12/2026): pelo botão da ficha (todas as amostras) ou escrita na observação
+        const pr = prioL(r0).includes(String(a.numero || "").trim()) || (enc && !novo && a.prio), VM = "#D40000", Lp = pr && !/prioridade/i.test(ob) ? 1 : 0;
+        if (Lp) el.push(T(ox, yy + 17 + Lc.length * 12.5, "PRIORIDADE", 11, { b: true, c: VM }));
+        quebrar(ob, 10, false, wO - 18).slice(0, Math.max(0, Math.floor((hL - 12) / 12.5) - Lc.length - Lp)).forEach((l, j) => el.push(/prioridade/i.test(l) ? E.txt(ox, yy + 17 + (j + Lc.length + Lp) * 12.5, l.split(/(prioridade)/i).filter(Boolean).map((p) => /^prioridade$/i.test(p) ? seg(p, 10, { b: true, c: VM }) : seg(p, 10, { c: K }))) : T(ox, yy + 17 + (j + Lc.length + Lp) * 12.5, l, 10, { c: K })));
       }
     }
     y += PR_LINHAS * hL + 8;
@@ -820,7 +831,7 @@ function telaEditor() {
       <div class="add"><input id="addAn" list="anL" placeholder="Acrescentar animal do cadastro" autocomplete="off"><datalist id="anL">${lista.map((a) => `<option value="${esc(a.nome)}">${esc([a.resp, a.doador ? "doador" : ""].filter(Boolean).join(" · "))}</option>`).join("")}</datalist><button type="button" class="btn mini" data-a="add">Acrescentar</button></div>
       <button type="button" class="btn sec mini" data-a="add-novo" style="margin-top:8px">+ Animal sem cadastro (digitar)</button>
     </div>
-    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3>${(() => { const F = fichasParaEncaixe(r); if (!F.length) { r.encaixe = ""; r.juntar = ""; return ""; } if (r.encaixe && !F.some((o) => o.x.id === r.encaixe)) r.encaixe = ""; if (r.juntar && !F.some((o) => o.x.id === r.juntar)) r.juntar = ""; return `<p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b></p><div class="enc-op"><button type="button" aria-pressed="${!r.encaixe && !r.juntar}" data-a="encaixe" data-v="">Folha nova</button>${F.filter((o, k) => !k || o.x.id === r.encaixe || o.x.id === r.juntar).slice(0, 2).map((o) => `<button type="button" aria-pressed="${r.encaixe === o.x.id}" data-a="encaixe" data-v="${esc(o.x.id)}">Na ficha de ${br(o.x.data).slice(0, 5)} já impressa</button><button type="button" aria-pressed="${r.juntar === o.x.id}" data-a="juntar" data-v="${esc(o.x.id)}">Reimprimir tudo numa folha nova (${o.todos.length + r.animais.length} amostras)</button>`).join("")}</div>${r.encaixe ? `<p class="nota" style="margin:8px 0 12px">Coloque na impressora a folha azul de ${br(encaixeDe(r).x.data)}, com o cabeçalho para o mesmo lado da impressão anterior. Sai só ${r.animais.length === 1 ? "a coleta nova, na linha livre" : "as coletas novas, nas linhas livres"}. Na prévia, o que já está impresso aparece bem claro.</p>` : `<div style="height:12px"></div>`}`; })()}<p class="nota">Cabeçalho fixo (responsável DEA+, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, em preto e branco.</p>${(() => { const caes = r.animais.filter((x) => !ehGato(x.especie)); return caes.length ? `<p class="nota" style="margin:10px 0 6px"><b>Acrescentar em todas as coletas de cães (${caes.length})</b></p><span class="opc tx tx-todos">${TX.map((x) => `<button type="button" data-a="txTodos" data-v="${x.c}" aria-pressed="${caes.every((an) => txTem(an, x.c))}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>` : ""; })()}</div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
+    ${ehProt(r) ? `<div class="cx"><h3>Protocolo de envio de amostras</h3>${(() => { const F = folhasRecentes(r); if (!F.length) { r.encaixe = ""; r.juntar = ""; return ""; } if (r.encaixe && !F.some((o) => o.cabe && o.x.id === r.encaixe)) r.encaixe = ""; if (r.juntar && !F.some((o) => o.x.id === r.juntar)) r.juntar = ""; const nb = 1 + F.reduce((t, o) => t + (o.cabe ? 2 : 1), 0); return `<p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b></p><div class="enc-op" style="grid-template-columns:repeat(${nb},minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixe && !r.juntar}" data-a="encaixe" data-v="">Folha nova</button>${F.map((o) => (o.cabe ? `<button type="button" aria-pressed="${r.encaixe === o.x.id}" data-a="encaixe" data-v="${esc(o.x.id)}">Na ficha de ${br(diaDaFicha(o.x)).slice(0, 5)} já impressa</button>` : "") + `<button type="button" aria-pressed="${r.juntar === o.x.id}" data-a="juntar" data-v="${esc(o.x.id)}">Reimprimir tudo numa folha nova (${o.todos.length + r.animais.length} amostras)</button>`).join("")}</div>${r.encaixe ? `<p class="nota" style="margin:8px 0 12px">Coloque na impressora a folha azul de ${br(encaixeDe(r).x.data)}, com o cabeçalho para o mesmo lado da impressão anterior. Sai só ${r.animais.length === 1 ? "a coleta nova, na linha livre" : "as coletas novas, nas linhas livres"}. Na prévia, o que já está impresso aparece bem claro.</p>` : `<div style="height:12px"></div>`}`; })()}${(() => { const jn = juntarDe(r), L = (jn ? jn.todos : []).concat(r.animais).map((a) => String(a.numero || "").trim()).filter(Boolean), P = prioL(r); return L.length ? `<p class="nota" style="margin:10px 0 6px"><b>Prioridade</b> (sai escrito PRIORIDADE em vermelho na observação da amostra)</p><div class="enc-op prio-op">${L.map((n) => `<button type="button" data-a="prioridade" data-v="${esc(n)}" aria-pressed="${P.includes(n)}">${esc(n)}</button>`).join("")}</div>` : ""; })()}<p class="nota">Cabeçalho fixo (responsável DEA+, 2 anos, SRD, caramelo) e os códigos de exame do TECSA. Cada coleta sai com a etiqueta e a espécie marcada. Escreva a observação de cada amostra no cartão do animal. Imprima no papel azul, ${prioL(r).length ? "em cores, para a PRIORIDADE sair em vermelho" : "em preto e branco"}.</p>${(() => { const caes = r.animais.filter((x) => !ehGato(x.especie)); return caes.length ? `<p class="nota" style="margin:10px 0 6px"><b>Acrescentar em todas as coletas de cães (${caes.length})</b></p><span class="opc tx tx-todos">${TX.map((x) => `<button type="button" data-a="txTodos" data-v="${x.c}" aria-pressed="${caes.every((an) => txTem(an, x.c))}">${esc(x.t)} · cód. ${x.c}</button>`).join("")}</span>` : ""; })()}</div>` : `<div class="cx"><h3>Exames (${r.exames.length})</h3>
       <div class="rap"><button type="button" class="btn sec mini" data-a="rotina">Rotina do doador</button><button type="button" class="btn sec mini" data-a="limpar">Desmarcar todos</button></div>
       ${L.grupos.map((G) => `<details class="gr"${G.itens.some((it) => r.exames.some((x) => exParte(x).id === it[0])) || G.g === "Análise hematológica" || G.g === "Análise bioquímica" ? " open" : ""}><summary>${esc(G.g)} <small>${G.itens.filter((it) => r.exames.some((x) => exParte(x).id === it[0])).length || ""}</small></summary><div class="exs">${G.itens.map((it) => { const x = r.exames.find((e) => exParte(e).id === it[0]);
         return `<label class="ex"><input type="checkbox" data-ex="${it[0]}"${x ? " checked" : ""}><span>${esc(it[1])}</span></label>${it[2] && x ? `<input class="loc" data-loc="${it[0]}" placeholder="Local da coleta" value="${esc(exParte(x).local)}">` : ""}`; }).join("")}</div></details>`).join("")}
@@ -828,7 +839,7 @@ function telaEditor() {
     </div>`}
     <div class="cx acoes-fim">
       <button type="button" class="btn" data-a="imprimir">${ehProt(r) ? "Imprimir no papel azul" : "Imprimir"}</button>
-      ${ehProt(r) ? "" : `<button type="button" class="btn sec" data-a="a5">Imprimir A5</button><button type="button" class="btn sec" data-a="digital">PDF digital</button>`}
+      ${ehProt(r) ? `<button type="button" class="btn sec" data-a="digital">PDF digital</button>` : `<button type="button" class="btn sec" data-a="a5">Imprimir A5</button><button type="button" class="btn sec" data-a="digital">PDF digital</button>`}
       <button type="button" class="btn sec" data-a="salvar">Salvar sem imprimir</button>
       ${r.id ? `<button type="button" class="lnk" data-a="apagar">Apagar esta requisição</button>` : ""}
       <p class="st" id="st"></p>
@@ -855,25 +866,27 @@ function validar(r) {
 }
 async function salvar(impresso) {
   const r = estado.r, st = $("#st"), erro = validar(r); if (erro) { st.className = "st erro"; st.textContent = erro; return null; }
-  const o = { id: r.id, lab: r.lab, data: r.data, origem: r.origem, vetId: r.vetId, animais: r.animais.map((a) => { const b = Object.assign({}, a); delete b.novo; delete b.aberto; return b; }), exames: r.exames.length ? r.exames : [...new Set(r.animais.flatMap((a) => a.soEx || []))], obs: r.obs, impresso: !!impresso, encaixe: ehProt(r) ? (r.juntar || r.encaixe || "") : "" };
+  const o = { id: r.id, lab: r.lab, data: r.data, origem: r.origem, vetId: r.vetId, animais: r.animais.map((a) => { const b = Object.assign({}, a); delete b.novo; delete b.aberto; return b; }), exames: r.exames.length ? r.exames : [...new Set(r.animais.flatMap((a) => a.soEx || []))], obs: r.obs, impresso: !!impresso, encaixe: ehProt(r) ? (r.juntar || r.encaixe || "") : "", prioridade: ehProt(r) ? prioL(r).join(",") : "" };
   const s = await req("reqSalvar", o);
   const i = estado.lista.findIndex((x) => x.id === s.id); if (i >= 0) estado.lista[i] = s; else estado.lista.push(s);
-  r.id = s.id; r.impressoEm = s.impressoEm; r.impressoPor = s.impressoPor; r.animais.forEach((a) => delete a.novo); marcarSujo(false);
+  r.id = s.id; r.impressoEm = s.impressoEm; r.impressoPor = s.impressoPor; r.prioridade = s.prioridade || ""; r.animais.forEach((a) => delete a.novo); marcarSujo(false);
   return s;
 }
 async function baixar(imp, a5) {
   const r = estado.r, st = $("#st"), erro = validar(r); if (erro) { st.className = "st erro"; st.textContent = erro; return; }
   st.className = "st"; st.textContent = "Gerando o PDF…";
   try {
-    const prot = ehProt(r); if (prot) imp = true;
+    const prot = ehProt(r);
     // A5: só o conteúdo, na posição do timbrado atual reduzido ao A5 (o papel A5 já vem timbrado; timbrado no arquivo só no PDF digital)
     const ymax0 = PG.YMAX;
     let pags; try { pags = paginasReq(r, true); } finally { PG.YMAX = ymax0; }
-    const bytes = await gerarPDF(imp && !prot ? emCinza(pags) : pags, !imp, (prot ? "Protocolo de envio de amostras " : "Requisição de exames ") + LABS[r.lab].nome + " " + br(r.data), a5 ? { W: PG.W, H: PG.H, escala: 0.70711 } : { W: PG.W, H: PG.H });
+    // protocolo do TECSA: PDF digital na cor do papel azul em que é impresso (Plínio, 12/12/2026), sem timbrado
+    if (prot && !imp) pags = pags.map((p) => [E.ret(0, 0, PG.W, PG.H, { f: "#DDEDF8" })].concat(p));
+    const bytes = await gerarPDF(imp && !prot ? emCinza(pags) : pags, !imp && !prot, (prot ? "Protocolo de envio de amostras " : "Requisição de exames ") + LABS[r.lab].nome + " " + br(r.data), a5 ? { W: PG.W, H: PG.H, escala: 0.70711 } : { W: PG.W, H: PG.H });
     const nome = (prot ? "Protocolo " : "Requisição ") + LABS[r.lab].nome + " " + br(r.data).replace(/\//g, "-") + (a5 ? " A5" : imp && !prot ? " impressão" : "") + ".pdf";
     await salvar(imp);
     if (imp) { try { await ponte("imprimirPdf", nome, b64De(bytes)); } catch (_) { await ponte("baixar", nome, b64De(bytes)); } } else await ponte("baixar", nome, b64De(bytes));
-    st.textContent = a5 ? "Pronta em A5. Imprima no papel timbrado A5, com A5 escolhido como papel na impressora e escala 100% (tamanho real), sem ajustar à página." : ehProt(r) ? "Pronto. Imprima no papel azul, em preto e branco." : imp ? "Pronta. Imprima no papel timbrado, em preto e branco." : "PDF digital pronto.";
+    st.textContent = a5 ? "Pronta em A5. Imprima no papel timbrado A5, com A5 escolhido como papel na impressora e escala 100% (tamanho real), sem ajustar à página." : ehProt(r) ? (!imp ? "PDF digital pronto, na cor do papel azul." : prioL(r).length ? "Pronto. Imprima no papel azul, em cores, para a PRIORIDADE sair em vermelho." : "Pronto. Imprima no papel azul, em preto e branco.") : imp ? "Pronta. Imprima no papel timbrado, em preto e branco." : "PDF digital pronto.";
     const t = $(".topo-ed .nota"); if (t && r.impressoEm) t.textContent = "Impressa em " + br(r.impressoEm) + " às " + r.impressoEm.slice(11, 16);
   } catch (e) { st.className = "st erro"; st.textContent = "Não consegui gerar. " + (e.message || e); }
 }
@@ -895,6 +908,7 @@ function ligar() {
     if (a === "soex") { const an = r.animais[+b.dataset.i]; if (!an) return; if (soEx(an)) delete an.soEx; else an.soEx = []; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "encaixe") { r.encaixe = b.dataset.v; r.juntar = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "prioridade") { const P = prioL(r), n = b.dataset.v; r.prioridade = (P.includes(n) ? P.filter((x) => x !== n) : P.concat([n])).join(","); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "juntar") { r.juntar = b.dataset.v; r.encaixe = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "add-novo") { r.animais.push(cabVazio()); marcarSujo(true); telaEditor(); const d = document.querySelectorAll(".an")[r.animais.length - 1]; if (d) { d.scrollIntoView({ block: "center" }); const n = d.querySelector('[data-f="nome"]'); if (n) n.focus(); } return; }
     if (a === "tira") { r.animais.splice(+b.dataset.v, 1); marcarSujo(true); return telaEditor(); }
