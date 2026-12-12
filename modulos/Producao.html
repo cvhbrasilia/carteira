@@ -1284,7 +1284,7 @@ async function dadosEntrega(r) {
     envio: (r.unidades || []).map((id) => { const u = S.uni.find((x) => x.id === id); if (!u) return id; const t = [etqTipo(doadorDe(u).tipoSanguineo), etqDal(doadorDe(u).dal)].filter(Boolean).join(" · "); return (NOME_ETQ[u.componente] || u.componente) + (u.volume_ml != null ? " " + fmt(u.volume_ml) + " mL" : "") + (t ? " · " + t : ""); }).join(" + "),
     qr: mapa ? await qrHtml(mapa) : "", qrRot: "Leia para abrir no mapa",
     // código de barras da caixa em toda entrega: a Intensivet lê no app ao receber, e o mesmo código serve para outros hospitais no futuro
-    ...(!r.soBolsa ? { barra: barrasEtq(qrCaixa(r), 26, 2), barraRot: "CAIXA " + qrCaixa(r), barraNota: /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? "ler no app da Intensivet ao receber" : "ler ao receber" } : {}) };
+    ...(!r.soBolsa ? { barra: barrasEtq(qrCaixa(r), 34, 3), barraRot: "CAIXA " + qrCaixa(r), barraNota: /intensivet/i.test(String((cli && cli.nome) || at.destino || r.destino || "")) ? "ler no app da Intensivet ao receber" : "ler ao receber" } : {}) };
 }
 function blocoEntrega(r) {
   return '<div class="cx" style="margin-top:12px"><h2>Etiqueta de entrega da caixa ' + esc(r.id) + ' (Brother 62 mm × 120 mm)</h2><div id="entPrev"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>Quantidade</span>' + qtdHtml("entQtd", 1) + '</div><button class="btn peq" data-a="entImp" data-v="' + esc(r.id) + '">Imprimir na Brother</button></div></div></div><p><small>Na janela de impressão, escolha a Brother, papel 62mm (contínuo, comprimento 120 mm no driver da Brother), margens Nenhuma. O QR abre o endereço no mapa do motoboy; o código de barras é o da caixa, lido ao receber.</small></p></div>';
@@ -1762,13 +1762,13 @@ function passosEmb(u, r, at) {
   // o que já foi feito fica guardado na caixa (servidor): ao voltar, em qualquer aparelho, continua de onde parou
   const G = (r.dados || {}).emb || {};
   const M = S.emb = S.emb && S.emb.rem === r.id ? S.emb : { rem: r.id, uni: u.id, at: at.id || "", bolsa: !!G.bolsa, caixa: !!G.caixa, foto: G.foto ? "salva" : "", via: G.via || (at.modalidade === "uber" ? "uber" : "motoboy"), link: G.link || "" };
-  const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "", dig = '<input type="text" class="embDig" placeholder="digite o código" autocomplete="off">';
+  const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "", dig = '<input type="text" class="embDig" placeholder="digite o código" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">', digCx = '<input type="text" class="embDig" placeholder="ou digite só ' + esc(r.id) + '" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">';
   const passo = (t, feito, acoes, nota, um) => '<div class="emb-p"><b>' + t + ok(feito) + "</b>" + (acoes ? '<div class="emb-a"' + (um ? ' style="grid-template-columns:1fr"' : "") + ">" + acoes + "</div>" : "<span></span>") + (nota ? "<small>" + nota + "</small>" : "") + "</div>";
   // sem tela de leitor: câmera ou código digitado; o leitor de código de barras funciona em qualquer momento
   return '<p><b>Caixa ' + esc(r.id) + "</b> criada para este atendimento. Etiquetas abaixo.</p>" +
     passo("1. Ler a etiqueta da bolsa " + esc(u.id), M.bolsa, M.bolsa ? "" : '<button class="btn peq sec" data-a="camera">Ler com a câmera</button>' + dig, M.bolsa ? "" : "ou passe no leitor") +
     passo("2. Foto da bolsa com a etiqueta", M.foto, '<button class="btn peq sec" data-a="embFoto">' + (M.foto ? "Tirar outra" : "Tirar a foto") + "</button>", "", true) +
-    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + dig, M.caixa ? "" : "ou passe no leitor") +
+    passo("3. Ler o código de barras da caixa " + esc(r.id), M.caixa, M.caixa ? "" : '<button class="btn peq sec" data-a="camera" data-v="caixa">Ler com a câmera</button>' + digCx, M.caixa ? "" : "ou passe no leitor") +
     '<div class="emb-p"><b>4. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
     (etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" :
@@ -1983,6 +1983,8 @@ document.addEventListener("keydown", (e) => {
 // sem leitor e sem câmera: o código digitado passa pela mesma conferência
 // no celular o "ir" do teclado não tira o foco do campo: o Enter também confere o código digitado
 document.addEventListener("keydown", (e) => { const i = e.target; if (e.key === "Enter" && i && i.classList && i.classList.contains("embDig") && i.value.trim()) { e.preventDefault(); const v = i.value; i.value = ""; i.blur(); lido(v); } });
+// número da caixa digitado: confere assim que as 6 letras e números batem, sem precisar tocar em "ir"
+document.addEventListener("input", (e) => { const i = e.target; if (!i || !i.classList || !i.classList.contains("embDig") || !S.emb) return; const nz = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1").replace(/G/g, "6").replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2"); if (nz(i.value) && nz(i.value) === nz(S.emb.rem)) { const v = i.value; i.value = ""; i.blur(); lido(v); } });
 document.addEventListener("change", (e) => { const i = e.target; if (i && i.classList && i.classList.contains("embDig") && i.value.trim()) lido(i.value);
   if (i && i.id === "embUber" && S.emb) { S.emb.link = i.value; embGuardar({ link: i.value }); } });
 function lido(txt) {
