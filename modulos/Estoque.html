@@ -818,7 +818,7 @@ function fwPintar() {
       '<label>Observação (opcional)</label><input type="text" id="fwObs">' +
       '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Cancelar</button><button class="btn" data-a="fwProduzir">Produzir</button></div>'; }
   else if (F.passo === 5 && F.aliq && (F.etqIds || []).length > 2) { const L = F.etqIds || [], mae = L[L.length - 1];
-    h = F.res.replace("%%ETQ%%", '<div class="cx" style="margin-top:12px"><h2>Etiquetas</h2><p class="nota">Uma bolsa de cada vez. Escolha a bolsa, confira a prévia e imprima.</p><div class="bts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+    h = F.res.replace("%%AHIM%%", fwAhimHtml()).replace("%%ETQ%%", '<div class="cx" style="margin-top:12px"><h2>Etiquetas</h2><p class="nota">Uma bolsa de cada vez. Escolha a bolsa, confira a prévia e imprima.</p><div class="bts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
       L.map((id, i) => '<button class="btn' + (F.etq === id ? "" : " sec") + '" style="width:100%;min-width:0" data-a="fwEtq" data-v="' + esc(id) + '">' + esc(id === mae ? "Bolsa mãe" : "Bolsinha " + (F.aliq.ids.indexOf(id) + 1)) + "</button>").join("") + "</div></div>" + escolherEtiqueta([F.etq], "zg")); }
   else if (F.passo === 5) { const [fr, mae] = F.etqIds || [];
     h = F.res.replace("%%ETQ%%", '<div class="cx" style="margin-top:12px"><h2>Etiquetas</h2><p class="nota">Uma bolsa de cada vez. Escolha a bolsa, confira a prévia e imprima.</p><div class="bts igual">' +
@@ -845,6 +845,11 @@ function fwAliqHtml(u) {
     '<label>Observação (opcional)</label><input type="text" id="fwObs">' +
     '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="fwSair">Cancelar</button><button class="btn" data-a="fwProduzir">Produzir as bolsinhas</button></div>';
   return h;
+}
+function fwAhimHtml() {
+  const F = S.fw || {}; if (!F.at || !F.ahimTxt || F.ahimResp === "nao") return "";
+  if (F.ahimResp === "sim") return '<div class="cx" style="background:#E3F1E4;margin-bottom:10px"><b>Observações do CVH trocadas ✓</b><br><small>A requisição já mostra a orientação da transfusão em doses.</small></div>';
+  return '<div class="cx" style="margin-bottom:10px"><h3>Suspeita de AHIM?</h3><p class="nota" style="margin:0 0 8px">Trocar as observações do CVH da requisição por esta orientação (dá para editar depois no atendimento):</p><p style="white-space:pre-line;font-size:14px;margin:0 0 10px">' + esc(F.ahimTxt) + '</p><div class="bts igual"><button class="btn sec" data-a="fwAhim" data-v="nao">Não</button><button class="btn" data-a="fwAhim" data-v="sim">Sim, trocar a mensagem</button></div></div>';
 }
 async function fwPreNumeros() {
   const F = S.fw; if (!F || !F.aliq) return []; const n = F.aliq.n - F.aliq.ids.length;
@@ -931,6 +936,8 @@ async function fwAcao(a, v) {
   if (a === "fwTOk") { const cod = fwTransfCod(($("#fwTCod") || {}).value), seg = fwSegValor();
     if (!cod) return toast("Leia o código de barras da bolsa de transferência."); if (!seg) return toast("Digite o número do segmento.");
     F.transf = { codigo: cod.slice(0, 80), segmento: seg.slice(0, 30) }; F.passo = 4; return fwPintar(); }
+  if (a === "fwAhim") { if (v === "sim") { try { await est("estAtObsCvh", F.at.atendimento, { texto: F.ahimTxt }); } catch (e) { return toast(e.message || String(e), 7000); } }
+    F.ahimResp = v === "sim" ? "sim" : "nao"; fwPintar(); if (F.etq) setTimeout(() => previaEtiqueta(F.etq, "zg"), 50); return; }
   if (a === "fwPreEtq" && F.aliq) { const u = S.uni.find((x) => x.id === F.mae); if (!u) return; const b = document.querySelector('[data-a="fwPreEtq"]'); if (b) b.disabled = true;
     try { const L = await fwPreNumeros(); if (!L.length) return toast("Não consegui buscar os números das frações.", 6000); const k0 = F.aliq.ids.length, tot = k0 + L.length;
       await imprimirZebra(L.map((id, i) => ["pequena", zplFracao(id, k0 + i + 1, tot, u.id), 1, "fração " + id])); } finally { if (b) b.disabled = false; } return; }
@@ -947,8 +954,11 @@ async function fwAcao(a, v) {
     const prev = (F.aliq.prox || []).slice(0, r.filhas.length), dif = prev.length && r.filhas.some((x, i) => x.id !== prev[i]);
     if (dif) toast("Atenção: os números das frações mudaram depois das etiquetas pequenas (" + r.filhas.map((x) => x.id).join(", ") + "). Confira antes de colar as etiquetas grandes.", 12000);
     F.aliq.ids = F.aliq.ids.concat(r.filhas.map((x) => x.id)); F.aliq.n = F.aliq.ids.length; fwAliqGuardar(F);
+    // suspeita de AHIM (Plínio, 12/12/2026): pergunta se troca as observações do CVH da requisição pela orientação da transfusão em doses
+    { const vs = r.filhas.map((x) => +x.volume_ml || 0), tt = Math.round(vs.reduce((a2, b2) => a2 + b2, 0)), md = Math.round(tt / (vs.length || 1));
+      F.ahimTxt = "O CH de " + tt + " mL foi fracionado em " + vs.length + " alíquotas de aprox. " + md + " mL cada, pra transfusão em doses.\n\nTransfundir uma alíquota por vez e monitorar o paciente. Assim que ele apresentar melhora do quadro, as próximas doses devem ser suspensas.\n\nSe não houver melhora após a primeira dose, ou se o paciente voltar a piorar horas depois, repetir a dose.\n\nEsse esquema deve ser repetido até a imunossupressão fazer efeito e o quadro estabilizar."; F.ahimResp = F.at ? "" : "nao"; }
     F.res = (F.at ? '<div class="cx" style="background:#E3F1E4;margin-bottom:10px"><b>Alicotagem concluída: ' + F.aliq.n + " bolsinhas reservadas para o atendimento " + esc(F.at.atendimento) + '.</b><div class="bts"><button class="btn peq" data-a="voltarAt" data-v="' + esc(F.at.atendimento) + '">Voltar ao atendimento</button></div></div>' : "") +
-      '<div class="cx" style="background:#E3F1E4"><b>' + F.aliq.n + " bolsinhas</b><br><small>" + r.filhas.map((x) => esc(x.id) + " · " + fmt(x.volume_ml, 1) + " mL").join("<br>") + "</small><br><small>Bolsa mãe " + esc(u.id) + " com " + fmt(r.mae.volume_ml, 1) + " mL" + (r.mae.situacao === "utilizada" ? ", vazia, saiu do estoque" : ", de volta ao estoque") + " · diferença " + fmt(r.conciliacao.diferenca, 1) + " mL" + (F.transf ? " · transferência " + esc(F.transf.codigo) + ", segmento " + esc(F.transf.segmento) : "") + "</small></div>" + "%%ETQ%%" +
+      "%%AHIM%%" + '<div class="cx" style="background:#E3F1E4"><b>' + F.aliq.n + " bolsinhas</b><br><small>" + r.filhas.map((x) => esc(x.id) + " · " + fmt(x.volume_ml, 1) + " mL").join("<br>") + "</small><br><small>Bolsa mãe " + esc(u.id) + " com " + fmt(r.mae.volume_ml, 1) + " mL" + (r.mae.situacao === "utilizada" ? ", vazia, saiu do estoque" : ", de volta ao estoque") + " · diferença " + fmt(r.conciliacao.diferenca, 1) + " mL" + (F.transf ? " · transferência " + esc(F.transf.codigo) + ", segmento " + esc(F.transf.segmento) : "") + "</small></div>" + "%%ETQ%%" +
       '<div class="bts" style="margin-top:12px;grid-template-columns:1fr"><button class="btn sec" data-a="fwSair">Fechar</button></div>';
     F.etqIds = r.filhas.map((x) => x.id).concat([u.id]); F.etq = r.filhas[0].id; F.passo = 5; fwPintar(); setTimeout(() => previaEtiqueta(F.etq, "zg"), 50); return; }
   if (a === "fwProduzir") { const u = S.uni.find((x) => x.id === F.mae); if (!u) return;
