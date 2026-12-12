@@ -599,8 +599,10 @@ function cardAnimal(a, i, y, r) {
   }
   return { el, h: CARD_H };
 }
-function blocoAssinatura(r, y) {
-  const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, el = [], bw = 300, bx = PGX + PGW - bw, h = 70, sz = 52;
+// o: { esq, dir } margens da folha (o protocolo do TECSA usa margens próprias)
+function blocoAssinatura(r, y, o = {}) {
+  const esq = o.esq != null ? o.esq : PGX, dir = o.dir != null ? o.dir : PGX + PGW;
+  const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, el = [], bw = 300, bx = dir - bw, h = 70, sz = 52;
   const q = r.impressoEm || "", quando = q ? br(q) + " às " + q.slice(11, 16) : (() => { const d = new Date(); return br(hojeISO()) + " às " + p2(d.getHours()) + ":" + p2(d.getMinutes()); })();
   el.push(E.selo(bx, y, bw, h, { s: COR.BEGE, lw: 0.8, r: 8 }));
   el.push(E.img("selo", bx + 9, y + (h - sz) / 2, sz, sz));
@@ -612,7 +614,7 @@ function blocoAssinatura(r, y) {
   // rubrica em cima do CRMV inteiro, sem encostar no nome
   { const c0 = tx + largura(pre, 8.5), c1 = tx + largura(pre + crmv, 8.5), cx = (c0 + c1) / 2, meia = Math.max(14, Math.min(42, cx - (tx + largura(v.nome || "", 12, true) + 5), bx + bw - 8 - cx)); el.push(...rubricaEls(v.rubrica, cx - meia, y + 8, meia * 2, 40, "#1A2A9C")); }
   el.push(T(tx, y + 60, quando, 8, { c: COR.MARROM2 }));
-  el.push(T(PGX, y + h - 4, "Lauro de Freitas, " + br(q || hojeISO()) + ".", 8.5, { c: COR.TXT2 }));
+  el.push(T(esq, y + h - 4, "Lauro de Freitas, " + br(q || hojeISO()) + ".", 8.5, { c: COR.TXT2 }));
   return { el, h };
 }
 // ---------- protocolo de envio de amostras (TECSA), em preto e branco para o papel azul ----------
@@ -660,14 +662,20 @@ function buscaDe(r) {
 }
 function amostrasDaBusca(B) {
   const hj = hojeISO(), ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(B.de || "") && (B.modo === "dia" ? d === B.de : d >= B.de && d <= hj);
-  return DOACOES.filter((d) => String(d.numero || "").trim() && ok(d.data)).map((d) => ({ numero: String(d.numero).trim(), dataColeta: d.data, d })).sort(ordemColeta);
+  const L = DOACOES.filter((d) => String(d.numero || "").trim() && ok(d.data)).map((d) => ({ numero: String(d.numero).trim(), dataColeta: d.data, d }));
+  // amostra que está numa ficha do dia (de qualquer laboratório) e ainda não está nas doações (ex.: ficha de doação ainda não feita)
+  for (const f of estado.lista) { const m = /^[a-z]+:(\d{4}-\d{2}-\d{2})$/.exec(f.origem || ""); if (!m || !ok(m[1])) continue;
+    for (const a of f.animais || []) { const n = String(a.numero || "").trim(); if (n && !L.some((x) => x.numero === n)) L.push({ numero: n, dataColeta: m[1], ficha: a }); } }
+  return L.sort(ordemColeta);
 }
 // a amostra entra com o que já estava na ficha do dia (exame a mais, observação); sem a ficha, com o cadastro do animal
 function entradaAmostra(x, lab) {
   const f = estado.lista.find((y) => y.origem === origemDia(lab) + x.dataColeta), j = f && (f.animais || []).find((a) => String(a.numero || "").trim() === x.numero);
   if (j) return Object.assign(JSON.parse(JSON.stringify(j)), { dataColeta: x.dataColeta });
-  const an = x.d && animalDe(x.d.animalId); if (!an) return null;
-  return Object.assign(cabAnimal(an, x.dataColeta, x.numero), { etq: x.d.etq || "", obs: "", dataColeta: x.dataColeta });
+  const an = animalDe(x.d ? x.d.animalId : (x.ficha || {}).animalId);
+  if (an) return Object.assign(cabAnimal(an, x.dataColeta, x.numero), { etq: (x.d && x.d.etq) || (x.ficha || {}).etq || "", obs: "", dataColeta: x.dataColeta });
+  if (x.ficha) { const c = JSON.parse(JSON.stringify(x.ficha)); delete c.soEx; delete c.cito; return Object.assign(c, { obs: "", dataColeta: x.dataColeta }); }
+  return null;
 }
 // o alvo da pesquisa: na lista, a pesquisa da tela; no editor, a ficha aberta
 function alvoBusca() {
@@ -675,7 +683,7 @@ function alvoBusca() {
   const r = estado.r; return { B: buscaDe(r), lab: r.lab, sel: r.animais.map((a) => String(a.numero || "").trim()).filter(Boolean), prio: prioL(r), r };
 }
 function blocoBusca() {
-  const A = alvoBusca(), L = amostrasDaBusca(A.B), nome = (x) => ((x.d && animalDe(x.d.animalId)) || {}).nome || "";
+  const A = alvoBusca(), L = amostrasDaBusca(A.B), nome = (x) => ((x.d && animalDe(x.d.animalId)) || {}).nome || (x.ficha || {}).nome || "";
   const fora = A.sel.filter((n) => !L.some((x) => x.numero === n));
   return `<div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" data-a="bs-modo" data-v="apartir" aria-pressed="${A.B.modo === "apartir"}">A partir de</button><button type="button" data-a="bs-modo" data-v="dia" aria-pressed="${A.B.modo === "dia"}">Só da data</button></div>
     <label style="margin-top:8px;display:block">${A.B.modo === "dia" ? "Data" : "A partir de (até hoje)"}<input type="date" data-busca="de" value="${esc(A.B.de || "")}"></label>
@@ -724,11 +732,36 @@ function clarear(els) {
   const c = (h) => h ? (h === "#EDEDED" || h === "#F2F2F2" ? "#F8F8F8" : "#CFCFCF") : h;
   return els.map((e) => { const o = Object.assign({}, e); if (o.k === "i") return null; if (o.f) o.f = c(o.f); if (o.s) o.s = c(o.s); if (o.segs) o.segs = o.segs.map((g) => Object.assign({}, g, { c: "#BDBDBD" })); return o; }).filter(Boolean);
 }
+// tabela do protocolo por datas: 5 linhas, em cada uma duas amostras com etiqueta, espécie e observação; na ordem de coleta, da esquerda para a direita
+function tabelaCompacta(el, r, r0, pg, y, K, lw) {
+  const meia = PRW / 2, wE = 112, wS = 64, wO = meia - wE - wS, hT = 20, yRod = PG.H - 80 - 82, LIN = 5, hL = Math.floor((yRod - 8 - y - hT) / LIN), VM = "#D40000";
+  for (const h of [0, 1]) { const x0 = PRX + h * meia;
+    el.push(E.ret(x0, y, meia, hT, { s: K, lw, f: "#EDEDED" }), E.lin(x0 + wE, y, x0 + wE, y + hT, { s: K, lw }), E.lin(x0 + wE + wS, y, x0 + wE + wS, y + hT, { s: K, lw }));
+    el.push(T(x0 + wE / 2, y + 13.5, "ETIQUETA", 8, { b: true, c: K, a: "m" }), T(x0 + wE + wS / 2, y + 13.5, "ESPÉCIE", 8, { b: true, c: K, a: "m" }), T(x0 + wE + wS + wO / 2, y + 13.5, "OBSERVAÇÕES", 8, { b: true, c: K, a: "m" })); }
+  y += hT;
+  for (let k = 0; k < LIN; k++) for (const h of [0, 1]) {
+    const a = r.animais[pg * 10 + k * 2 + h] || null, x0 = PRX + h * meia, yy = y + k * hL;
+    el.push(E.ret(x0, yy, meia, hL, { s: K, lw }), E.lin(x0 + wE, yy, x0 + wE, yy + hL, { s: K, lw }), E.lin(x0 + wE + wS, yy, x0 + wE + wS, yy + hL, { s: K, lw }));
+    if (a) el.push(...etiquetaEl(a, x0 + 5, yy + 6, wE - 10, hL - 12));
+    const gato = a ? ehGato(a.especie) : null;
+    el.push(...caixaEsp(x0 + wE + 6, yy + hL / 2 - 16, "Canino", a && !gato), ...caixaEsp(x0 + wE + 6, yy + hL / 2 + 5, "Felino", a && gato));
+    if (!a) continue;
+    const ob = String(a.obs || "").trim(), ox = x0 + wE + wS + 6, ce = String(a.codExame || "").trim(), lh = 10.5, max = wO - 10;
+    const pr = prioL(r0).includes(String(a.numero || "").trim()), L = [];
+    if (pr && !/prioridade/i.test(ob)) L.push([seg("PRIORIDADE", 9.5, { b: true, c: VM })]);
+    if (ce) { L.push([seg("Acrescentar exame:", 8, { b: true, c: K })]); quebrar("Cód. " + ce, 8, false, max).forEach((l) => L.push([seg(l, 8, { c: K })])); }
+    quebrar(ob, 8.5, false, max).forEach((l) => L.push(/prioridade/i.test(l) ? l.split(/(prioridade)/i).filter(Boolean).map((p) => /^prioridade$/i.test(p) ? seg(p, 8.5, { b: true, c: VM }) : seg(p, 8.5, { c: K })) : [seg(l, 8.5, { c: K })]));
+    L.slice(0, Math.floor((hL - 8) / lh)).forEach((sg, j) => el.push(E.txt(ox, yy + 14 + j * lh, sg)));
+  }
+  return y + LIN * hL + 8;
+}
 function paginasTecsa(r0, imprimir) {
   const enc = encaixeDe(r0), occ = enc ? enc.occ : 0;
   // com encaixe, a folha é a da ficha anterior (data, médico veterinário e as coletas já impressas) e as coletas novas entram nas linhas livres
   const jn = !enc && juntarDe(r0), r = enc ? Object.assign({}, enc.x, { animais: enc.todos.slice(enc.todos.length - occ).concat(r0.animais) }) : jn ? Object.assign({}, r0, { animais: jn.todos.concat(r0.animais) }) : r0;
-  const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, pags = [], n = enc ? enc.todos.length : r.animais.length, tP = enc ? 1 : Math.max(1, Math.ceil(n / PR_LINHAS)), K = "#000000", lw = 0.9;
+  // protocolo montado pela pesquisa por datas: etiquetas menores, duas amostras por linha, até 10 por folha (Plínio, 12/12/2026)
+  const comp = ehSel(r0), POR = comp ? 10 : PR_LINHAS;
+  const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, pags = [], n = enc ? enc.todos.length : r.animais.length, tP = enc ? 1 : Math.max(1, Math.ceil(n / POR)), K = "#000000", lw = 0.9;
   for (let pg = 0; pg < tP; pg++) {
     const el = [], nv = []; let y = 36;
     // cabeçalho: logo da DEA+, título e laboratório
@@ -752,6 +785,7 @@ function paginasTecsa(r0, imprimir) {
     el.push(E.ret(PRX, y, PRW, 30, { s: K, lw }), E.txt(PRX + 7, y + 18.5, [seg("Cód. exame:   ", 9.5, { b: true, c: K }), seg("Felino: ", 9.5, { b: true, c: K }), seg("PSB fiv/felv/myc/bart", 9.5, { c: K }), seg("        Canino: ", 9.5, { b: true, c: K }), seg("PSB ehr/bab/ana/myc/leish/diro", 9.5, { c: K })]));
     y += 38;
     // tabela: etiqueta, espécie e observações de cada coleta
+    if (comp) { y = tabelaCompacta(el, r, r0, pg, y, K, lw); } else {
     const wE = 200, wS = 92, wO = PRW - wE - wS, hT = 22, yRod = PG.H - 80, hL = Math.floor((yRod - 8 - y - hT) / PR_LINHAS);
     el.push(E.ret(PRX, y, PRW, hT, { s: K, lw, f: "#EDEDED" }), E.lin(PRX + wE, y, PRX + wE, y + hT, { s: K, lw }), E.lin(PRX + wE + wS, y, PRX + wE + wS, y + hT, { s: K, lw }));
     el.push(T(PRX + wE / 2, y + 14.5, "ETIQUETA (CÓDIGO DO DOADOR)", 8.5, { b: true, c: K, a: "m" }), T(PRX + wE + wS / 2, y + 14.5, "ESPÉCIE", 8.5, { b: true, c: K, a: "m" }), T(PRX + wE + wS + wO / 2, y + 14.5, "OBSERVAÇÕES", 8.5, { b: true, c: K, a: "m" }));
@@ -780,12 +814,14 @@ function paginasTecsa(r0, imprimir) {
         quebrar(ob, 10, false, wO - 18).slice(0, Math.max(0, Math.floor((hL - 12) / 12.5) - Lc.length - Lp)).forEach((l, j) => el.push(/prioridade/i.test(l) ? E.txt(ox, yy + 17 + (j + Lc.length + Lp) * 12.5, l.split(/(prioridade)/i).filter(Boolean).map((p) => /^prioridade$/i.test(p) ? seg(p, 10, { b: true, c: VM }) : seg(p, 10, { c: K }))) : T(ox, yy + 17 + (j + Lc.length + Lp) * 12.5, l, 10, { c: K })));
       }
     }
-    y += PR_LINHAS * hL + 8;
+    y += PR_LINHAS * hL + 8; }
     // rodapé: quem preencheu e o total
     const wA = PRW * 0.3, wB = PRW * 0.3, wC = PRW * 0.25, wD = PRW - wA - wB - wC;
     el.push(E.ret(PRX, y, PRW, 34, { s: K, lw: 1.2 }), E.lin(PRX + wA, y, PRX + wA, y + 34, { s: K, lw }), E.lin(PRX + wA + wB, y, PRX + wA + wB, y + 34, { s: K, lw }), E.lin(PRX + wA + wB + wC, y, PRX + wA + wB + wC, y + 34, { s: K, lw }));
     el.push(T(PRX + wA / 2, y + 21, "Responsável pelo preenchimento", 9, { b: true, c: K, a: "m" }), T(PRX + wA + wB / 2, y + 22, r.preenchido || CTX.usuario || "", 11, { b: true, c: K, a: "m" }));
     el.push(T(PRX + wA + wB + wC / 2, y + 21, "Total de amostras enviadas", 9, { b: true, c: K, a: "m" }), T(PRX + wA + wB + wC + wD / 2, y + 23, String(n).padStart(2, "0"), 14, { b: true, c: K, a: "m" }));
+    // protocolo por datas: assinatura eletrônica com a rubrica embaixo do rodapé (Plínio, 12/12/2026)
+    if (comp) el.push(...blocoAssinatura(r0, y + 34 + 12, { esq: PRX, dir: PRX + PRW }).el);
     pags.push(enc ? (imprimir ? nv : clarear(el).concat(nv)) : el);
   }
   return pags;
