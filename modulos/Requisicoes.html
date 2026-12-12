@@ -442,8 +442,11 @@ const cabVazio = () => ({ animalId: "", nome: "", numero: "", especie: "Canina",
 // no Pra hoje, a equipe responde se o doador vai para o Citopet; quem não vai fica fora da requisição do dia
 const foraCitopet = (data, aid) => ((estado.citopet || {})[data] || {})[aid] === "nao";
 const foraTecsa = (data, aid) => ((estado.tecsa || {})[data] || {})[aid] === "nao";
-const nForaDia = (data) => DOACOES.filter((d) => d.data === data && foraCitopet(data, d.animalId)).length;
-const doacoesDoDia = (data) => DOACOES.filter((d) => d.data === data && !foraCitopet(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
+// doação sem coleta (NC): só entra quando a equipe respondeu que a amostra vai para aquele laboratório mesmo assim
+const vaiSemColeta = (lab, data, aid) => { const v = ((estado[lab] || {})[data] || {})[aid]; return !!v && v !== "nao"; };
+const contaNoLab = (d, lab) => !d.nc || vaiSemColeta(lab, d.data, d.animalId);
+const nForaDia = (data) => DOACOES.filter((d) => d.data === data && !d.nc && foraCitopet(data, d.animalId)).length;
+const doacoesDoDia = (data) => DOACOES.filter((d) => d.data === data && contaNoLab(d, "citopet") && !foraCitopet(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
 // ---------- estado ----------
 const estado = { tela: "lista", lista: [], carregou: false, r: null, modo: "imp", citopet: {}, tecsa: {} };
@@ -454,7 +457,7 @@ function novaReq(o) {
 // protocolo do TECSA do dia: todas as coletas do dia (com ou sem Citopet), com a etiqueta e uma observação por coleta
 function tecsaDoDia(data) {
   const salva = estado.lista.find((r) => r.origem === "tecsa:" + data);
-  const animais = DOACOES.filter((d) => d.data === data && !foraTecsa(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean);
+  const animais = DOACOES.filter((d) => d.data === data && contaNoLab(d, "tecsa") && !foraTecsa(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean);
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId));
@@ -659,9 +662,9 @@ function buscaDe(r) {
   if (!r.busca) { const ds = (r.animais || []).map((a) => a.dataColeta).filter(Boolean).sort(); r.busca = { modo: "apartir", de: ds[0] || semanaAtras() }; }
   return r.busca;
 }
-function amostrasDaBusca(B) {
+function amostrasDaBusca(B, lab) {
   const hj = hojeISO(), ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(B.de || "") && (B.modo === "dia" ? d === B.de : d >= B.de && d <= hj);
-  const L = DOACOES.filter((d) => String(d.numero || "").trim() && ok(d.data)).map((d) => ({ numero: String(d.numero).trim(), dataColeta: d.data, d }));
+  const L = DOACOES.filter((d) => String(d.numero || "").trim() && ok(d.data) && contaNoLab(d, lab)).map((d) => ({ numero: String(d.numero).trim(), dataColeta: d.data, d }));
   // amostra que está numa ficha do dia (de qualquer laboratório) e ainda não está nas doações (ex.: ficha de doação ainda não feita)
   for (const f of estado.lista) { const m = /^[a-z]+:(\d{4}-\d{2}-\d{2})$/.exec(f.origem || ""); if (!m || !ok(m[1])) continue;
     for (const a of f.animais || []) { const n = String(a.numero || "").trim(); if (n && !L.some((x) => x.numero === n)) L.push({ numero: n, dataColeta: m[1], ficha: a }); } }
@@ -682,7 +685,7 @@ function alvoBusca() {
   const r = estado.r; return { B: buscaDe(r), lab: r.lab, sel: r.animais.map((a) => String(a.numero || "").trim()).filter(Boolean), prio: prioL(r), r };
 }
 function blocoBusca() {
-  const A = alvoBusca(), L = amostrasDaBusca(A.B), nome = (x) => ((x.d && animalDe(x.d.animalId)) || {}).nome || (x.ficha || {}).nome || "";
+  const A = alvoBusca(), L = amostrasDaBusca(A.B, A.lab), nome = (x) => ((x.d && animalDe(x.d.animalId)) || {}).nome || (x.ficha || {}).nome || "";
   const fora = A.sel.filter((n) => !L.some((x) => x.numero === n));
   return `<div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" data-a="bs-modo" data-v="apartir" aria-pressed="${A.B.modo === "apartir"}">A partir de</button><button type="button" data-a="bs-modo" data-v="dia" aria-pressed="${A.B.modo === "dia"}">Só da data</button></div>
     <label style="margin-top:8px;display:block">${A.B.modo === "dia" ? "Data" : "A partir de (até hoje)"}<input type="date" data-busca="de" value="${esc(A.B.de || "")}"></label>
@@ -696,14 +699,14 @@ function buscaToque(acao, n) {
   const A = alvoBusca();
   if (A.P) { const P = A.P; if (acao === "bs-am") { if (P.sel.includes(n)) { P.sel = P.sel.filter((x) => x !== n); P.prio = P.prio.filter((x) => x !== n); } else P.sel.push(n); }
     else { if (P.prio.includes(n)) P.prio = P.prio.filter((x) => x !== n); else { P.prio.push(n); if (!P.sel.includes(n)) P.sel.push(n); } } return true; }
-  const r = A.r, k = r.animais.findIndex((x) => String(x.numero || "").trim() === n), poe = () => { const x = amostrasDaBusca(A.B).find((y) => y.numero === n), e = x && entradaAmostra(x, r.lab); if (!e) { toast("Não achei o cadastro do animal desta amostra."); return false; } r.animais.push(e); r.animais.sort(ordemColeta); return true; };
+  const r = A.r, k = r.animais.findIndex((x) => String(x.numero || "").trim() === n), poe = () => { const x = amostrasDaBusca(A.B, A.lab).find((y) => y.numero === n), e = x && entradaAmostra(x, r.lab); if (!e) { toast("Não achei o cadastro do animal desta amostra."); return false; } r.animais.push(e); r.animais.sort(ordemColeta); return true; };
   if (acao === "bs-am") { if (k >= 0) { r.animais.splice(k, 1); r.prioridade = A.prio.filter((x) => x !== n).join(","); } else if (!poe()) return false; }
   else { if (A.prio.includes(n)) r.prioridade = A.prio.filter((x) => x !== n).join(","); else { if (k < 0 && !poe()) return false; r.prioridade = A.prio.concat([n]).join(","); } }
   marcarSujo(true); return true;
 }
 // monta a ficha do laboratório com as amostras escolhidas na pesquisa
 function montarDaPesquisa() {
-  const P = estado.pesq, L = amostrasDaBusca(P.busca), hj = hojeISO();
+  const P = estado.pesq, L = amostrasDaBusca(P.busca, P.lab), hj = hojeISO();
   const r = novaReq({ data: hj, origem: P.lab + "-sel:" + hj, lab: P.lab, exames: LABS[P.lab].rotina.slice(), animais: [] });
   r.busca = Object.assign({}, P.busca);
   for (const n of P.sel) { const x = L.find((y) => y.numero === n), e = x && entradaAmostra(x, P.lab); if (e) r.animais.push(e); }
@@ -863,7 +866,7 @@ function emCinza(pags) {
 function telaLista() {
   estado.tela = "lista"; estado.r = null; marcarSujo(false);
   // as coletas entram na lista a partir do início do módulo (25/11/2026); as anteriores não aparecem
-  const dias = [...new Set(DOACOES.map((d) => d.data).filter((d) => d >= INICIO_REQ))].sort().reverse();
+  const dias = [...new Set(DOACOES.filter((d) => contaNoLab(d, "citopet") || contaNoLab(d, "tecsa")).map((d) => d.data).filter((d) => d >= INICIO_REQ))].sort().reverse();
   const outras = estado.lista.filter((r) => !/^(doacao|tecsa):/.test(r.origem || "")).sort((a, b) => (b.data + b.atualizadoEm).localeCompare(a.data + a.atualizadoEm));
   const situ = (s, nNovos) => s ? (s.impressoEm ? `<span class="ok">Impressa${s.impressoPor ? " por " + esc(String(s.impressoPor).split(" ")[0]) : ""} em ${br(s.impressoEm)} às ${s.impressoEm.slice(11, 16)}</span>` : `<span class="pend">Salva, ainda não impressa</span>`) + (nNovos ? ` <span class="novo">${nNovos === 1 ? "1 coleta nova" : nNovos + " coletas novas"} depois disso</span>` : "") : `<span class="pend">Pronta para imprimir</span>`;
   $("#app").innerHTML = `<div class="lista">
