@@ -1,4 +1,4 @@
-// Painel CVH · service worker: só notificações (não guarda páginas em cache, para nunca mostrar versão velha)
+// Painel DEA+ · service worker: só notificações (não guarda páginas em cache, para nunca mostrar versão velha)
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
@@ -40,7 +40,7 @@ self.addEventListener('notificationclick', (e) => {
 });
 
 // Compartilhar do Android (painel instalado pelo Chrome): o PDF ou a foto do WhatsApp chega aqui, fica guardado no aparelho
-// e o painel abre e manda para a caixa "Enviar ao CVH" da pessoa, a mesma do Atalho do iPhone
+// e o painel abre e manda para a caixa "Enviar à DEA+" da pessoa, a mesma do Atalho do iPhone
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'POST' || !/\/compartilhar$/.test(u.pathname)) return;
