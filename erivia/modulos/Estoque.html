@@ -780,13 +780,17 @@ const campoLeitura = (id, v, ph, alvo) => '<div style="display:flex;gap:8px;alig
 // fracionamento guiado (Produção): bolsa mãe pelo código de barras, bolsa de transferência com o código e o segmento,
 // peso-alvo na balança pelo volume pedido e o volume que deu na pesagem
 // rascunho do fracionamento: cada passo e cada campo ficam guardados no aparelho; se a tela fechar ou der erro, continua de onde parou
-const FW_CAMPOS = ["fwTCod", "fwSeg", "fwTM", "fwPI", "fwA", "fwTT", "fwP", "fwPF", "fwObs"];
+const FW_CAMPOS = ["fwTCod", "fwSegL", "fwSegN", "fwTM", "fwPI", "fwA", "fwTT", "fwP", "fwPF", "fwObs"];
 function fwGuardar() { const F = S.fw; if (!F || F.passo === 5 || !F.mae) return; const c = Object.assign({}, F.campos || {}); FW_CAMPOS.forEach((id) => { const e = $("#" + id); if (e) c[id] = e.value; }); F.campos = c;
   try { localStorage.setItem("cvh_fw", JSON.stringify({ mae: F.mae, passo: F.passo, transf: F.transf, at: F.at, aliq: F.aliq || null, campos: c, em: Date.now() })); } catch (e) {} }
 // alicotagem em andamento (Plínio, 12/12/2026): fica guardada por bolsa mãe até a última bolsinha, mesmo fechando a tela entre uma e outra
 function fwAliqDe(mae) { try { const r = JSON.parse(localStorage.getItem("cvh_fw_aliq") || "null"); if (r && r.mae === mae && r.ids && r.ids.length < r.n && Date.now() - r.em < 48 * 36e5) return r; } catch (e) {} return null; }
 function fwAliqGuardar(F) { try { if (F.aliq && F.aliq.ids.length < F.aliq.n) localStorage.setItem("cvh_fw_aliq", JSON.stringify({ mae: F.mae, n: F.aliq.n, ids: F.aliq.ids, transf: F.transf, at: F.at, em: Date.now() })); else localStorage.removeItem("cvh_fw_aliq"); } catch (e) {} }
 function fwAliqRetomar(F) { const A = F.mae && !F.aliq ? fwAliqDe(F.mae) : null; if (!A) return; F.aliq = { n: A.n, ids: A.ids }; F.transf = A.transf || null; F.at = F.at || A.at || null; F.passo = F.transf ? 4 : 2; const u = S.uni.find((x) => x.id === F.mae); F.campos = { fwPI: u && u.peso_g != null ? String(u.peso_g) : "" }; }
+// segmento da bolsa de transferência (Plínio, 12/12/2026, igual à ficha de doação): letra P já preenchida, dá para trocar; os números com teclado numérico
+function fwSegCampo(seg) { const m = String(seg || "").trim().match(/^([A-Za-z]?)\s*(.*)$/) || [], l = (m[1] || "P").toUpperCase(), n = String(m[2] || "").replace(/[^0-9]/g, "");
+  return '<div style="display:flex;gap:8px;align-items:stretch"><input type="text" id="fwSegL" maxlength="1" autocomplete="off" autocapitalize="characters" aria-label="Letra do segmento" value="' + esc(l) + '" style="flex:none;width:3.2em;text-align:center;text-transform:uppercase"><input type="text" id="fwSegN" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Números do segmento" placeholder="Números do segmento" value="' + esc(n) + '" style="flex:1;min-width:0"></div>'; }
+function fwSegValor() { const l = String(($("#fwSegL") || {}).value || "").replace(/[^A-Za-z]/g, "").slice(-1).toUpperCase(), n = String(($("#fwSegN") || {}).value || "").replace(/[^0-9]/g, ""); return n ? l + n : ""; }
 function fwRascunho() { try { const r = JSON.parse(localStorage.getItem("cvh_fw") || "null"); if (r && r.mae && Date.now() - r.em < 24 * 36e5 && S.uni.some((x) => x.id === r.mae && !["utilizada", "descartada"].includes(x.situacao))) return r; } catch (e) {} return null; }
 function fwApagarRascunho() { try { localStorage.removeItem("cvh_fw"); } catch (e) {} }
 function fwAbrir(maeId, at) {
@@ -801,7 +805,7 @@ function fwPintar() {
   if (F.passo === 1) h += '<h2>Qual bolsa você quer fracionar?</h2><p class="nota">Leia o código de barras da etiqueta da bolsa (toque no símbolo ao lado do campo para abrir a câmera) ou digite o número.</p><label>Bolsa</label>' + campoLeitura("fwCod", "", "ex.: 578-9 CH", "mae") + '<button class="btn" data-a="fwMae" style="width:100%;margin-top:10px">Continuar</button>';
   else if (F.passo === 2) h += cab + '<h2>Precisa de bolsa de transferência?</h2><div class="bts igual" style="margin-top:10px"><button class="btn sec" data-a="fwTransf" data-v="nao">Não</button><button class="btn" data-a="fwTransf" data-v="sim">Sim</button></div>' +
     (F.aliq ? "" : '<div class="cx" style="margin-top:14px"><h3>Alicotagem</h3><p class="nota">Dividir esta bolsa em várias bolsinhas para o mesmo paciente (kit de bolsas com o mesmo segmento).' + (F.at ? " Todas as bolsinhas ficam reservadas para o atendimento." : "") + ' O que sobrar na bolsa mãe volta ao estoque.</p><label>Quantas bolsinhas</label><input type="text" inputmode="numeric" id="fwAliqN" value="4"><button class="btn sec" data-a="fwAliq" style="width:100%;margin-top:8px">Fazer a alicotagem</button></div>');
-  else if (F.passo === 3) h += cab + '<h2>Bolsa de transferência</h2>' + (F.aliq ? '<p class="nota"><b>O kit tem um segmento só para as ' + F.aliq.n + ' bolsinhas: o código e o segmento lidos agora valem para todas.</b></p>' : '') + '<p class="nota">Leia o código de barras da bolsa de transferência vazia (toque no símbolo ao lado do campo para abrir a câmera). O segmento da bolsa de transferência não tem código de barras: digite o número dele.</p><label>Código de barras da bolsa de transferência</label>' + campoLeitura("fwTCod", (F.transf || {}).codigo, "", "transf") + '<label>Número do segmento da bolsa nova de transferência</label><input type="text" id="fwSeg" autocomplete="off" autocapitalize="characters" value="' + esc((F.transf || {}).segmento || "") + '"><button class="btn" data-a="fwTOk" style="width:100%;margin-top:10px">Continuar</button>';
+  else if (F.passo === 3) h += cab + '<h2>Bolsa de transferência</h2>' + (F.aliq ? '<p class="nota"><b>O kit tem um segmento só para as ' + F.aliq.n + ' bolsinhas: o código e o segmento lidos agora valem para todas.</b></p>' : '') + '<p class="nota">Leia o código de barras da bolsa de transferência vazia (toque no símbolo ao lado do campo para abrir a câmera). O segmento da bolsa de transferência não tem código de barras: digite o número dele.</p><label>Código de barras da bolsa de transferência</label>' + campoLeitura("fwTCod", (F.transf || {}).codigo, "", "transf") + '<label>Número do segmento da bolsa nova de transferência</label>' + fwSegCampo((F.transf || {}).segmento) + '<button class="btn" data-a="fwTOk" style="width:100%;margin-top:10px">Continuar</button>';
   else if (F.passo === 4) { const c = u.componente;
     h += cab + (F.transf ? '<p class="nota">Bolsa de transferência <b>' + esc(F.transf.codigo) + "</b> · segmento <b>" + esc(F.transf.segmento) + "</b></p>" : "") +
       // pesagem em passos numerados, uma coisa de cada vez (Plínio, 09/12/2026)
@@ -819,7 +823,7 @@ function fwPintar() {
   abrirGaveta("Fracionar bolsa", h);
   if (F.campos) FW_CAMPOS.forEach((id) => { const e = $("#" + id); if (e && F.campos[id] != null && F.campos[id] !== "") e.value = F.campos[id]; });
   fwGuardar();
-  setTimeout(() => { const i = $(F.passo === 1 ? "#fwCod" : F.passo === 3 ? (F.transf && F.transf.codigo ? "#fwSeg" : "#fwTCod") : F.passo === 4 ? "#fwPI" : "#x"); if (i) i.focus(); }, 60);
+  setTimeout(() => { const i = $(F.passo === 1 ? "#fwCod" : F.passo === 3 ? (F.transf && F.transf.codigo ? "#fwSegN" : "#fwTCod") : F.passo === 4 ? "#fwPI" : "#x"); if (i) i.focus(); }, 60);
   if (F.passo === 4) fwCalc();
 }
 function fwCalc() {
@@ -846,7 +850,8 @@ document.addEventListener("input", (e) => { if (e.target && /^fw/.test(e.target.
 document.addEventListener("change", (e) => { if (e.target && /^fw/.test(e.target.id || "") && S.fw) fwGuardar(); });
 document.addEventListener("change", (e) => { if (e.target && /^fw(TM|TT)$/.test(e.target.id || "")) fwCalc(); });
 document.addEventListener("change", (e) => { if (e.target && e.target.id === "fwTCod" && S.fw) e.target.value = fwTransfCod(e.target.value); });
-document.addEventListener("keydown", (e) => { if (e.key !== "Enter" || !S.fw) return; const id = (e.target || {}).id; if (id === "fwCod") { e.preventDefault(); fwAcao("fwMae"); } else if (id === "fwTCod") { e.preventDefault(); e.target.value = fwTransfCod(e.target.value); const sg = $("#fwSeg"); if (sg) sg.focus(); } else if (id === "fwSeg") { e.preventDefault(); fwAcao("fwTOk"); } });
+document.addEventListener("input", (e) => { const t = e.target; if (!t) return; if (t.id === "fwSegL") t.value = t.value.replace(/[^A-Za-z]/g, "").slice(-1).toUpperCase(); else if (t.id === "fwSegN") { const v = t.value.replace(/[^0-9]/g, ""); if (v !== t.value) t.value = v; } });
+document.addEventListener("keydown", (e) => { if (e.key !== "Enter" || !S.fw) return; const id = (e.target || {}).id; if (id === "fwCod") { e.preventDefault(); fwAcao("fwMae"); } else if (id === "fwTCod") { e.preventDefault(); e.target.value = fwTransfCod(e.target.value); const sg = $("#fwSegN"); if (sg) sg.focus(); } else if (id === "fwSegN") { e.preventDefault(); fwAcao("fwTOk"); } });
 // campo da bolsa de transferência: número de uma doação lido sem o hífen (5860) ganha o hífen (586-0) e avisa se é a própria bolsa mãe
 function fwTransfCod(k) {
   const c = limparCodBolsa(k), F = S.fw || {}; if (!/^\d{3,7}$/.test(c)) return c;
@@ -860,7 +865,7 @@ async function fwAcao(a, v) {
   const F = S.fw; if (!F) return;
   if (a === "fwSair") { if (F.passo !== 5 && F.mae && !confirm(F.aliq && F.aliq.ids.length ? "Parar nesta bolsinha? As " + F.aliq.ids.length + " já feitas ficam registradas. Para continuar depois, abra o fracionamento desta bolsa de novo." : "Cancelar o fracionamento? O que foi lido e pesado será apagado.")) return; fwApagarRascunho(); S.fw = null; fecharGaveta(); return; }
   if (a === "fwZerar") { if (!confirm("Começar de novo? O que foi lido e pesado será apagado.")) return; fwApagarRascunho(); const m = F.mae, at = F.at, al = F.aliq, tr = F.aliq ? F.transf : null; S.fw = null; S.fw = { passo: al && tr ? 4 : 2, mae: m, transf: tr, at, aliq: al, campos: {} }; return fwPintar(); }
-  if (a === "fwLer") { const alvoCam = v === "mae" ? "mae" : "transf"; S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = fwTransfCod(k); bip(); const sg = $("#fwSeg"); if (sg) sg.focus(); } }; return abrirCamera(alvoCam); }
+  if (a === "fwLer") { const alvoCam = v === "mae" ? "mae" : "transf"; S.lerPara = (k) => { if (v === "mae") { const i = $("#fwCod"); if (i) i.value = k; fwAcao("fwMae"); } else { const i = $("#fwTCod"); if (i) i.value = fwTransfCod(k); bip(); const sg = $("#fwSegN"); if (sg) sg.focus(); } }; return abrirCamera(alvoCam); }
   if (a === "fwMae") { const c = String(($("#fwCod") || {}).value || "").trim().replace(/^.*[?&](?:u|c|e)=/, "").toUpperCase().replace(/\s+/g, " "); if (!c) return toast("Leia ou digite a bolsa.");
     // número da doação lido sem o hífen (5789) ganha o hífen (578-9); com mais de uma bolsa da doação no CVH, escolhe na lista
     const cc = /^\d{2,7}$/.test(c) ? c.slice(0, -1) + "-" + c.slice(-1) : c, inp = $("#fwCod"); if (inp && cc !== c) inp.value = cc;
@@ -877,7 +882,7 @@ async function fwAcao(a, v) {
   if (a === "fwTransf") { if (v === "sim") { F.passo = 3; fwPintar(); if (!(F.transf && F.transf.codigo) && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; } F.transf = null; F.passo = 4; return fwPintar(); }
   if (a === "fwAliq") { const n = Math.round(num(($("#fwAliqN") || {}).value)); if (!(n >= 2 && n <= 12)) return toast("Escreva quantas bolsinhas (de 2 a 12)."); F.aliq = { n, ids: [] }; F.passo = 3; fwPintar(); if (!(F.transf && F.transf.codigo) && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; }
   if (a === "fwAliqSair") { F.aliq = null; fwAliqGuardar(F); F.passo = 2; return fwPintar(); }
-  if (a === "fwTOk") { const cod = fwTransfCod(($("#fwTCod") || {}).value), seg = String(($("#fwSeg") || {}).value || "").trim();
+  if (a === "fwTOk") { const cod = fwTransfCod(($("#fwTCod") || {}).value), seg = fwSegValor();
     if (!cod) return toast("Leia o código de barras da bolsa de transferência."); if (!seg) return toast("Digite o número do segmento.");
     F.transf = { codigo: cod.slice(0, 80), segmento: seg.slice(0, 30) }; F.passo = 4; return fwPintar(); }
   if (a === "fwProduzir") { const u = S.uni.find((x) => x.id === F.mae); if (!u) return;
