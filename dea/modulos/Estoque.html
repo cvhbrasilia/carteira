@@ -1592,6 +1592,8 @@ function dadosReserva(u) {
   const nzR = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, ""), parecido = (a, b) => { a = nzR(a); b = nzR(b); return !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)))); };
   const atId = D.atendimento || R.atendimento || ((/atendimento (\w+)/i.exec(String(R.para || u.reserva || "")) || [])[1]) || "";
   const at = (S.at || []).find((x) => x.id === atId) || (S.at || []).filter((x) => !["concluido", "cancelado"].includes(x.etapa) && parecido(x.paciente || (((x.dados || {}).pedido || {}).paciente || {}).nome, UP.nome || mp0[1])).sort((a, b) => String(b.criado).localeCompare(String(a.criado)))[0] || {}, ped = ((at.dados || {}).pedido) || {}, P = ped.paciente || {};
+  // atendimento de emergência (Plínio, 14/12/2026): bolsa liberada antes da tipagem e da prova
+  const emergAt = ped.urgencia === "emergencia";
   const rid = UP.receptorId || (at.dados || {}).receptorId || P.receptorId;
   const rec = (S.rec || []).find((r) => rid && r.id === rid) || (S.rec || []).find((r) => parecido((r.dados || {}).nome, UP.nome || P.nome || at.paciente || mp0[1])) || {}, RD = rec.dados || {};
   const a = doadorDe(u), tp = (U.tipagem || []).filter((x) => !/controle|não realizado/i.test(x.exame || "")).map((x) => String(x.exame + " " + x.resultado).toUpperCase());
@@ -1606,8 +1608,8 @@ function dadosReserva(u) {
   // "DAL não tipado" não vai para a etiqueta: só o que foi tipado
   const semNt = (t) => String(t || "").replace(/\s*·\s*DAL N[ÃA]O TIPADO/gi, "").replace(/^DAL N[ÃA]O TIPADO\s*·?\s*/i, "").trim();
   return { paciente: String(UP.nome || P.nome || at.paciente || RD.nome || mp[1] || "").toUpperCase(), responsavel: UP.responsavel || (ped.responsavel || {}).nome || RD.responsavel || mp[2] || "", sexo: String(P.sexo || U.sexo || RD.sexo || "").slice(0, 1).toUpperCase(), especie: UP.especie || P.especie || RD.especie || "", raca: UP.raca || P.raca || RD.raca || "", idade: String(P.idade || U.idade || RD.idade || "").replace(/\s*anos?$/i, ""),
-    registro: regBolsa(u), solicitacao: (U.hemoplus || {}).numsol ? String(U.hemoplus.numsol) : "", clinica: String(U.clinica || at.destino || RD.clinica || "").toUpperCase(), tipPac: semNt(tipPacF) || "NÃO TIPADO",
-    tipDoa: [etqTipo(a.tipoSanguineo), etqDal(a.dal)].filter(Boolean).join(" · "), prova: pv.resultado ? (/incomp/i.test(pv.resultado) ? "INCOMP" : "COMP") : "NÃO REALIZADA", provaFeita: !!pv.resultado, provaEm: pv.resultado ? horaLocal(pv.data || R.em || "") : (/emerg/i.test(String(R.para || "") + String(R.obs || "")) ? "Emergência" : ""), liberadoPor: R.por === "HemoPlusVet" ? (R.liberadoPor || "") : (R.por || ""), liberadoEm: horaLocal(R.liberadoEm || R.em || U.retiradaEm || "") };
+    registro: regBolsa(u), solicitacao: (U.hemoplus || {}).numsol ? String(U.hemoplus.numsol) : "", clinica: String(U.clinica || at.destino || RD.clinica || "").toUpperCase(), tipPac: semNt(tipPacF) || (emergAt ? "NÃO TIPADO (EMERGÊNCIA)" : "NÃO TIPADO"),
+    tipDoa: [etqTipo(a.tipoSanguineo), etqDal(a.dal)].filter(Boolean).join(" · "), prova: pv.resultado ? (/incomp/i.test(pv.resultado) ? "INCOMP" : "COMP") : emergAt ? "EMERGÊNCIA" : "NÃO REALIZADA", provaFeita: !!pv.resultado, provaEm: pv.resultado ? horaLocal(pv.data || R.em || "") : emergAt ? "Liberada antes dos testes" : (/emerg/i.test(String(R.para || "") + String(R.obs || "")) ? "Emergência" : ""), liberadoPor: R.por === "HemoPlusVet" ? (R.liberadoPor || "") : (R.por || ""), liberadoEm: horaLocal(R.liberadoEm || R.em || U.retiradaEm || "") };
 }
 function etqReservaHtml(u, R, qr) {
   // tipagem feita fora da DEA+: * na faixa e a explicação nas observações
@@ -1631,7 +1633,7 @@ function formEtqRes(u, R) {
     '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px">' + CAMPOS_RES.map(([k, t]) => '<label style="display:flex;flex-direction:column;gap:2px;font-size:13px">' + esc(t) + '<input type="text" data-er="' + k + '" value="' + esc(R[k] || "") + '"></label>').join("") + "</div>" +
     '<div id="erPrev" style="margin-top:10px"></div><div class="esc-etq"><div class="esc-l"><div class="bts"><div class="qcel"><span>' + (vr ? "Cópias de cada" : "Quantidade") + '</span>' + qtdHtml("resQtd", 1) + '</div><button class="btn peq" data-a="etqResZebra" data-v="' + esc(u.id) + '">' + (vr ? "Imprimir as " + L.length + " etiquetas na Zebra grande" : "Imprimir na Zebra grande") + '</button></div></div></div><p><small>Na impressora de etiquetas, papel 100 × 100 mm, tamanho real (100%).</small></p></div>';
 }
-const lerRes = () => { const R = {}; document.querySelectorAll("[data-er]").forEach((i) => { R[i.dataset.er] = i.value.trim(); }); R.paciente = R.paciente.toUpperCase(); R.clinica = R.clinica.toUpperCase(); R.tipPac = R.tipPac.toUpperCase(); R.tipDoa = R.tipDoa.toUpperCase(); R.prova = R.prova.toUpperCase(); R.provaFeita = !!R.prova && !/N[ÃA]O/.test(R.prova); if (!R.tipPac) R.tipPac = "NÃO TIPADO"; return R; };
+const lerRes = () => { const R = {}; document.querySelectorAll("[data-er]").forEach((i) => { R[i.dataset.er] = i.value.trim(); }); R.paciente = R.paciente.toUpperCase(); R.clinica = R.clinica.toUpperCase(); R.tipPac = R.tipPac.toUpperCase(); R.tipDoa = R.tipDoa.toUpperCase(); R.prova = R.prova.toUpperCase(); R.provaFeita = !!R.prova && !/N[ÃA]O|EMERG/.test(R.prova); if (!R.tipPac) R.tipPac = "NÃO TIPADO"; return R; };
 async function previaRes() {
   const f = $("#erForm"), el = $("#erPrev"); if (!f || !el) return; const u = S.uni.find((x) => x.id === f.dataset.id); if (!u) return;
   const R = lerRes(), L = bolsasReserva(u); let h = "";
