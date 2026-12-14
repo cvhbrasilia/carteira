@@ -1491,7 +1491,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261214185321">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261214192850">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2896,7 +2896,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261214185321';
+  var VERSAO = '20261214192850';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -18647,6 +18647,15 @@ const ACOES = {
       particular: part, repetir: part ? $('#agRep').value : '', avisar: part ? [...new Set([...document.querySelectorAll('.agAvi')].map(x => x.value).filter(x => x !== ''))].join(',') : '',
       recibo: part && $('#agRcN') && $('#agRcN').value.trim() ? { recebedor: vl('agRcN'), cpfRecebedor: vl('agRcC'), pagador: vl('agRcP'), cpfPagador: vl('agRcPC'), servico: vl('agRcS'), pix: vl('agRcX'), cidade: vl('agRcCi') } : null,
       coleta: !part && $('#agTipo').value === 'doacao' ? E.agCol || {} : {}, valorFds: part ? $('#agVal').value.replace(/\./g, '').replace(',', '.') : '', outroAviso: part ? $('#agOutro').value : '', outroObs: part && $('#agOutro').value ? $('#agOutroObs').value : '' };
+    // doação de sangue antes de completar o intervalo desde a última doação: avisa antes de salvar (Plínio, 14/12/2026, ATLAS e DIRAC)
+    if (o.tipo === 'doacao' && !['cancelado', 'faltou'].includes(o.status)) {
+      if (!E.hpRes) { try { E.hpRes = await api('hemoResumoDoadores', E.sessao); } catch (_) {} }
+      const ids = [o.animalId].concat([...document.querySelectorAll('.agAnX')].map(el => { const v = el.value.trim(), y = v && ((E.agAnimais || []).find(z => semAc(z[0]) === semAc(v)) || (E.agAnimais || []).find(z => semAc(z[0]).split(' · ')[0] === semAc(v))); return y ? y[1] : ''; })).filter(Boolean);
+      const cedo = ids.map(id => { const an = animalDe(id); if (!an) return null; const ag = ((E.agenda || {}).itens || []).filter(x => x.animalId === id && x.id !== o.id && x.tipo === 'doacao' && x.status === 'realizado' && x.data < o.data).map(x => x.data).sort().pop() || '', u0 = ultDoacaoDe(an), u = ag > u0 ? ag : u0;
+        if (!u || u >= o.data) return null; const lib = somaMeses(u, INTERVALO_DOACAO_MESES), min = new Date(Date.parse(lib + 'T12:00:00') - TOLERANCIA_DIAS * 864e5).toISOString().slice(0, 10);
+        return o.data < min ? (an.nome || 'O doador') + ' doou em ' + br(u) + ' (' + dias(u, o.data) + ' dias antes desta data). Pode doar de novo a partir de ' + br(lib) + '.' : null; }).filter(Boolean);
+      if (cedo.length && !confirm('Atenção: intervalo entre doações não respeitado.\n\n' + cedo.join('\n') + '\n\nSe é só para coletar amostras, troque o tipo para "Coleta de exames".\n\nAgendar mesmo assim como doação de sangue?')) return;
+    }
     b.disabled = true;
     try {
       // outros animais do mesmo responsável: conferidos antes de salvar qualquer um
