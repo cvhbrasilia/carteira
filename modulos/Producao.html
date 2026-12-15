@@ -386,8 +386,8 @@ function abrirProducao0(coleta) {
       // descartar direto da produção (Plínio, 15/12/2026): plasma (e plaquetas no cão) que não vai para o estoque
       '<label><input type="checkbox" id="pDescPFC"> Descartar o plasma (PFC)</label>' + (gt ? '' : '<label><input type="checkbox" id="pDescCP"> Descartar as plaquetas (CP)</label>') +
       '<div id="pDescMotBox" hidden><label>Motivo do descarte</label><input type="text" id="pDescMot" placeholder="ex.: plasma lipêmico, hemolisado, volume insuficiente"></div>' +
-      '<button class="btn grande" data-a="pConcluir" style="margin-top:12px">Concluir a produção e guardar as bolsas</button>';
-  } else { const us = S.uni.filter((u) => u.coleta === coleta); corpo = '<p class="nota">Produção concluída. As bolsas estão no estoque.</p>' + us.map((u) => linhaUnidade(u)).join("") + (() => { const dd = us.filter((u) => ["PFC", "CP", "PPC"].includes(u.componente) && !["descartada", "utilizada"].includes(u.situacao)); return dd.length ? '<div id="pDesc" class="bts igual" style="margin-top:10px">' + dd.map((u) => '<button type="button" class="btn sec peq" data-a="pDescartar" data-v="' + esc(u.id) + '">Descartar ' + esc(u.componente === "PFC" ? "o plasma" : u.componente === "CP" ? "as plaquetas" : u.componente) + '</button>').join("") + '</div>' : ""; })() + (us.length ? escolherEtiqueta(us.map((u) => u.id)) : "") + '<div id="pReab" style="margin-top:14px"><button class="btn sec" data-a="pReabrir">Reabrir a produção para correção</button></div>'; if (us.length) setTimeout(() => previaEtiqueta(us[0].id), 50); }
+      '<button class="btn grande" data-a="pConcluir" style="margin-top:12px">Concluir a produção e guardar as bolsas</button>' + '<div class="cx" style="margin-top:12px"><h2>Micro-hematócrito do CH com SAG</h2><p><small>Pode entrar ou ser corrigido aqui a qualquer momento. Vale para todas as bolsas de CH desta coleta.</small></p><label>CH com SAG (%)</label><input type="number" inputmode="decimal" id="pHtFinal" value="' + esc(D.htCHfinal ?? "") + '"><button class="btn peq" data-a="pMicroSalvar" style="margin-top:8px">Salvar o micro-Ht</button></div>';
+  } else { const us = S.uni.filter((u) => u.coleta === coleta); corpo = '<p class="nota">Produção concluída. As bolsas estão no estoque.</p>' + us.map((u) => linhaUnidade(u)).join("") + (() => { const dd = us.filter((u) => ["PFC", "CP", "PPC"].includes(u.componente) && !["descartada", "utilizada"].includes(u.situacao)); return dd.length ? '<div id="pDesc" class="bts igual" style="margin-top:10px">' + dd.map((u) => '<button type="button" class="btn sec peq" data-a="pDescartar" data-v="' + esc(u.id) + '">Descartar ' + esc(u.componente === "PFC" ? "o plasma" : u.componente === "CP" ? "as plaquetas" : u.componente) + '</button>').join("") + '</div>' : ""; })() + (us.length ? escolherEtiqueta(us.map((u) => u.id)) : "") + '<div class="cx" style="margin-top:12px"><h2>Micro-hematócrito do CH com SAG</h2><p><small>Pode entrar ou ser corrigido aqui a qualquer momento. Vale para todas as bolsas de CH desta coleta.</small></p><label>CH com SAG (%)</label><input type="number" inputmode="decimal" id="pHtFinal" value="' + esc(D.htCHfinal ?? "") + '"><button class="btn peq" data-a="pMicroSalvar" style="margin-top:8px">Salvar o micro-Ht</button></div>' + '<div id="pReab" style="margin-top:14px"><button class="btn sec" data-a="pReabrir">Reabrir a produção para correção</button></div>'; if (us.length) setTimeout(() => previaEtiqueta(us[0].id), 50); }
   abrirGaveta("Produção da coleta " + coleta, passos + tempoProcHtml(coleta, D, et) + cab + corpo + qcColetaHtml(coleta, D) + '<div id="qcIdexx"></div>');
   // lembrete da amostra para o micro-hematócrito e a IDEXX em cada etapa: ST, CH sem SAG e, ao pesar o CH com SAG, CH com SAG
   if (et === "peso_st") lembrarAmostra(coleta, "ST");
@@ -2451,6 +2451,10 @@ document.addEventListener("click", async (ev) => {
       if (D.pesoCHfinal == null) { await salvarProd(c, "ch_com_sag", D, "CH sem SAG registrado. Falta o peso final."); return; }
       await salvarProd(c, "cp_pfc", D, "CH com SAG registrado.");
     }
+    if (a === "pMicroSalvar") { const vv = ($("#pHtFinal").value || "").trim(), n0 = num(vv); if (vv && (n0 == null || n0 < 5 || n0 > 99)) throw new Error("Confira o micro-Ht (entre 5 e 99%).");
+      const L = await est("estMicroHt", c, { htFinal: vv }); (L || []).forEach((r) => { const x = S.uni.find((y) => y.id === r.id); if (x) Object.assign(x, r); });
+      const p = S.prod.find((x) => x.coleta === c); if (p) p.dados = Object.assign({}, p.dados, { htCHfinal: n0 }); try { const k = "p:" + c, R0 = rascLer(k); delete R0.pHtFinal; localStorage.setItem("cvh_rasc_" + k, JSON.stringify({ em: Date.now(), v: R0 })); } catch (_) {}
+      toast(n0 == null ? "Micro-Ht do CH com SAG apagado." : "Micro-Ht do CH com SAG: " + fmt(n0, 1) + "%."); pintar(); abrirProducao(c); return; }
     if (a === "pDescartar") { const u = S.uni.find((x) => x.id === v); $("#pDesc").outerHTML = '<div id="pDesc" class="cx" style="margin-top:10px"><label>Motivo do descarte de ' + esc(v) + '</label><input type="text" id="pDescMot2" placeholder="ex.: plasma lipêmico, hemolisado, volume insuficiente"><div class="bts igual" style="margin-top:8px"><button type="button" class="btn sec" data-a="pDescNao">Cancelar</button><button type="button" class="btn" data-a="pDescOk" data-v="' + esc(v) + '">Descartar ' + esc(u ? u.componente : "") + '</button></div></div>'; $("#pDescMot2").focus(); return; }
     if (a === "pDescNao") { abrirProducao(c); return; }
     if (a === "pDescOk") { const m = ($("#pDescMot2").value || "").trim(); if (m.length < 3) throw new Error("Escreva o motivo do descarte."); const r = await est("estUnidadeAcao", v, "descartar", { motivo: m }); const u = S.uni.find((x) => x.id === v); if (u) Object.assign(u, r); toast("Bolsa " + v + " descartada."); pintar(); abrirProducao(c); return; }
@@ -2480,10 +2484,11 @@ async function lerPesoFoto(file) {
 }
 $("#cam").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; lerPesoFoto(f); });
 // micro-hematócrito pela foto do capilar sobre o escalímetro (Plínio, 07/12/2026): o valor entra no campo para conferir, nunca é salvo sozinho
-const CAMPOS_MICRO = ["miCom", "pHtFinal"];
+// o micro-Ht do CH sem SAG (estudo dos gatos) também tem a leitura pela foto (Plínio, 15/12/2026: sem ela, a foto do sem SAG ia parar no campo do com SAG)
+const CAMPOS_MICRO = ["miCom", "pHtFinal", "pHtCH"];
 let ALVO_MICRO = "";
 // coleta do campo do micro: a produção aberta ou a unidade do formulário do micro
-const microColeta = (id) => id === "pHtFinal" ? (S.prodAberta || "") : (S.microColeta || "");
+const microColeta = (id) => ["pHtFinal", "pHtCH"].includes(id) ? (S.prodAberta || "") : (S.microColeta || "");
 const MICRO_LIDO = {}, MICRO_VAL = {};
 async function salvarValMicro(id, extra) {
   const vi = $("#val_" + id), campo = $("#" + id), co = microColeta(id); if (!vi) return; if (!co) return toast("Abra a coleta antes de guardar a validação.", 5000);
