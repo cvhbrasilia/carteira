@@ -1489,7 +1489,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261215150932">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#C6B098"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261215153759">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2900,7 +2900,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261215150932';
+  var VERSAO = '20261215153759';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -11835,7 +11835,8 @@ const pdCurto = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t
 /* ── Pra hoje: roteiro do dia dos doadores (agenda, ficha, Citopet, repouso de 2 h e produção) ── */
 const podeHoje = () => pode('admin') || pode('fichas') || pode('producao') || pode('estoque');
 E.ph = { citopet: {}, tecsa: {}, ok: {}, req: {}, prod: {}, lib: {}, ped: {}, souRT: false, rtNome: '' };
-function carregarPH() { return podeHoje() ? Promise.all([api('estHojeDados', E.sessao).catch(() => null), api('estHojeProducao', E.sessao).catch(() => null)]).then(([r, p]) => { E.ph = Object.assign({ tecsa: {}, ok: {}, req: {} }, r || E.ph, { prod: p || E.ph.prod || {} });
+function carregarPH() { return podeHoje() ? Promise.all([api('estHojeDados', E.sessao).catch(() => null), api('estHojeProducao', E.sessao).catch(() => null)]).then(async ([r, p]) => { E.ph = Object.assign({ tecsa: {}, ok: {}, req: {} }, r || E.ph, { prod: p || E.ph.prod || {} });
+  if (E.u && E.u.terceirizado && !pode('admin')) { try { const T = await api('tercDia', E.sessao, hoje()); E.trHoje = (T.recibos || [])[0] || null; } catch (_) {} }
   if (r && Array.isArray(r.andamento) && E.d) { const h = hoje(), ids = new Set(r.andamento.map(f => f.id)); E.d.fichasAndamento = (E.d.fichasAndamento || []).filter(f => f.data !== h && !ids.has(f.id)).concat(r.andamento); } }) : Promise.resolve(); }
 // Citopet e TECSA de cada doador do dia: pergunta (vai ou não), requisição a imprimir ou resolvido (não vai, já impressa, já enviada ou laudo já chegou)
 const LABS_HJ = [['citopet', 'Citopet'], ['tecsa', 'TECSA']];
@@ -11922,6 +11923,10 @@ setInterval(() => { document.querySelectorAll('em[data-desde]').forEach(el => { 
 setInterval(() => { document.querySelectorAll('em[data-ate]').forEach(el => { const ate = +el.dataset.ate, f = ate - Date.now();
   if (f <= 0) { el.textContent = 'Pronta para o processamento'; el.className = 'hj-ok'; el.removeAttribute('data-ate'); return; }
   el.textContent = el.dataset.pre + 'Processamento em ' + hjCron(f) + ' (' + hhmm(new Date(ate)) + ')'; }); }, 1000);
+// terceirizado (ex.: Felipe) que fez a coleta: o recibo do dia aparece para assinar assim que o fim da coleta é marcado (Plínio, 15/12/2026)
+function trColetaMinha(c) { return !!(c && !c.nc && c.coletaEm && E.u && E.u.terceirizado && !pode('admin')); }
+function trReciboHoje(c) { if (!trColetaMinha(c)) return null; const R = E.trHoje, st = R ? R.situacao : 'rascunho';
+  return st === 'pago' ? ['ok', 'Recibo pago'] : st === 'assinado' ? ['ok', 'Recibo assinado'] : ['av', 'Assinar o recibo da coleta']; }
 // primeira doação (ou doador sem tipagem) ainda sem laudo de tipagem sanguínea (Plínio, 08/12/2026)
 function precisaTipagemLaudo(aid) {
   const an = animalDe(aid); if (!an || ctnLaudo(aid)) return false;
@@ -11934,6 +11939,7 @@ function hojeEtapas(x) {
   if (c && !x.reg) e.push(['av', 'Ficha em andamento']);
   LABS_HJ.forEach(([k, n]) => { const st = hojeLab(x.aid, k); if (st === 'perg') e.push(['av', n + '?']); else if (st === 'pend') e.push(['av', 'Imprimir requisição ' + n]); });
   if (c && !c.nc && precisaTipagemLaudo(x.aid)) e.push(['av', 'Realizou a tipagem sanguínea? Fazer o laudo']);
+  { const rb = trReciboHoje(c, x); if (rb) e.push(rb); }
   // depois da coleta: espera (relógio até o processamento), processamento, micro-Ht do CH e estoque aguardando a liberação
   if (prod === 'concluida') {
     if (P.temCH && !P.microHt) e.push(['av', 'Falta a leitura do micro-Ht']);
@@ -12005,6 +12011,8 @@ async function abrirHojeAnimal(aid, passo) {
   // gato coletado: laudo do teste rápido de FIV e FeLV direto daqui (Plínio, 15/12/2026)
   if (!am && c && !c.nc && /fel|gat/i.test(an.especie || '') && pode('laudos')) { const fv = (E.labRec || []).find(y => y.origem === 'cvh' && y.animalId === aid && y.chave === 'cvh-fiv:' + aid + ':' + hoje()), feito = fv && fv.situacao === 'feito';
     prodH += '<div class="hj-s"><h3>FIV e FeLV</h3><p class="nota">' + (feito ? 'Laudo do teste rápido feito.' : 'Teste rápido da coleta. O laudo abre com os dados da doação e falta só a foto do teste.') + '</p><div class="mini-bts"><button class="btn' + (feito ? ' sec2' : '') + '" data-acao="hj-fiv" data-id="' + aid + '" data-v="' + esc(c.numero) + '">' + (feito ? 'Abrir o laudo' : 'Fazer o laudo de FIV e FeLV') + '</button></div></div>'; }
+  if (!am && trColetaMinha(c)) { const st = E.trHoje ? E.trHoje.situacao : 'rascunho', ok = st === 'assinado' || st === 'pago';
+    prodH += '<div class="hj-s"><h3>Recibo da coleta</h3><p class="nota">' + (ok ? (st === 'pago' ? 'Recibo de hoje assinado e pago.' : 'Recibo de hoje assinado.') : 'Coleta concluída. O recibo de hoje já está pronto, com as coletas que você fez.') + '</p><div class="mini-bts"><button class="btn' + (ok ? ' sec2' : '') + '" data-acao="hj-recibo">' + (ok ? 'Ver o recibo' : 'Assinar o recibo') + '</button></div></div>'; }
   // estoque de insumos: a composição da coleta sai sozinha; o que foi gasto a mais é registrado aqui, com o motivo
   // também sem a ficha numerada (coleta que não aconteceu, caso do Otto, Plínio 10/12/2026): fica registrado pelo animal e pela data
   if (!am && !(c && c.nc) && pode('insumos')) prodH += '<div class="hj-s"><h3>Materiais da coleta</h3><p class="nota">O material padrão da coleta sai sozinho do estoque de insumos. Gastou a mais (coleta frustrada, nova punção, bolsa descartada)? Registre aqui.</p><div class="mini-bts"><button class="btn sec2" data-acao="ins-extra" data-proc="coleta" data-v="' + esc((c && c.numero) || ('A:' + aid + ':' + hoje())) + '" data-fase="1">Usei mais material</button></div></div>';
@@ -18807,6 +18815,7 @@ const ACOES = {
   'laudo-tecsa': () => { E.laudoVolta = $('#labRec') ? 'inicio' : 'todos'; E.laudoTipo = 'tecsa'; abrirModulo('laudos', null); },
   'lab-todos': () => pintarLaboratorios(true),
   'lab-marcar': async b => { try { for (const id of String(b.dataset.id).split(',').filter(Boolean)) await api('laboratorioMarcar', E.sessao, id, { situacao: b.dataset.v }); pintarLaboratorios(); } catch (e) { toast(e.message, 4000); } },
+  'hj-recibo': () => { fecharFolha(); E.esAba = 'terc'; E.es = { admin: false, eu: '', cfg: {}, avisos: [] }; telaTerc(hoje()); },
   'hj-fiv': async b => { const aid = b.dataset.id; b.disabled = true;
     try { await api('laboratorioFivPendente', E.sessao, { animalId: aid, data: hoje(), numero: b.dataset.v || '' }); E.labRec = await api('laboratoriosListar', E.sessao, true);
       const x = E.labRec.find(y => y.origem === 'cvh' && y.animalId === aid && y.chave === 'cvh-fiv:' + aid + ':' + hoje()); if (!x) throw new Error('Não achei o teste de FIV e FeLV desta coleta.');
