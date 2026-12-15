@@ -2117,6 +2117,11 @@ function kitsNoLaudo(forcar) {
 const restam = (k) => { const K = KITS[k]; return K ? Math.max(0, (+K.total || 0) - (+K.usados || 0)) : null; };
 function caixaKit(k) {
   const K = KITS[k], r = restam(k), aberto = estado.kitForm === k;
+  // kit do Estoque de insumos (tipagem DEA 1 e felina): lote e validade da caixa aberta; a baixa sai do estoque ao salvar o laudo
+  if (K && K.insumos) { const nF = Math.max(1, +((estado.kitFitas || {})[k]) || 1);
+    if (!(K.total > 0)) return `<div class="kit fim"><p><b>${esc(KIT_NOME[k])}: sem fitas no Estoque de insumos.</b> Lance a caixa nova em Estoque de insumos para o lote e a validade entrarem aqui.</p></div>`;
+    return `<div class="kit${r <= 3 ? " pouco" : ""}"><p>Lote ${esc(K.lote || "sem número")}${K.validade ? ", validade " + esc(K.validade) : ""} (caixa aberta, do Estoque de insumos). ${r === 1 ? "Resta 1 fita" : "Restam " + r + " fitas"} neste lote${K.estoque > r ? ", " + K.estoque + " no estoque" : ""}.</p>` +
+      (estado.kitContado ? '' : `<div class="kit-b"><span>Teve que repetir o teste? Fitas usadas neste laudo:</span><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="-1">−</button><b>${nF}</b><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="1">+</button></div>`) + `</div>`; }
   const form = `<div class="grade g3 kit-f">${campo("Lote", `<input data-kf="lote" value="${esc(aberto && K ? "" : "")}">`)}${campo("Validade", '<input data-kf="validade" placeholder="mm/aaaa">')}${campo("Testes no lote", '<input data-kf="total" inputmode="numeric" value="40">')}</div>
     <div class="kit-b"><button type="button" class="btn mini" data-a="kit-salvar" data-k="${k}">Guardar lote novo</button><button type="button" class="lnk" data-a="kit-cancelar">cancelar</button></div>`;
   if (!K) return `<div class="kit"><p>${esc(KIT_NOME[k])}. Nenhum lote cadastrado ainda.</p>${aberto ? form : `<button type="button" class="lnk" data-a="kit-novo" data-k="${k}">cadastrar o lote em uso</button>`}</div>`;
@@ -2126,7 +2131,7 @@ function caixaKit(k) {
 // conta os testes usados uma vez só por laudo
 async function contarKits() {
   if (estado.kitContado) return; const L = kitsDoLaudo().filter((k) => KITS[k]); if (!L.length) return;
-  try { KITS = await ponte("kitUsar", L); estado.kitContado = true; } catch (e) {}
+  try { KITS = await ponte("kitUsar", L, estado.kitFitas || {}); estado.kitContado = true; } catch (e) {}
 }
 function comTip0() { const g = [estado.t, estado.tipo]; estado.tipo = "tipagem"; estado.t = novaTipagem(); estado.t.nota = notaTipagem(); const r = estado.t; estado.t = g[0]; estado.tipo = g[1]; return r; }
 function tituloPadrao() {
@@ -4405,6 +4410,7 @@ function ligar() {
     if (a === "usar-doador") { const d = estado.sugestao; if (d) { estado.receptor = false; usarAnimal(d.animalId); estado.exame.doacao = d.numero; estado.sugestao = null; estado.avisos = []; if (estado.t) estado.t.avisos = []; ajustarNota(); kitsNoLaudo(); mudou(true); } }
     if (a === "kit-novo") { estado.kitForm = b.dataset.k; mudou(true); }
     if (a === "kit-cancelar") { estado.kitForm = ""; mudou(true); }
+    if (a === "kit-fita") { const F = estado.kitFitas = estado.kitFitas || {}, k = b.dataset.k; F[k] = Math.max(1, Math.min(10, (+F[k] || 1) + (+b.dataset.d || 0))); mudou(true); }
     if (a === "kit-salvar" || a === "kit-mesmo") {
       const k = b.dataset.k, box = b.closest(".kit"), at = KITS[k] || {};
       const o = a === "kit-mesmo" ? { lote: at.lote, validade: at.validade, total: at.total || 40 } : { lote: box.querySelector("[data-kf=lote]").value.trim(), validade: box.querySelector("[data-kf=validade]").value.trim(), total: +box.querySelector("[data-kf=total]").value || 40 };
