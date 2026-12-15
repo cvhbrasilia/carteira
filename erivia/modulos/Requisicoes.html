@@ -462,7 +462,7 @@ function tecsaDoDia(data) {
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId));
-    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; r.animais.push(a); } else { seguirFicha(j, a); if (!j.etq) j.etq = a.etq; } });
+    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; a.incluidoEm = new Date().toISOString(); r.animais.push(a); } else { seguirFicha(j, a); if (!j.etq) j.etq = a.etq; } });
     return r;
   }
   return novaReq({ data, origem: "tecsa:" + data, lab: "tecsa", exames: LABS.tecsa.rotina.slice(), animais });
@@ -474,7 +474,7 @@ function reqDoDia(data) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraCitopet(data, a.animalId));
     // coleta nova no mesmo dia depois de salvar: entra no fim da folha
-    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; r.animais.push(a); } else seguirFicha(j, a); });
+    animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; a.incluidoEm = new Date().toISOString(); r.animais.push(a); } else seguirFicha(j, a); });
     return r;
   }
   return novaReq({ data, origem: "doacao:" + data, animais });
@@ -829,8 +829,28 @@ function paginasTecsa(r0, imprimir) {
   }
   return pags;
 }
+// Citopet: acrescentar embaixo dos animais já impressos, na mesma folha (Plínio, 15/12/2026, como o encaixe do TECSA)
+// já impressos: os marcados na impressão (impresso); nas requisições impressas antes desta regra, os que não foram incluídos depois (incluidoEm)
+const jaImpressos = (r) => { const A = r.animais || []; if (!r.impressoEm) return []; return A.some((a) => a.impresso) ? A.filter((a) => a.impresso) : A.filter((a) => !a.incluidoEm && !a.novo); };
+function ordemReq(L) { return [...L.filter((a) => !soEx(a)), ...L.filter(soEx)]; }
+// onde terminou a última folha dos já impressos e se os novos cabem embaixo dela
+function encaixeCito(r) {
+  if (ehProt(r) || !r.impressoEm) return null; const P = jaImpressos(r), N = (r.animais || []).filter((a) => !P.includes(a)); if (!P.length || !N.length) return null;
+  const ASS = 72, ORD = ordemReq(P); let y0 = 0, i = 0, pg = 0;
+  do { let y = PG.Y; const tt = "Requisição de exames", tam = 20, tb = tuboTitulo(PGX + largura(tt, tam, true) + 12, y, PGX + PGW, tam, 88); y += tb.dy; y += Math.max(tam * 0.86 + 12, tb.h + 4);
+    const to = blocoTopo(r, y); y += to.h + 10 + 14;
+    for (let k = 0; i < ORD.length; k++, i++) { const a = ORD[i], sep = soEx(a) && (!i || !soEx(ORD[i - 1])) ? 30 : 0, c = cardAnimal(a, i, y + sep, r); if (k && y + sep + c.h > PG.YMAX - ASS) break; y += sep + c.h + CARD_G; }
+    y0 = y; pg++; } while (i < ORD.length);
+  let y = y0, cabe = true; const NO = ordemReq(N), els = [];
+  NO.forEach((a, k) => { const sep = soEx(a) && !(k ? soEx(NO[k - 1]) : soEx(ORD[ORD.length - 1])) ? 30 : 0, c = cardAnimal(a, P.length + k, y + sep, r); if (y + sep + c.h > PG.YMAX - ASS) cabe = false;
+    if (sep) { const l1 = E.lin(PGX, y + 12, PGX + PGW, y + 12, { s: COR.VERMELHO, lw: 1.2, d: [4, 3] }), t1 = T(PGX + PGW / 2, y + 16, "  EXAMES DIFERENTES · FAZER SÓ O QUE ESTÁ INDICADO NO ANIMAL  ", 8.5, { b: true, c: COR.VERMELHO, a: "m" }); [l1, t1].forEach((o) => o.cor = 1); els.push(l1, t1); }
+    els.push(...c.el); y += sep + c.h + CARD_G; });
+  return { cabe, pagina: pg, novos: N, els };
+}
 function paginasReq(r, imprimir) {
   if (ehProt(r)) return paginasTecsa(r, imprimir);
+  // embaixo dos já impressos: só os cartões novos, sem cabeçalho nem assinatura, na posição da folha já impressa
+  if (r.encaixeCito) { const ec = encaixeCito(r); if (ec && ec.cabe) return [ec.els]; }
   const pags = [], ASS = 72;
   let i = 0;
   if (!r.animais.length) r = Object.assign({}, r, { animais: [] });
@@ -945,6 +965,7 @@ function telaEditor() {
         return `<label class="ex"><input type="checkbox" data-ex="${it[0]}"${x ? " checked" : ""}><span>${esc(it[1])}</span></label>${it[2] && x ? `<input class="loc" data-loc="${it[0]}" placeholder="Local da coleta" value="${esc(exParte(x).local)}">` : ""}`; }).join("")}</div></details>`).join("")}
       <label style="margin-top:10px">Observações (outros exames ou recados para o laboratório)<textarea data-c="obs" rows="2" maxlength="600">${esc(r.obs)}</textarea></label>
     </div>`}
+    ${(() => { const ec = encaixeCito(r); if (!ec) { r.encaixeCito = false; return ""; } if (!ec.cabe) r.encaixeCito = false; return `<div class="cx"><p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b> · ${esc(ec.novos.map((a) => a.nome).join(", "))} ${ec.novos.length > 1 ? "foram acrescentados" : "foi acrescentado"} depois da impressão</p><div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixeCito}" data-a="encaixe-cito" data-v="">Folha nova com todos</button><button type="button" aria-pressed="${!!r.encaixeCito}" data-a="encaixe-cito" data-v="1"${ec.cabe ? "" : " disabled"}>Embaixo, na folha já impressa${ec.pagina > 1 ? " (folha " + ec.pagina + ")" : ""}</button></div>${ec.cabe ? (r.encaixeCito ? `<p class="nota">Coloque na impressora a folha já impressa, na mesma posição. Sai só ${ec.novos.length > 1 ? "os animais novos" : "o animal novo"}, embaixo dos que já estão nela.</p>` : "") : `<p class="nota">Não cabe embaixo na folha já impressa. Imprima numa folha nova.</p>`}</div>`; })()}
     <div class="cx acoes-fim">
       <button type="button" class="btn" data-a="imprimir">${ehProt(r) ? "Imprimir no papel azul" : "Imprimir"}</button>
       ${ehProt(r) ? `<button type="button" class="btn sec" data-a="digital">PDF digital</button>` : `<button type="button" class="btn sec" data-a="a5">Imprimir A5</button><button type="button" class="btn sec" data-a="digital">PDF digital</button>`}
@@ -992,6 +1013,8 @@ async function baixar(imp, a5) {
     if (prot && !imp) pags = pags.map((p) => [E.ret(0, 0, PG.W, PG.H, { f: "#DDEDF8" })].concat(p));
     const bytes = await gerarPDF(imp && !prot ? emCinza(pags) : pags, !imp && !prot, (prot ? "Protocolo de envio de amostras " : "Requisição de exames ") + LABS[r.lab].nome + " " + br(r.data), a5 ? { W: PG.W, H: PG.H, escala: 0.70711 } : { W: PG.W, H: PG.H });
     const nome = (prot ? "Protocolo " : "Requisição ") + LABS[r.lab].nome + " " + br(r.data).replace(/\//g, "-") + (a5 ? " A5" : imp && !prot ? " impressão" : "") + ".pdf";
+    // marca quem saiu nesta impressão (para acrescentar embaixo depois)
+    if (imp && !prot) { const ec = r.encaixeCito ? encaixeCito(r) : null, P0 = jaImpressos(r); (ec && ec.cabe ? P0.concat(ec.novos) : r.animais).forEach((a) => { a.impresso = true; }); r.encaixeCito = false; }
     await salvar(imp);
     if (imp) { try { await ponte("imprimirPdf", nome, b64De(bytes)); } catch (_) { await ponte("baixar", nome, b64De(bytes)); } } else await ponte("baixar", nome, b64De(bytes));
     st.textContent = a5 ? "Pronta em A5. Imprima no papel timbrado A5, com A5 escolhido como papel na impressora e escala 100% (tamanho real), sem ajustar à página." : ehProt(r) ? (!imp ? "PDF digital pronto, na cor do papel azul." : prioL(r).length ? "Pronto. Imprima no papel azul, em cores, para a PRIORIDADE sair em vermelho." : "Pronto. Imprima no papel azul, em preto e branco.") : imp ? "Pronta. Imprima no papel timbrado, em preto e branco." : "PDF digital pronto.";
@@ -1020,10 +1043,11 @@ function ligar() {
     if (a === "txTodos") { const x = TX.find((t) => t.c === b.dataset.v); if (!x) return; const caes = r.animais.filter((an) => !ehGato(an.especie)), on = !caes.every((an) => txTem(an, x.c)); caes.forEach((an) => txPoe(an, x, on)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "soex") { const an = r.animais[+b.dataset.i]; if (!an) return; if (soEx(an)) delete an.soEx; else an.soEx = []; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "encaixe-cito") { r.encaixeCito = !!b.dataset.v; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "encaixe") { r.encaixe = b.dataset.v; r.juntar = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "prioridade") { const P = prioL(r), n = b.dataset.v; r.prioridade = (P.includes(n) ? P.filter((x) => x !== n) : P.concat([n])).join(","); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "juntar") { r.juntar = b.dataset.v; r.encaixe = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
-    if (a === "add-novo") { r.animais.push(cabVazio()); marcarSujo(true); telaEditor(); const d = document.querySelectorAll(".an")[r.animais.length - 1]; if (d) { d.scrollIntoView({ block: "center" }); const n = d.querySelector('[data-f="nome"]'); if (n) n.focus(); } return; }
+    if (a === "add-novo") { r.animais.push(Object.assign(cabVazio(), r.impressoEm ? { incluidoEm: new Date().toISOString() } : {})); marcarSujo(true); telaEditor(); const d = document.querySelectorAll(".an")[r.animais.length - 1]; if (d) { d.scrollIntoView({ block: "center" }); const n = d.querySelector('[data-f="nome"]'); if (n) n.focus(); } return; }
     if (a === "tira") { r.animais.splice(+b.dataset.v, 1); marcarSujo(true); return telaEditor(); }
     if (a === "add-dia") { doacoesDoDia(r.data).forEach((d) => { const an = animalDe(d.animalId); if (an && !r.animais.some((x) => x.animalId === an.id)) r.animais.push(cabAnimal(an, r.data, d.numero)); }); marcarSujo(true); return telaEditor(); }
     if (a === "add") {
@@ -1032,7 +1056,7 @@ function ligar() {
       const an = ach.find((x) => !r.animais.some((y) => y.animalId === x.id)) || ach[0];
       if (r.animais.some((y) => y.animalId === an.id)) return toast(an.nome + " já está na requisição.");
       const d = DOACOES.find((x) => x.animalId === an.id && x.data === r.data);
-      r.animais.push(cabAnimal(an, r.data, d ? d.numero : "")); marcarSujo(true); return telaEditor();
+      r.animais.push(Object.assign(cabAnimal(an, r.data, d ? d.numero : ""), r.impressoEm ? { incluidoEm: new Date().toISOString() } : {})); marcarSujo(true); return telaEditor();
     }
     if (a === "rotina") { r.exames = LABS[r.lab].rotina.slice(); marcarSujo(true); return telaEditor(); }
     if (a === "limpar") { r.exames = []; marcarSujo(true); return telaEditor(); }
