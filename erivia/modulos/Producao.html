@@ -1591,7 +1591,7 @@ function etqBolsaHtml(u) {
   const anti = u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote = doa.lote || "", valB = (() => { const v = String(doa.validade || "").trim(), m = /^(\d{4})-(\d\d)/.exec(v), m2 = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v); return m ? m[2] + "/" + m[1] : m2 ? m2[2] + "/" + m2[3] : v; })();
   const L = (k, v) => "<span>" + esc(k) + (v ? " <b>" + esc(v) + "</b>" : "") + "</span>";
   return '<div class="et n bolsa">' +
-    '<div style="display:flex;align-items:center;gap:8px"><img src="etiqueta-logo.png" alt="Erívia" style="height:38px;display:block;flex:none"><div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px"><img src="etiqueta-manguito.png" alt="" style="width:100%;max-width:205px;height:auto;display:block"><b style="font-size:10px;white-space:nowrap">(61) 90000-0000</b></div></div>' +
+    '<div style="display:flex;align-items:center;gap:8px"><img src="etiqueta-logo.png" alt="Erívia" style="height:' + (ETQ_DEA() ? 47 : 38) + 'px;display:block;flex:none"><div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px"><img src="etiqueta-manguito.png" alt="" style="width:100%;max-width:' + (ETQ_DEA() ? 'none' : '205px') + ';height:auto;display:block"><b style="font-size:10px;white-space:nowrap">(61) 90000-0000</b></div></div>' +
     '<div class="fino enc" style="font-size:8.6px;line-height:1.2;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 0">' + esc(OBS_BOLSA).replace("NÃO AQUECER", "<b>NÃO AQUECER</b>") + "</div>" +
     '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-end"><div style="display:flex;flex-direction:column;gap:1px">' + barrasEtq(u.id, 20, 2) + '<b style="font-size:11px">' + esc(u.id) + '</b></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px">' + (codHemo(u) ? barrasEtq(codHemo(u), 20, 2) : "") + '<b style="font-size:11px;white-space:nowrap">' + esc(comp) + "</b></div></div>" +
     (baixoVolume(u) ? '<b style="font-size:10px;text-align:center;border:1.5px solid #000;padding:1px 0;letter-spacing:.02em">' + BAIXO_VOL + "</b>" : "") +
@@ -1881,6 +1881,9 @@ async function embalagem(E0) {
 }
 /* ── impressão direta na Zebra (ZPL): letras, números e códigos de barras com as fontes da própria impressora; logo, selo e manguito em bitmap 1 bit ── */
 const ZIMG = {};
+// logo da DEA+ sem a sobra à direita (mais estreito que o do CVH): na Zebra vai pela mesma altura, não pela largura
+const ETQ_DEA = () => window.CVH_MARCA === "DEA+";
+const zplLogoW = (w) => ETQ_DEA() ? Math.round(w * 463 / 900) : w;
 async function zplImg(src, w) {
   const k = src + "|" + w; if (ZIMG[k]) return ZIMG[k];
   const im = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error("Não consegui abrir " + src)); i.src = src; });
@@ -1906,10 +1909,11 @@ function dadosBolsaEtq(u) {
   return { a, doa, comp: nomeHemo(u).toUpperCase(), baixo: baixoVolume(u), dea: etqTipo(a.tipoSanguineo), dal: etqDal(a.dal), col, venc, valB, anti: u.componente === "CH" ? "SAGM-1" : (doa.anticoagulante || "CPD"), lote: doa.lote || "", ht: u.componente === "CH" && htEtq(D) != null ? fmt(htEtq(D), 0) : "" };
 }
 async function zplBolsa(u, n) {
-  const B = dadosBolsaEtq(u), L = await zplImg("etiqueta-logo.png", 400), hc = codHemo(u), mw = 776 - (24 + L.w + 20), M = await zplImg("etiqueta-manguito.png", Math.min(330, mw));
+  const dx = ETQ_DEA(), B = dadosBolsaEtq(u), L = await zplImg("etiqueta-logo.png", dx ? 253 : 400), hc = codHemo(u), mw = 776 - (24 + L.w + (dx ? 16 : 20)), M = await zplImg("etiqueta-manguito.png", dx ? mw : Math.min(330, mw));
+  // DEA+ (Plínio, 15/12/2026): logo um pouco maior e o manguito começando perto do nome, com o telefone embaixo dele
   const dea = (B.dea || "TIPO NÃO INFORMADO").split(/ (?=POSITIVO|NEGATIVO)/), tam = B.dal ? (B.baixo ? 44 : 50) : 58, k2 = B.baixo ? 24 : 0, d = 12;   // d: tudo 12 pontos abaixo (a Zebra corta ~1 mm no topo)
   let z = "^XA^CI28^PW800^LL800^LH0,0";
-  z += "^FO24,18" + L.gf + "^FS^FO" + (776 - M.w) + ",24" + M.gf + "^FS" + zfb(376, 24 + M.h + 6, 24, 22, 400, 1, "R", "(61) 90000-0000");
+  const mt = dx ? 18 : 24; z += "^FO24,18" + L.gf + "^FS^FO" + (776 - M.w) + "," + mt + M.gf + "^FS" + zfb(376, mt + M.h + (dx ? 4 : 6), 24, 22, 400, 1, "R", "(61) 90000-0000");
   const t = 18 + L.h + 8;   // fim do cabeçalho
   z += zbox(24, t, 752, 2) + zfb(24, t + 8, 20, 18, 752, 5, "C", OBS_BOLSA) + zbox(24, t + 112, 752, 2);
   const y0 = t + 120;   // códigos de barras
@@ -1983,7 +1987,7 @@ async function zplPequena(u, n) {
 }
 async function zplReserva(u, R, n) {
   const ext = /EXTERNA/i.test(R.tipPac || ""); R = Object.assign({}, R, { tipPac: ext && !/\*$/.test(R.tipPac) ? R.tipPac + "*" : R.tipPac });
-  const L = await zplImg("etiqueta-logo.png", 300), M = await zplImg("etiqueta-manguito.png", 400), comp = NOME_ETQ[u.componente] || u.componente, hc = codHemo(u);
+  const L = await zplImg("etiqueta-logo.png", zplLogoW(300)), M = await zplImg("etiqueta-manguito.png", 400), comp = NOME_ETQ[u.componente] || u.componente, hc = codHemo(u);
   let z = "^XA^CI28^PW800^LL800^LH0,0";
   z += "^FO24,14" + L.gf + "^FS^FO" + (776 - M.w) + ",12" + M.gf + "^FS";
   z += zbox(24, 92, 752, 436, 2);
