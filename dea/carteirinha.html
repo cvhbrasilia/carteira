@@ -1491,7 +1491,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261215000114">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261215000503">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2899,7 +2899,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261215000114';
+  var VERSAO = '20261215000503';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -13309,6 +13309,8 @@ async function telaFx(id) {
       (!rm ? (((d.pedido || {}).equipo) ? ((d.equipoEnvio || {}).vai ? '<p><b>Equipo separado para ir com a bolsa ✓</b></p>' : '<p><b>Não esqueça de enviar o equipo com esta bolsa.</b></p>') : '') +
         '<div class="fx-bts"><button class="btn sec2" data-acao="fx-etapa" data-v="desliberar">Desfazer a liberação</button><button class="btn" data-acao="fx-embalar">Etiquetas, caixa e saída</button></div>' :
         '<p><b>Caixa ' + esc(rm.id) + '</b> · ' + esc({ preparo: 'em preparo', transito: 'saiu ' + hr(rm.saida_em), entregue: 'entregue ' + hr(rm.entrega_em), recebida: 'recebida', concluida: 'concluída' }[rm.situacao] || rm.situacao) + '</p>' +
+        // horário da saída: corrigir quando a saída foi registrada depois que a bolsa saiu, ou tirar do link (Plínio, 14/12/2026)
+        (rm.situacao !== 'preparo' ? (sm => '<div class="fx-bts" style="grid-template-columns:1fr"><button class="btn sec2" data-acao="fx-saida-hora">' + (sm.semHora ? 'Saída sem horário no link · corrigir' : sm.em ? 'Saída às ' + esc(hr(sm.em)) + ' (corrigida) · corrigir' : 'Corrigir o horário da saída') + '</button></div>')(d.saidaManual || {}) : '') +
         // link da corrida do Uber direto aqui, sem voltar à embalagem: aparece no link de acompanhamento
         // link do Uber: colou e toca em "Enviar o link": vai para o link de acompanhamento e fica marcado como enviado (Plínio, 12/12/2026)
         (rm.situacao === 'preparo' ? ((rm.emb || {}).link && (rm.emb || {}).via !== 'motoboy' && !E.fxUberTrocar ? '<div class="fx-cads ok"><div><b>Link do Uber enviado ✓</b><small>' + esc([(rm.emb.linkEnviadoEm || rm.emb.linkEm) ? hr(rm.emb.linkEnviadoEm || rm.emb.linkEm) : '', rm.emb.linkEnviadoPor || ''].filter(Boolean).join(' · ')) + ' · já aparece no link de acompanhamento</small></div></div><div class="fx-bts" style="grid-template-columns:1fr"><button class="btn sec2" data-acao="fx-uber-trocar">Trocar o link</button></div>' :
@@ -17718,6 +17720,12 @@ const ACOES = {
     ['#fxCorPix', '#fxCorCred'].forEach(k => { const el = $(k); if (el) el.addEventListener('input', tot); }); tot(); },
   'fx-pg-corrigir-ok': async b => { b.disabled = true;
     try { await api('fxAtPagamento', E.sessao, E.fxAt, { acao: 'corrigirPago', pix: ($('#fxCorPix') || {}).value, credito: ($('#fxCorCred') || {}).value, parcelas: ($('#fxCorParc') || {}).value }); fecharFolha(); toast('Valor pago corrigido.'); telaFx(E.fxAt); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'fx-saida-hora': () => { const a = E.fxR.a, sm = (a.dados || {}).saidaManual || {}, agora = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    abrirFolha('Horário da saída', '<p class="nota">Use quando a saída foi registrada no app depois que a bolsa já tinha saído. O horário certo aparece no link de acompanhamento.</p><label class="rot">Saiu às<input type="datetime-local" id="fxSaidaEm" max="' + agora + '" value="' + esc(sm.em ? new Date(Date.parse(sm.em) - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '') + '" style="width:100%;box-sizing:border-box"></label>' +
+      '<div class="fx-bts"><button class="btn sec2" data-acao="fx-saida-hora-ok" data-v="sem">Tirar o horário do link</button><button class="btn" data-acao="fx-saida-hora-ok" data-v="em">Salvar o horário</button></div>' + (sm.em || sm.semHora ? '<div class="fx-bts" style="grid-template-columns:1fr"><button class="btn sec2" data-acao="fx-saida-hora-ok" data-v="limpar">Voltar ao horário registrado</button></div>' : '')); },
+  'fx-saida-hora-ok': async b => { const a = E.fxR.a, v = b.dataset.v, em = vl('fxSaidaEm');
+    if (v === 'em' && !em) return toast('Escolha o dia e a hora em que a bolsa saiu.');
+    b.disabled = true; try { await api('fxAtSaidaHora', E.sessao, a.id, v === 'sem' ? { semHora: true } : v === 'limpar' ? { limpar: true } : { em: new Date(em).toISOString() }); fecharFolha(); toast('Horário da saída atualizado.'); telaFx(a.id); } catch (e) { toast(e.message, 7000); b.disabled = false; } },
   'fx-saida-desfazer': async b => { if (!confirm('Desfazer a saída da caixa ' + b.dataset.v + '? Ela volta para a preparação, e a saída é registrada de novo quando o motorista pegar a caixa.')) return; b.disabled = true;
     try { await api('estRemessaAcao', E.sessao, b.dataset.v, 'desfazer', { motivo: 'saída registrada antes da hora' }); toast('Saída desfeita. A caixa voltou para a preparação.', 5000); telaFx(E.fxAt); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   'fx-estorno': () => { const a = E.fxR.a, D = a.dados || {}, pg = D.pagamento || {}, M = new Set(D.marcados || []), I = (D.itensOrcamento || []).filter(x => !x.removido && x.k !== 'desconto' && x.k !== 'bolsa' && M.has(x.k));
