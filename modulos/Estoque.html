@@ -556,6 +556,7 @@ function abrirUnidade(id) {
   if (!fim) {
     if (u.situacao === "quarentena") acoes += bt("liberar", "Liberar para uso", " ");
     if (u.situacao === "disponivel") acoes += bt("reservar", "Reservar", " ");
+    if (u.situacao === "disponivel" && S.admin) acoes += bt("cancelarLiberacao", "Cancelar a liberação");
     // reservada → tipagem e prova de compatibilidade → liberada para transfusão → no dia seguinte, transfundida (sai do estoque)
     if (["reservada", "transito", "retirada"].includes(u.situacao) && D.reservaInfo && !liberada(u)) acoes += bt("liberarTx", "Liberar (sai do estoque)", " ");
     if (u.situacao === "reservada" && liberada(u)) acoes += bt("transf", "Transfundida", " ") + bt("desfazerLiberacao", "Desfazer a liberação");
@@ -693,6 +694,7 @@ async function acaoUnidade(acao, o) {
       provas: [{ bolsa: "", doador: String(u.coleta || u.id).split(" ")[0], maior: (H.prova || [])[0] ? (/incomp/i.test(H.prova[0].resultado) ? "Incompatível" : "Compatível") : "" }], tipagemHP: (H.tipagem || []).filter((x) => !/controle|não realizado/i.test(x.exame || "")) };
     try { await ponte("laudoBolsa", { tipo: acao === "laudoTip" ? "tipagem" : "compat", pedido }); } catch (e) { toast(e.message, 6000); } return; }
   if (acao === "etqRes") { if (!S.rec) { try { S.rec = await est("estReceptores"); } catch (e) { S.rec = []; } } S.etqAbaOn = "res"; $("#uForm").innerHTML = etqAbasHtml(u) + formEtqRes(u, dadosReserva(u)); previaRes(); return; }
+  if (acao === "cancelarLiberacao" && !confirm("Cancelar a liberação da bolsa " + u.id + "? Ela volta para aguardando liberação.")) return;
   if (acao === "devApta" || acao === "devBloq") { a = "receberDevolucao"; o.apta = acao === "devApta"; }
   if (acao === "conferirSim" || acao === "conferirNao") { a = "conferirCongelamento"; o.congelado = acao === "conferirSim"; }
   try { const r = await est("estUnidadeAcao", u.id, a, o); Object.assign(u, r); S.ev.unshift({ quando: new Date().toISOString(), coleta: u.coleta, unidade_id: u.id, tipo: "unidade:" + a, usuario: CTX.usuario || "", dados: o }); toast(a === "cancelarReserva" && u.situacao === "quarentena" ? "Reserva cancelada. A bolsa voltou para Aguardando liberação, porque foi reservada antes da liberação dos exames." : "Feito.", a === "cancelarReserva" && u.situacao === "quarentena" ? 9000 : undefined); pintar(); abrirUnidade(u.id); }
