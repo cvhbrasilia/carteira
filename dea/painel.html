@@ -1491,7 +1491,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261215160208">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261215161259">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2903,7 +2903,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261215160208';
+  var VERSAO = '20261215161259';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -10216,6 +10216,9 @@ function agBuscaCalc() {
   clearTimeout(E.agBuscaT); E.agBuscaT = setTimeout(async () => {
     const box = $('#agBusca'); if (!box) return; const o = agBuscaDados();
     if (!o.animalId) { box.innerHTML = '<p class="nota">Escolha o doador para calcular a busca pelo endereço do responsável.</p>'; return; }
+    // cadastro do responsável sem o endereço completo: a busca não entra na rota do Jonathan; pede para completar (Plínio, 15/12/2026)
+    { const an = animalDe(o.animalId), rp = an ? respDe(an) : null, F = [['logradouro', 'endereço'], ['numero', 'número'], ['bairro', 'bairro'], ['cidade', 'cidade'], ['uf', 'UF'], ['cep', 'CEP']].filter(([k]) => !String((rp || {})[k] || '').trim()).map(x => x[1]);
+      if (rp && F.length) { box.innerHTML = '<div class="ag-extra"><p><b>Cadastro do responsável incompleto:</b> falta ' + esc(F.length > 1 ? F.slice(0, -1).join(', ') + ' e ' + F[F.length - 1] : F[0]) + '.</p><p class="nota">Complete o cadastro de ' + esc(rp.nome || 'responsável') + ' para a busca entrar na rota do Jonathan com a localização. Depois, abra este agendamento e salve de novo.</p></div>'; E.agBuscaR = { erro: 'incompleto', faltam: F }; return; } }
     const chave = JSON.stringify(o); E.agBuscaK = chave; box.innerHTML = '<p class="nota">Calculando a busca pelo endereço do cadastro…</p>';
     let r; try { r = await api('trpBuscaDoador', E.sessao, o); } catch (e) { r = { erro: e.message }; } if (E.agBuscaK !== chave || !$('#agBusca')) return;
     E.agBuscaR = r; agBuscaPinta();
@@ -18932,7 +18935,8 @@ const ACOES = {
       if (cAnt.paradaId && ['cancelado', 'faltou'].includes(o.status)) api('trpParadaAcao', E.sessao, cAnt.paradaId, 'cancelar', { motivo: 'Agendamento ' + (o.status === 'faltou' ? 'com falta' : 'cancelado') }).catch(() => {});
       // busca de Fiorino sem parada: a rota do motorista é criada sozinha no app da Fiorino ao salvar (Plínio, 15/12/2026)
       let rotaMsg = '';
-      if (o.coleta && o.coleta.chega === 'fiorino' && !o.coleta.paradaId && o.animalId && !['cancelado', 'faltou', 'realizado'].includes(o.status)) {
+      if (o.coleta && o.coleta.chega === 'fiorino' && E.agBuscaR && E.agBuscaR.faltam) rotaMsg = ' Complete o cadastro do responsável (falta ' + E.agBuscaR.faltam.join(', ') + ') para a busca entrar na rota do Jonathan.';
+      if (o.coleta && o.coleta.chega === 'fiorino' && !o.coleta.paradaId && o.animalId && !(E.agBuscaR && E.agBuscaR.faltam) && !['cancelado', 'faltou', 'realizado'].includes(o.status)) {
         try { const rb = await api('trpBuscaDoador', E.sessao, { animalId: o.animalId, data: o.data, hora: o.hora, junto: o.coleta.junto || '', avisar: true });
           if (rb && rb.paradaId) { const r3 = await api('agendaSalvar', E.sessao, Object.assign({}, o, { id: r.id, coleta: Object.assign({}, o.coleta, { paradaId: rb.paradaId, sair: rb.sair || '' }) })); const j = l.findIndex(x => x.id === r3.id); if (j >= 0) l[j] = r3; rotaMsg = ' Busca na rota da Fiorino: sair às ' + rb.sair + '.'; }
           else if (rb && rb.erro) rotaMsg = ' A busca não entrou na rota da Fiorino: ' + rb.erro; } catch (e) { rotaMsg = ' A busca não entrou na rota da Fiorino: ' + e.message; } }
