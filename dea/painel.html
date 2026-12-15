@@ -1491,7 +1491,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261215132100">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261215142159">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2903,7 +2903,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261215132100';
+  var VERSAO = '20261215142159';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -12004,6 +12004,9 @@ async function abrirHojeAnimal(aid, passo) {
         : c.ped ? '' : '<div class="mini-bts"><input id="hjMot" placeholder="Motivo para liberar antes" style="flex:1;min-width:180px"><button class="btn sec2" data-acao="hj-pedir" data-id="' + aid + '" data-v="' + esc(c.numero) + '">Pedir liberação a ' + esc((E.ph.rtNome || 'responsável técnico').split(' ')[0]) + '</button></div>') : '<p class="nota">Repouso de 2 h completo. Pode seguir para a produção.</p>') +
       (podeProd ? '<div class="mini-bts"><button class="btn" data-acao="hj-col" data-v="' + esc(c.numero) + '" data-alvo="producao">' + (prod ? 'Continuar a produção' : 'Abrir a produção') + '</button></div>' : '') + '</div>';
   }
+  // gato coletado: laudo do teste rápido de FIV e FeLV direto daqui (Plínio, 15/12/2026)
+  if (!am && c && !c.nc && /fel|gat/i.test(an.especie || '') && pode('laudos')) { const fv = (E.labRec || []).find(y => y.origem === 'cvh' && y.animalId === aid && y.chave === 'cvh-fiv:' + aid + ':' + hoje()), feito = fv && fv.situacao === 'feito';
+    prodH += '<div class="hj-s"><h3>FIV e FeLV</h3><p class="nota">' + (feito ? 'Laudo do teste rápido feito.' : 'Teste rápido da coleta. O laudo abre com os dados da doação e falta só a foto do teste.') + '</p><div class="mini-bts"><button class="btn' + (feito ? ' sec2' : '') + '" data-acao="hj-fiv" data-id="' + aid + '" data-v="' + esc(c.numero) + '">' + (feito ? 'Abrir o laudo' : 'Fazer o laudo de FIV e FeLV') + '</button></div></div>'; }
   // estoque de insumos: a composição da coleta sai sozinha; o que foi gasto a mais é registrado aqui, com o motivo
   // também sem a ficha numerada (coleta que não aconteceu, caso do Otto, Plínio 10/12/2026): fica registrado pelo animal e pela data
   if (!am && !(c && c.nc) && pode('insumos')) prodH += '<div class="hj-s"><h3>Materiais da coleta</h3><p class="nota">O material padrão da coleta sai sozinho do estoque de insumos. Gastou a mais (coleta frustrada, nova punção, bolsa descartada)? Registre aqui.</p><div class="mini-bts"><button class="btn sec2" data-acao="ins-extra" data-proc="coleta" data-v="' + esc((c && c.numero) || ('A:' + aid + ':' + hoje())) + '" data-fase="1">Usei mais material</button></div></div>';
@@ -18806,6 +18809,11 @@ const ACOES = {
   'laudo-tecsa': () => { E.laudoVolta = $('#labRec') ? 'inicio' : 'todos'; E.laudoTipo = 'tecsa'; abrirModulo('laudos', null); },
   'lab-todos': () => pintarLaboratorios(true),
   'lab-marcar': async b => { try { for (const id of String(b.dataset.id).split(',').filter(Boolean)) await api('laboratorioMarcar', E.sessao, id, { situacao: b.dataset.v }); pintarLaboratorios(); } catch (e) { toast(e.message, 4000); } },
+  'hj-fiv': async b => { const aid = b.dataset.id; b.disabled = true;
+    try { await api('laboratorioFivPendente', E.sessao, { animalId: aid, data: hoje(), numero: b.dataset.v || '' }); E.labRec = await api('laboratoriosListar', E.sessao, true);
+      const x = E.labRec.find(y => y.origem === 'cvh' && y.animalId === aid && y.chave === 'cvh-fiv:' + aid + ':' + hoje()); if (!x) throw new Error('Não achei o teste de FIV e FeLV desta coleta.');
+      if (x.situacao === 'feito' && x.registroId) { fecharFolha(); abrirModulo('laudos', aid); return; }
+      fecharFolha(); ACOES['lab-laudo']({ dataset: { id: x.id } }); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
   'lab-laudo': async b => { const x = (E.labRec || []).find(y => y.id === b.dataset.id); if (!x) return; const an = animalDoLab(x);
     // teste rápido de FIV e FeLV da coleta do gato: abre o laudo pronto com os dados da doação; falta só a foto
     if (x.origem === 'cvh') { api('laboratorioMarcar', E.sessao, x.id, { situacao: x.situacao === 'novo' ? 'visto' : x.situacao }).catch(() => {}); E.laudoPdfLab = { id: '', origem: 'cvh', labId: x.id }; E.laudoTipo = 'fiv'; abrirModulo('laudos', an ? an.id : null); return; }
