@@ -176,7 +176,7 @@ const est = (fn, ...a) => ponte("est", fn, ...a);
 let tT = null;
 function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
 function abrirGaveta(t, h) { const mesma = $("#gaveta").classList.contains("on") && $("#gvT").textContent === t, sc = $("#gvC").scrollTop; $("#gvT").textContent = t; $("#gvC").innerHTML = h; $("#gvC").scrollTop = mesma ? sc : 0; $("#gaveta").classList.add("on"); $("#veu").classList.add("on"); $("#gaveta").setAttribute("aria-hidden", "false"); }
-function fecharGaveta() { $("#gaveta").classList.remove("on"); $("#veu").classList.remove("on"); $("#gaveta").setAttribute("aria-hidden", "true"); S.prodAberta = null; S.uniAberta = null; S.remAberta = null; }
+function fecharGaveta() { try { localStorage.removeItem("cvh_rasc_aberta"); } catch (_) {} $("#gaveta").classList.remove("on"); $("#veu").classList.remove("on"); $("#gaveta").setAttribute("aria-hidden", "true"); S.prodAberta = null; S.uniAberta = null; S.remAberta = null; }
 // deslizar a gaveta para baixo no celular fecha
 (() => { let y0 = null; const g = $("#gaveta"); g.addEventListener("touchstart", (e) => { y0 = $("#gvC").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true }); g.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) fecharGaveta(); y0 = null; }, { passive: true }); })();
 
@@ -330,12 +330,29 @@ function travaHtml(coleta) {
       : R.ped ? "" : '<label>Motivo para liberar antes</label><input type="text" id="libMot" maxlength="300" placeholder="ex.: só CH e PFC, sem plaquetas"><button class="btn sec" data-a="pPedirLib">Pedir liberação a ' + esc((S.ph.rtNome || "o responsável técnico").split(" ")[0]) + "</button>") + "</div>";
 }
 const travada = (coleta) => { const R = repouso(coleta); return !!(R && !R.lib && R.falta > 0); };
+// rascunho automático (Plínio, 15/12/2026: "quando estiver fazendo as coisas, tem que salvar a tela automaticamente"): o que é digitado na produção e na bolsa
+// fica guardado no aparelho enquanto não é salvo, e as fotos do micro-Ht lidas ficam no IndexedDB; atualizar o app ou fechar a tela não perde nada
+const RASC_H = 24 * 36e5;
+const rascChave = () => S.prodAberta ? "p:" + S.prodAberta : S.uniAberta ? "u:" + S.uniAberta : "";
+function rascLer(k) { try { const r = JSON.parse(localStorage.getItem("cvh_rasc_" + k) || "null"); return r && Date.now() - r.em < RASC_H ? r.v || {} : {}; } catch (_) { return {}; } }
+function rascGuardar() { const k = rascChave(), g = $("#gvC"); if (!k || !g || !$("#gaveta").classList.contains("on")) return; const v = rascLer(k);
+  g.querySelectorAll("input[id], textarea[id]").forEach((i) => { if (i.type === "file" || i.type === "checkbox" || i.type === "password" || /^cam/.test(i.id)) return; if (i.value !== "") v[i.id] = i.value; else delete v[i.id]; });
+  try { localStorage.setItem("cvh_rasc_" + k, JSON.stringify({ em: Date.now(), v })); localStorage.setItem("cvh_rasc_aberta", JSON.stringify({ k, em: Date.now() })); } catch (_) {} }
+function rascRepor(k) { const v = rascLer(k), g = $("#gvC"); if (!g) return; Object.entries(v).forEach(([id, x]) => { const i = g.querySelector("#" + CSS.escape(id)); if (i && i.value === "" && !i.disabled) i.value = x; }); }
+document.addEventListener("input", (ev) => { if (!ev.target.closest || !ev.target.closest("#gvC")) return; clearTimeout(window.tRasc); window.tRasc = setTimeout(rascGuardar, 400); });
+document.addEventListener("change", (ev) => { if (ev.target.closest && ev.target.closest("#gvC")) rascGuardar(); });
+// fotos do micro-Ht lidas e ainda não salvas
+const IDB = { db: null, abrir() { return this.db || (this.db = new Promise((ok) => { try { const r = indexedDB.open("cvh-estoque", 1); r.onupgradeneeded = () => r.result.createObjectStore("micro"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (_) { ok(null); } })); },
+  async pôr(k, v) { const d = await this.abrir(); if (!d) return; try { const t = d.transaction("micro", "readwrite"); v ? t.objectStore("micro").put(Object.assign({ em: Date.now() }, v), k) : t.objectStore("micro").delete(k); } catch (_) {} },
+  async todos() { const d = await this.abrir(); if (!d) return {}; return new Promise((ok) => { const o = {}; try { const c = d.transaction("micro").objectStore("micro").openCursor(); c.onsuccess = () => { const x = c.result; if (!x) return ok(o); if (Date.now() - (x.value.em || 0) < RASC_H) o[x.key] = x.value; x.continue(); }; c.onerror = () => ok(o); } catch (_) { ok(o); } }); } };
+IDB.todos().then((o) => Object.entries(o).forEach(([k, v]) => { if (!MICRO_LIDO[k]) MICRO_LIDO[k] = v; }));
 // redesenhar a produção aberta (conta da SAGcalculadora, atualização) não apaga o que já foi digitado e ainda não foi salvo (Plínio, 15/12/2026)
 function abrirProducao(coleta) {
   const g0 = $("#gvC"), mesma = S.prodAberta === coleta && $("#gaveta").classList.contains("on") && g0, dig = {};
   if (mesma) g0.querySelectorAll("input[id], textarea[id]").forEach((i) => { if (i.type !== "file" && i.type !== "checkbox" && i.value !== "") dig[i.id] = i.value; });
   const r = abrirProducao0(coleta);
   if (mesma) { const g = $("#gvC"); Object.entries(dig).forEach(([id, v]) => { const i = g && g.querySelector("#" + CSS.escape(id)); if (i && i.value === "") i.value = v; }); }
+  rascRepor("p:" + coleta); rascGuardar();
   return r;
 }
 function abrirProducao0(coleta) {
@@ -554,7 +571,8 @@ function gruposUnidade(u) {
   }
   return G;
 }
-function abrirUnidade(id) {
+function abrirUnidade(id) { const r = abrirUnidade0(id); if (S.uniAberta === id) { rascRepor("u:" + id); rascGuardar(); } return r; }
+function abrirUnidade0(id) {
   const u = S.uni.find((x) => x.id === id); if (!u) return;
   S.uniAberta = id; const D = u.dados || {}, a = u.animal_id ? doadorDe(u) : { especie: D.especie || '', tipoSanguineo: D.tipoSanguineo || '' }, al = alertaValidade(u), fim = ["utilizada", "descartada"].includes(u.situacao);
   const evs = S.ev.filter((e) => e.unidade_id === id || (e.coleta === u.coleta && !e.unidade_id)).slice(0, 25);
@@ -2458,7 +2476,7 @@ async function salvarValMicro(id, extra) {
   const r = num(vi.value); extra = extra || {}; if (r == null && !extra.b64Escal && !extra.tirarEscal) return;
   if (r != null && (r < 5 || r > 99)) return toast("Confira o micro-Ht do escalímetro (entre 5 e 99%).", 5000);
   const k = co + ":" + id; if (r != null) MICRO_VAL[k] = r; const L = MICRO_LIDO[k] || {};
-  try { const R = await est("estMicroValSalvar", Object.assign({ coleta: co, campo: id, regua: r, foto: num(campo && campo.value), ia: L.ia, pontos: L.pontos, iaPontos: L.iaPontos, b64: L.b64 }, extra)); L.b64 = null;
+  try { const R = await est("estMicroValSalvar", Object.assign({ coleta: co, campo: id, regua: r, foto: num(campo && campo.value), ia: L.ia, pontos: L.pontos, iaPontos: L.iaPontos, b64: L.b64 }, extra)); if (L.b64) IDB.pôr(k, null); L.b64 = null;
     // foto já guardada não se perde quando o valor é salvo de novo (o campo salva ao perder o foco, ao voltar da câmera): sem pedir a foto outra vez (Plínio, 15/12/2026)
     MICRO_ESC[k] = (R && R.escalUrl) || (extra.b64Escal ? "tem" : MICRO_ESC[k] || ""); pintarEscal(id);
     // a foto do escalímetro é pedida logo depois do valor (Plínio, 09/12/2026): sem ela a amostra não serve para a publicação
@@ -2698,7 +2716,7 @@ function marcasMicro(cv, campo) {
     if (a === "usar") { const v = Math.round(ht() * 10) / 10; campo.value = campo.type === "number" ? v : String(v).replace(".", ","); campo.dispatchEvent(new Event("input", { bubbles: true }));
       const k2 = microColeta(campo.id) + ":" + campo.id, n2 = (p) => ({ x: Math.round(p.x / W * 1000), y: Math.round(p.y / H * 1000) });
       MICRO_LIDO[k2] = { ia: iaP.length === 3 ? Math.round(dist(iaP[0], iaP[1]) / dist(iaP[0], iaP[2]) * 1000) / 10 : null, pontos: P.map(n2), iaPontos: iaP.length === 3 ? iaP.map(n2) : null, b64: url.split(",")[1] };
-      ov.remove(); campo.focus(); toast("Micro-Ht pela foto: " + fmt(v, 1) + "%. Confira antes de salvar.", 7000); if ($("#val_" + campo.id) && num($("#val_" + campo.id).value) != null) salvarValMicro(campo.id); } });
+      IDB.pôr(k2, MICRO_LIDO[k2]); rascGuardar(); ov.remove(); campo.focus(); toast("Micro-Ht pela foto: " + fmt(v, 1) + "%. Confira antes de salvar.", 7000); if ($("#val_" + campo.id) && num($("#val_" + campo.id).value) != null) salvarValMicro(campo.id); } });
   pintar();
   // primeiro a leitura automática na própria foto; a IA entra só se ela não achar o capilar
   { const A = microAuto(cv); if (A) { P.push(...A.p); iaP.push(...A.p); pintar(); ov.querySelector(".mh-ia").innerHTML = (A.certo ? "Marcas feitas automaticamente. <b>Confira as 3 marcas.</b>" : "Marcas feitas automaticamente, mas o menisco não ficou nítido na foto. <b>Confira principalmente a marca 3.</b>") + " Toque na foto para abrir em tela cheia e ampliar com dois dedos."; return; } }
@@ -2746,6 +2764,9 @@ async function iniciar() {
     // fracionamento no meio (app atualizado, tela fechada): volta para onde parou (Plínio, 12/12/2026)
     if (!S.fw && !CTX.embalar && !CTX.etiqueta && !(K && K.coleta) && !CTX.item) { const r0 = fwRascunho(); let a0 = null; try { a0 = JSON.parse(localStorage.getItem("cvh_fw_aliq") || "null"); } catch (_) {}
       if (r0) fwAbrir(r0.mae); else if (a0 && a0.mae && fwAliqDe(a0.mae) && S.uni.some((u) => u.id === a0.mae && !["utilizada", "descartada"].includes(u.situacao))) fwAbrir(a0.mae); }
+    // produção ou bolsa aberta quando o app atualizou: reabre com o que estava digitado (Plínio, 15/12/2026)
+    if (!$("#gaveta").classList.contains("on") && !CTX.embalar && !CTX.etiqueta && !(K && K.coleta) && !CTX.item) { let ab = null; try { ab = JSON.parse(localStorage.getItem("cvh_rasc_aberta") || "null"); } catch (_) {}
+      if (ab && Date.now() - ab.em < 12 * 36e5) { const [t, id] = [ab.k.slice(0, 1), ab.k.slice(2)]; if (t === "p" && id) abrirProducao(id); else if (t === "u" && (S.uni || []).some((u) => u.id === id)) abrirUnidade(id); } }
     abrirItemAviso(CTX.item); }
   catch (e) { $("#app").innerHTML = '<div class="cx vazio">Não consegui abrir o estoque. ' + esc(e.message || String(e)) + "</div>"; }
 }
