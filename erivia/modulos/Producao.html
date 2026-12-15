@@ -125,7 +125,7 @@ input[type=text],input[type=number],input[type=date],select,textarea{width:100%;
 
 /* etiqueta da bolsa que está no estoque da Intensivet, no verde da Intensivet tirado do site deles (Plínio, 13/12/2026) */
 .chip.ints{background:#55BBA6;color:#fff;font-weight:700;margin-left:2px;vertical-align:1px}
-</style><style id="paleta-cvh">
+.esc-rec .er-z{position:relative;margin:8px 0;overflow:hidden;border-radius:10px;touch-action:none;user-select:none;-webkit-user-select:none}.esc-rec .er-z img{display:block;max-width:100%;max-height:56vh;width:auto;height:auto;margin:0 auto;border-radius:10px;-webkit-user-drag:none;pointer-events:none}.esc-rec .er-r{position:absolute;border:2.5px solid #B43E49;background:rgba(180,62,73,.12);border-radius:4px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}.esc-rec .mh-cx{max-height:94vh;overflow:auto}.esc-rec .er-sair{width:100%;margin-top:8px}</style><style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
 .btn.sec,.btn.sec2{background:#EEF2EE;color:#123B40;border-color:#B8CBC5}
 .btn.cara{background:#5E8C86;color:#0E2C30}
@@ -2452,7 +2452,8 @@ async function salvarValMicro(id, extra) {
   if (r != null && (r < 5 || r > 99)) return toast("Confira o micro-Ht do escalímetro (entre 5 e 99%).", 5000);
   const k = co + ":" + id; if (r != null) MICRO_VAL[k] = r; const L = MICRO_LIDO[k] || {};
   try { const R = await est("estMicroValSalvar", Object.assign({ coleta: co, campo: id, regua: r, foto: num(campo && campo.value), ia: L.ia, pontos: L.pontos, iaPontos: L.iaPontos, b64: L.b64 }, extra)); L.b64 = null;
-    MICRO_ESC[k] = (R && R.escalUrl) || ""; pintarEscal(id);
+    // foto já guardada não se perde quando o valor é salvo de novo (o campo salva ao perder o foco, ao voltar da câmera): sem pedir a foto outra vez (Plínio, 15/12/2026)
+    MICRO_ESC[k] = (R && R.escalUrl) || (extra.b64Escal ? "tem" : MICRO_ESC[k] || ""); pintarEscal(id);
     // a foto do escalímetro é pedida logo depois do valor (Plínio, 09/12/2026): sem ela a amostra não serve para a publicação
     if (r != null && !extra.b64Escal && !extra.tirarEscal && !MICRO_ESC[k]) pedirEscal(id);
     toast(extra.tirarEscal ? "Foto do escalímetro tirada." : extra.b64Escal ? "Foto do escalímetro guardada no controle de qualidade." : "Validação guardada no controle de qualidade: escalímetro " + fmt(r, 1) + "%" + (num(campo && campo.value) != null ? " · leitura " + fmt(num(campo.value), 1) + "%" : "") + ".", 5000); }
@@ -2465,7 +2466,29 @@ let ALVO_ESC = "";
 fotoEscal.addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f || !ALVO_ESC) return;
   try { const im = await new Promise((ok, erro) => { const u = URL.createObjectURL(f), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => erro(new Error("Não consegui abrir a foto.")); i.src = u; });
     const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas"); cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k); cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-    await salvarValMicro(ALVO_ESC, { b64Escal: cv.toDataURL("image/jpeg", 0.9) }); } catch (er) { toast(er.message, 6000); } });
+    const fim = await recorteEscal(cv); if (!fim) return;
+    await salvarValMicro(ALVO_ESC, { b64Escal: fim.toDataURL("image/jpeg", 0.9) }); } catch (er) { toast(er.message, 6000); } });
+// recorte da foto do escalímetro antes de salvar (Plínio, 15/12/2026): arrastar o dedo marca o pedaço que fica
+function recorteEscal(cv) {
+  return new Promise((ok) => {
+    const ov = document.createElement("div"); ov.className = "mh-ov esc-rec";
+    ov.innerHTML = '<div class="mh-cx"><b>Recortar a foto do escalímetro</b><p class="mh-ins">Arraste o dedo sobre a foto para marcar só o pedaço do capilar e da leitura. Para salvar a foto inteira, toque em Salvar sem recortar.</p><div class="er-z"><img alt=""><div class="er-r" hidden></div></div><div class="mh-bts"><button type="button" class="btn sec" data-er="tudo">Salvar sem recortar</button><button type="button" class="btn" data-er="corte" disabled>Salvar o recorte</button></div><button type="button" class="btn sec peq er-sair" data-er="sair">Cancelar</button></div>';
+    const img = ov.querySelector("img"), rc = ov.querySelector(".er-r"), z = ov.querySelector(".er-z"), bt = ov.querySelector('[data-er="corte"]'); img.src = cv.toDataURL("image/jpeg", 0.85);
+    let a = null, b = null, arr = false;
+    const pt = (e) => { const r = img.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)), r }; };
+    const pinta = () => { if (!a || !b) { rc.hidden = true; return; } const r = img.getBoundingClientRect(), zr = z.getBoundingClientRect(), x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+      Object.assign(rc.style, { left: (r.left - zr.left + x0 * r.width) + "px", top: (r.top - zr.top + y0 * r.height) + "px", width: (w * r.width) + "px", height: (h * r.height) + "px" }); rc.hidden = false; bt.disabled = !(w > 0.03 && h > 0.03); };
+    z.addEventListener("pointerdown", (e) => { e.preventDefault(); arr = true; a = pt(e); b = a; z.setPointerCapture(e.pointerId); pinta(); });
+    z.addEventListener("pointermove", (e) => { if (!arr) return; b = pt(e); pinta(); });
+    z.addEventListener("pointerup", () => { arr = false; });
+    ov.addEventListener("click", (e) => { const t = e.target.closest("[data-er]"); if (!t) return; const q = t.dataset.er;
+      if (q === "sair") { ov.remove(); toast("A foto do escalímetro não foi salva.", 4000); return ok(null); }
+      if (q === "tudo") { ov.remove(); return ok(cv); }
+      if (q === "corte" && a && b) { const x0 = Math.min(a.x, b.x) * cv.width, y0 = Math.min(a.y, b.y) * cv.height, w = Math.abs(a.x - b.x) * cv.width, h = Math.abs(a.y - b.y) * cv.height, c2 = document.createElement("canvas");
+        c2.width = Math.round(w); c2.height = Math.round(h); c2.getContext("2d").drawImage(cv, x0, y0, w, h, 0, 0, c2.width, c2.height); ov.remove(); ok(c2); } });
+    document.body.appendChild(ov);
+  });
+}
 function pedirEscal(id) {
   if (document.querySelector(".mh-ov.esc-pede")) return;
   const ov = document.createElement("div"); ov.className = "mh-ov esc-pede";
