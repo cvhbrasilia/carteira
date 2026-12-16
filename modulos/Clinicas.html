@@ -572,8 +572,12 @@ if (NOVA) {
   const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
   const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
   // tipo snn: Sim, Não, Não sei informar; multi: várias opções (a última "Não sei informar" e as negativas são exclusivas); uma: uma opção só
-  const SNN = [['sim', 'Sim'], ['nao', 'Não'], ['ns', NS]];
+  const SNN = [['sim', 'Sim'], ['nao', 'Não'], ['ns', NS]], SN = [['sim', 'Sim'], ['nao', 'Não']];
   const P = [
+    // peso (Plínio, 16/12/2026): se sabe o peso, quanto e quando pesou pela última vez
+    { s: 'Histórico de saúde', k: 'peso_sabe', t: 'Sabe o peso dele?', tipo: 'sn',
+      sim: { k: 'peso_kg', t: 'Qual é o peso?', tipo: 'num', un: 'kg', ph: 'Por exemplo, 28' },
+      sim2: { k: 'peso_quando', t: 'Quando foi a última vez que pesou?', tipo: 'uma', ops: ['Na última semana', 'No último mês', 'De 1 a 6 meses', 'Mais de 6 meses'] } },
     { s: 'Histórico de saúde', k: 'castrado', t: 'É castrado?', tipo: 'snn' },
     { s: 'Histórico de saúde', k: 'transfusao', t: 'Já recebeu transfusão de sangue?', tipo: 'snn', seguranca: true,
       sim: { k: 'transfusao_quando', t: 'Quando?', tipo: 'uma', ops: ['Há menos de 1 ano', 'Há mais de 1 ano', NS] },
@@ -616,7 +620,9 @@ if (NOVA) {
   function bloco(q, c, R, sub) {
     const v = R[q.k], ex = val(q.ex, c);
     let h = '<div class="q-p' + (sub ? ' q-sub' : '') + '" data-q="' + q.k + '"><div class="q-t">' + esc(q.t) + '</div>' + (ex ? '<div class="q-ex">' + esc(ex) + '</div>' : '');
-    if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    if (q.tipo === 'num') h += '<div class="q-num"><input data-qo="' + q.k + '" inputmode="decimal" placeholder="' + esc(q.ph || '') + '" value="' + esc(v || '') + '"><span>' + esc(q.un || '') + '</span></div>';
+    else if (q.tipo === 'sn') h += '<div class="q-op q2">' + SN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    else if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
     else { const L = ops(q, c), m = q.tipo === 'multi', sel = m ? (Array.isArray(v) ? v : []) : v;
       h += '<div class="q-op' + (L.length > 4 ? ' q2' : ' q2') + '">' + L.map((o) => '<button type="button" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + ((m ? sel.includes(o) : sel === o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + esc(o) + '</button>').join('') + '</div>';
       if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">';
@@ -648,10 +654,10 @@ if (NOVA) {
   // o que falta responder (no link do responsável tudo é obrigatório)
   function faltam(R, c) {
     R = R || {}; const L = [];
-    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
+    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.tipo === 'num' && !(parseFloat(String(R[q.k]).replace(',', '.')) > 0)) L.push(p.t + ' ' + q.t + ' (só o número)'); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
     return L;
   }
-  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
+  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn' || q.tipo === 'sn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.tipo === 'num') return v + (q.un ? ' ' + q.un : ''); if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
   // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
   function resumo(R, c) {
     R = R || {}; const L = [];
@@ -667,7 +673,7 @@ if (NOVA) {
     '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}' +
     '.q-op button{border:1.5px solid #C6B098;background:#EEE5DB;color:#5F130F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #C49A6C;border-radius:4px;background:#fff}.q-op button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #A83D3D}' +
-    '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #C6B098;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#A83D3D;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-num{display:flex;align-items:center;gap:8px}.q-num input{max-width:140px}.q-num span{font-weight:700;color:#5F130F}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #C6B098;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#A83D3D;font-size:22px;line-height:1;padding:0 4px}' +
     '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #C49A6C;border-radius:12px;padding:12px;font-weight:700;color:#5F130F;background:#fff;cursor:pointer;text-align:center}';
   // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
   function lerArq(f) {
