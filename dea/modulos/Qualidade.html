@@ -846,6 +846,26 @@ function comentariosHtml(b) {
   return L.length ? `<h3>Comentários da diretoria da rede</h3>${lista}` : "";
 }
 function abrirComentarios() { abrirGaveta(RO ? "Comentário geral" : "Comentários da diretoria da rede", RO ? comentariosHtml("") : (comentariosHtml(null) || '<p class="nota">Nenhum comentário da diretoria da rede.</p>')); }
+// bolsas "a conferir" lidas antes de o painel guardar a espécie (DEA+, 224 bolsas em 16/12/2026): abre de novo os PDFs recebidos da IDEXX e lê a espécie
+let ESP_LENDO = false;
+async function especieDosPdfs(manual) {
+  if (RO || ESP_LENDO) return; const alvo = {};
+  S.regs.forEach((r) => { if (espBolsa(r.bolsa) === "conferir" && r.dados && r.dados.arquivo) (alvo[r.bolsa] = alvo[r.bolsa] || []).push(r); });
+  const bolsas = Object.keys(alvo); if (!bolsas.length) { if (manual) toast("Nenhuma bolsa a conferir com PDF da IDEXX."); return; }
+  ESP_LENDO = true; let L = []; try { L = await ponte("labTodosQc"); } catch (_) { ESP_LENDO = false; return; }
+  const porNome = {}; L.forEach((x) => { if (x.nome && x.arquivoId) porNome[x.nome] = x.arquivoId; });
+  const lista = []; let k = 0;
+  for (const b of bolsas) { k++; if (k % 5 === 1) toast("Lendo a espécie nos PDFs: " + k + " de " + bolsas.length + "…", 4000);
+    let esp = "";
+    for (const r of alvo[b]) { const id = porNome[r.dados.arquivo]; if (!id) continue;
+      try { const x = await ponte("arquivoLab", id), u8 = Uint8Array.from(atob(x.base64), (c) => c.charCodeAt(0)), t = (await Promise.race([textoPdf(u8), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 15000))])).join("\n");
+        const m = t.match(/(?:Esp[ée]cie|SPECIES):?\s*([A-Za-zÀ-ÿ]+)/i); esp = m ? (/fel|gat/i.test(m[1]) ? "gato" : /can|c[aã]o/i.test(m[1]) ? "cao" : "") : ""; if (esp) break; } catch (_) {} }
+    if (esp) regsDa(b).forEach((r) => lista.push({ id: r.id, bolsa: r.bolsa, componente: r.componente, data: r.data, dados: Object.assign({}, r.dados, { especie: esp }) }));
+  }
+  let n = 0; for (let i = 0; i < lista.length; i += 25) { try { const rs = await qc("qcSalvarLote", lista.slice(i, i + 25)); rs.forEach((r) => { const j = S.regs.findIndex((x) => x.id === r.id); if (j >= 0) S.regs[j] = r; n++; }); } catch (e) { toast(e.message, 6000); break; } }
+  ESP_LENDO = false; const falta = new Set(S.regs.filter((r) => espBolsa(r.bolsa) === "conferir").map((r) => r.bolsa)).size;
+  toast("Espécie lida nos PDFs: " + new Set(lista.map((x) => x.bolsa)).size + " bolsas. " + (falta ? falta + " continuam a conferir." : "Nenhuma ficou a conferir."), 8000); pintar();
+}
 async function espDefinir(b, e, bt) {
   if (RO || !b || !["cao", "gato"].includes(e)) return; if (bt) bt.disabled = true;
   try { for (const r of regsDa(b)) { const n = await qc("qcSalvar", { id: r.id, bolsa: r.bolsa, componente: r.componente, data: r.data, dados: Object.assign({}, r.dados, { especie: e }) }); const j = S.regs.findIndex((x) => x.id === n.id); if (j >= 0) S.regs[j] = n; }
@@ -965,7 +985,7 @@ function lerProcyte(linhas, nome) {
   const t = linhas.join("\n"), o = { arquivo: nome, hemo: {}, alerta: [] };
   const cli = t.match(/Cliente:\s*(.+?)(?=\s*\(|\s+Sexo:|\s{2,}|\n|$)/m), pac = t.match(/Nome do paciente:\s*(.+?)(?:\s{2,}|\s+Peso:|\n)/), bol = (pac ? pac[1] : "").match(/(\d{2,5}-\d)/) || String(nome).match(/(\d{2,5}-\d)/) || String(nome).toUpperCase().match(/^(?:CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -]B?(\d{5,8})(?=[_ .-]|$)/);   // número da doação da DEA+ sem hífen (1775618)
   const dt = t.match(/ProCyte[^(]*\((\d{1,2}) de (\S+) de (\d{4})\s+(\d{1,2}:\d{2})\)/i);
-  { const e = t.match(/Esp[ée]cie:?\s*([A-Za-zÀ-ÿ]+)/i); o.especie = e ? (/fel|gat/i.test(e[1]) ? "gato" : /can|c[aã]o/i.test(e[1]) ? "cao" : "") : ""; }
+  { const e = t.match(/(?:Esp[ée]cie|SPECIES):?\s*([A-Za-zÀ-ÿ]+)/i); o.especie = e ? (/fel|gat/i.test(e[1]) ? "gato" : /can|c[aã]o/i.test(e[1]) ? "cao" : "") : ""; }
   o.componente = compDe(cli && cli[1], nome); o.bolsa = bol ? bol[1] : ""; o.pacTxt = pac ? pac[1].trim() : ""; o.cliente = cli ? cli[1] : "";
   // hemograma de bolsa: o campo Cliente traz o hemocomponente (CP, CH, ST, PFC…) ou o paciente se chama "BOLSA nº". Hemograma de doador fica de fora.
   o.ehBolsa = !!o.bolsa && (!!compDe(o.cliente, "") || /^BOLSA\b/i.test(o.pacTxt) || /^(CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -]B?\d{5,8}[_ .-]/i.test(String(nome)));
@@ -1525,7 +1545,7 @@ async function iniciar() {
     S.P = r.params; S.padrao = r.padrao; S.regs = r.registros; S.sag = r.sag; S.sagP = r.sagParams; S.sagPG = r.sagParamsGato || Object.assign({}, r.sagParams, { tara: 24.6 }); S.admin = !!r.podeAjustar || S.admin;
     pintar();
     // PDFs de bolsas que chegaram da pasta da IDEXX entram sozinhos (sem laudo da DEA+); só o que precisa de conferência fica para você
-    if (!RO && !SO_FALTA) pdfsRecebidos(null, true).catch(() => {});
+    if (!RO && !SO_FALTA) pdfsRecebidos(null, true).catch(() => {}).then(() => especieDosPdfs(false)).catch(() => {});
     // comentários da diretoria da rede: quem comenta vê os próprios; o administrador do banco vê os que recebeu
     S.coms = RO ? (CTX.rede.comentarios || []) : SO_FALTA ? [] : await qc("qcComentarios").catch(() => []);
     if (!RO && S.coms.length) pintar();
