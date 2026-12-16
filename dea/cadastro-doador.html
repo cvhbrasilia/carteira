@@ -62,7 +62,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216233445';
+  var VERSAO = '20261216233820';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -328,8 +328,12 @@ window.CVH_MARCA = "DEA+";
   const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
   const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
   // tipo snn: Sim, Não, Não sei informar; multi: várias opções (a última "Não sei informar" e as negativas são exclusivas); uma: uma opção só
-  const SNN = [['sim', 'Sim'], ['nao', 'Não'], ['ns', NS]];
+  const SNN = [['sim', 'Sim'], ['nao', 'Não'], ['ns', NS]], SN = [['sim', 'Sim'], ['nao', 'Não']];
   const P = [
+    // peso (Plínio, 16/12/2026): se sabe o peso, quanto e quando pesou pela última vez
+    { s: 'Histórico de saúde', k: 'peso_sabe', t: 'Sabe o peso dele?', tipo: 'sn',
+      sim: { k: 'peso_kg', t: 'Qual é o peso?', tipo: 'num', un: 'kg', ph: 'Por exemplo, 28' },
+      sim2: { k: 'peso_quando', t: 'Quando foi a última vez que pesou?', tipo: 'uma', ops: ['Na última semana', 'No último mês', 'De 1 a 6 meses', 'Mais de 6 meses'] } },
     { s: 'Histórico de saúde', k: 'castrado', t: 'É castrado?', tipo: 'snn' },
     { s: 'Histórico de saúde', k: 'transfusao', t: 'Já recebeu transfusão de sangue?', tipo: 'snn', seguranca: true,
       sim: { k: 'transfusao_quando', t: 'Quando?', tipo: 'uma', ops: ['Há menos de 1 ano', 'Há mais de 1 ano', NS] },
@@ -372,7 +376,9 @@ window.CVH_MARCA = "DEA+";
   function bloco(q, c, R, sub) {
     const v = R[q.k], ex = val(q.ex, c);
     let h = '<div class="q-p' + (sub ? ' q-sub' : '') + '" data-q="' + q.k + '"><div class="q-t">' + esc(q.t) + '</div>' + (ex ? '<div class="q-ex">' + esc(ex) + '</div>' : '');
-    if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    if (q.tipo === 'num') h += '<div class="q-num"><input data-qo="' + q.k + '" inputmode="decimal" placeholder="' + esc(q.ph || '') + '" value="' + esc(v || '') + '"><span>' + esc(q.un || '') + '</span></div>';
+    else if (q.tipo === 'sn') h += '<div class="q-op q2">' + SN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    else if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
     else { const L = ops(q, c), m = q.tipo === 'multi', sel = m ? (Array.isArray(v) ? v : []) : v;
       h += '<div class="q-op' + (L.length > 4 ? ' q2' : ' q2') + '">' + L.map((o) => '<button type="button" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + ((m ? sel.includes(o) : sel === o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + esc(o) + '</button>').join('') + '</div>';
       if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">';
@@ -404,10 +410,10 @@ window.CVH_MARCA = "DEA+";
   // o que falta responder (no link do responsável tudo é obrigatório)
   function faltam(R, c) {
     R = R || {}; const L = [];
-    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
+    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.tipo === 'num' && !(parseFloat(String(R[q.k]).replace(',', '.')) > 0)) L.push(p.t + ' ' + q.t + ' (só o número)'); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
     return L;
   }
-  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
+  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn' || q.tipo === 'sn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.tipo === 'num') return v + (q.un ? ' ' + q.un : ''); if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
   // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
   function resumo(R, c) {
     R = R || {}; const L = [];
@@ -423,7 +429,7 @@ window.CVH_MARCA = "DEA+";
     '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}' +
     '.q-op button{border:1.5px solid #BFB6AD;background:#F3F0EC;color:#7E287F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #BFB6AD;border-radius:4px;background:#fff}.q-op button.on{background:#7E287F;border-color:#7E287F;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #7E287F}' +
-    '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #BFB6AD;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#7E287F;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-num{display:flex;align-items:center;gap:8px}.q-num input{max-width:140px}.q-num span{font-weight:700;color:#7E287F}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #BFB6AD;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#7E287F;font-size:22px;line-height:1;padding:0 4px}' +
     '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #BFB6AD;border-radius:12px;padding:12px;font-weight:700;color:#7E287F;background:#fff;cursor:pointer;text-align:center}';
   // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
   function lerArq(f) {
@@ -1719,7 +1725,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cadastro do doador · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216233445">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cadastro do doador · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216233820">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cadastro do doador · DEA+</title>
 <style>
@@ -1749,6 +1755,12 @@ input[type=date]{min-height:48px}
 const $ = (q) => document.querySelector(q), esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const K = new URLSearchParams(location.search).get("c") || "", srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
 const RACAS_CAO = ["SRD (sem raça definida)","Afghan Hound","Airedale Terrier","Akita Americano","Akita Inu","American Bully","American Pit Bull Terrier","American Staffordshire Terrier","Basenji","Basset Hound","Beagle","Bearded Collie","Bichon Bolonhês","Bichon Frisé","Bloodhound","Boerboel","Boiadeiro Australiano","Boiadeiro Bernês","Border Collie","Border Terrier","Borzoi","Boston Terrier","Boxer","Braco Alemão de Pelo Curto","Bull Terrier","Bull Terrier Miniatura","Bulldog Americano","Bulldog Campeiro","Bulldog Francês","Bulldog Inglês","Bullmastiff","Cane Corso","Cão da Serra da Estrela","Cão de Água Português","Cão de Crista Chinês","Cavalier King Charles Spaniel","Chesapeake Bay Retriever","Chihuahua","Chow Chow","Cocker Spaniel Americano","Cocker Spaniel Inglês","Collie","Coton de Tuléar","Dachshund","Dálmata","Doberman","Dogo Argentino","Dogue Alemão","Dogue de Bordeaux","Fila Brasileiro","Fox Paulistinha (Terrier Brasileiro)","Fox Terrier","Galgo Inglês (Greyhound)","Galgo Italiano","Golden Retriever","Goldendoodle","Havanês","Husky Siberiano","Jack Russell Terrier","Kelpie Australiano","Labradoodle","Labrador Retriever","Leonberger","Lhasa Apso","Lulu da Pomerânia (Spitz Alemão Anão)","Malamute do Alasca","Maltês","Mastiff","Mastim Napolitano","Mastim Tibetano","Old English Sheepdog","Ovelheiro Gaúcho","Papillon","Pastor Alemão","Pastor Australiano","Pastor Belga Groenendael","Pastor Belga Malinois","Pastor Branco Suíço","Pastor da Anatólia","Pastor de Shetland","Pastor do Cáucaso","Pastor Holandês","Pastor Maremano Abruzês","Pequinês","Perdigueiro Português","Pinscher Miniatura","Podengo Português","Pointer Inglês","Poodle Toy","Poodle Miniatura","Poodle Médio","Poodle Gigante","Presa Canário","Pug","Rhodesian Ridgeback","Rottweiler","Samoieda","São Bernardo","Schnauzer Miniatura","Schnauzer Standard","Schnauzer Gigante","Setter Irlandês","Shar-Pei","Shiba Inu","Shih Tzu","Spitz Alemão","Spitz Japonês","Springer Spaniel Inglês","Staffordshire Bull Terrier","Terra Nova","Veadeiro Pampeano","Weimaraner","Welsh Corgi Pembroke","West Highland White Terrier","Whippet","Yorkshire Terrier"];
+// raças pequenas não doam sangue (Plínio, 16/12/2026): ficam fora da lista e não deixam enviar
+const RACAS_PEQUENAS = ["Basenji","Beagle","Bichon Bolonhês","Bichon Frisé","Border Terrier","Boston Terrier","Bull Terrier Miniatura","Bulldog Francês","Cão de Crista Chinês","Cavalier King Charles Spaniel","Chihuahua","Cocker Spaniel Americano","Cocker Spaniel Inglês","Coton de Tuléar","Dachshund","Fox Paulistinha (Terrier Brasileiro)","Fox Terrier","Galgo Italiano","Havanês","Jack Russell Terrier","Lhasa Apso","Lulu da Pomerânia (Spitz Alemão Anão)","Maltês","Papillon","Pastor de Shetland","Pequinês","Pinscher Miniatura","Poodle Toy","Poodle Miniatura","Pug","Schnauzer Miniatura","Shiba Inu","Shih Tzu","Spitz Alemão","Spitz Japonês","Welsh Corgi Pembroke","West Highland White Terrier","Whippet","Yorkshire Terrier"];
+const semAcR = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const PEQ_CHAVES = RACAS_PEQUENAS.map(semAcR).concat(["yorkshire", "york", "shitzu", "shih tzu", "lhasa", "pinscher", "poodle toy", "poodle mini", "lulu", "spitz", "pomerania", "maltes", "chihuahua", "pug", "dachshund", "salsicha", "teckel", "bulldog frances", "buldogue frances", "jack russell", "beagle", "cocker", "bichon", "pequines", "schnauzer mini", "corgi", "westie", "fox paulistinha", "boston"]);
+const racaPequena = (r) => { const x = semAcR(r); return !!x && D.especie === "Canina" && PEQ_CHAVES.some((k) => x === k || x.startsWith(k + " ") || (k.length > 5 && x.includes(k))); };
+const MSG_PEQ = "Cães de raças pequenas não podem doar sangue na DEA+. Se a raça estiver errada, escolha a raça certa ou SRD (sem raça definida).";
 const RACAS_GATO = ["SRD (sem raça definida)","Abissínio","Angorá","Azul Russo","Bengal","British Shorthair","Devon Rex","Exótico","Himalaio","Maine Coon","Norueguês da Floresta","Persa","Ragdoll","Sagrado da Birmânia","Scottish Fold","Siamês","Siberiano","Sphynx"];
 const D = { especie: "", sexo: "", q: {} }; let erro = "", enviado = null, RESP = null, TCLE = "", VIG = [], TCLE_OK = false;
 const topo = () => '<h1>Cadastro do doador</h1><div class="sub">DEA+ Hemocentro Animal</div>';
@@ -1761,7 +1773,7 @@ function pintar() {
   const v = (k) => esc(D[k] || ""), f = (k, rot, at) => '<label for="c_' + k + '">' + rot + '</label><input id="c_' + k + '" value="' + v(k) + '" ' + (at || "") + ">";
   const nt = (k) => '<label class="nt"><input type="checkbox" data-nt="' + k + '"' + (D[k] ? ' checked' : '') + '> Não tem</label>';
   const op = (k, a, b) => '<div class="opc">' + [a, b].map((x) => '<button type="button" data-k="' + k + '" data-v="' + x + '" class="' + (D[k] === x ? "on" : "") + '">' + x + "</button>").join("") + "</div>";
-  const racas = D.especie === "Felina" ? RACAS_GATO : RACAS_CAO;
+  const racas = D.especie === "Felina" ? RACAS_GATO : RACAS_CAO.filter((r) => !RACAS_PEQUENAS.includes(r));
   $("#app").innerHTML = topo() + (RESP ? '<div class="cx"><p class="boas" style="margin:0">Olá, ' + esc(RESP.primeiroNome) + '!</p><p style="margin:6px 0 0">Os seus dados já estão no cadastro da DEA+. Preencha só os dados do novo doador.</p></div>' : '') +
     (RESP ? '' : '<div class="cx"><h2>Dados do responsável</h2>' + f("nome", "Nome completo", 'autocomplete="name"') + f("cpf", "CPF ou CNPJ", 'inputmode="numeric" maxlength="18"') + '<div class="cpfok" id="cpfMsg"></div>' +
     // CEP primeiro (Plínio, 16/12/2026): o endereço só aparece depois da busca do CEP, já preenchido; quem não sabe o CEP toca em "Não sei o meu CEP"
@@ -1775,7 +1787,7 @@ function pintar() {
     f("referencia", "Ponto de referência (opcional)", 'placeholder="Ex.: moro em cima da Casa da Pecuária"') + "</div>" +
     '<div class="cx"><h2>Dados do doador</h2>' + f("animal", "Nome") + '<label for="c_nascimento">Data de nascimento</label><input type="date" id="c_nascimento" value="' + v("nascimento") + '">' +
     "<label>Espécie</label>" + op("especie", "Canina", "Felina") + "<label>Sexo</label>" + op("sexo", "Macho", "Fêmea") +
-    f("raca", "Raça", 'list="racas" autocomplete="off"') + '<datalist id="racas">' + racas.map((r) => '<option value="' + esc(r) + '">').join("") + "</datalist></div>" +
+    f("raca", "Raça", 'list="racas" autocomplete="off"') + '<datalist id="racas">' + racas.map((r) => '<option value="' + esc(r) + '">').join("") + '</datalist><div class="erro" id="racaPeq"' + (racaPequena(D.raca) ? '' : ' hidden') + '>' + MSG_PEQ + '</div></div>' +
     // questionário de saúde e hábitos (Plínio, 16/12/2026): só toques; aparece depois da espécie e do sexo
     (D.especie && D.sexo ? '<p class="dica" style="margin:18px 2px 0">Agora umas perguntas rápidas sobre a saúde e a rotina de <b>' + esc(D.animal ? String(D.animal).toLocaleUpperCase("pt-BR") : "seu doador") + '</b>. É só tocar nas respostas.</p>' + CVH_QUEST.html(D.q, ctxQ()) : '<div class="cx"><p class="dica" style="margin:0">Escolha a espécie e o sexo do doador para responder as perguntas sobre a saúde e a rotina dele.</p></div>') +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") + '<button class="btn" id="enviar">Enviar o cadastro</button>';
@@ -1799,6 +1811,7 @@ document.addEventListener("input", (e) => { const t = e.target; if (!t || !t.id)
   if (t.id === "c_cpf") { const d = t.value.replace(/\D/g, "").slice(0, 14); t.value = d.length <= 11 ? d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2") : d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2}).*/, "$1.$2.$3/$4-$5"); } cpfMsgPinta();
   // link do Maps: o Google cola o nome do lugar junto ("Casa da Ana https://..."); o campo fica só com o link e o nome vai para o ponto de referência se estiver vazio
   if (t.id === "c_mapsLink") { const m = t.value.match(/https?:\/\/\S+/); if (m && t.value.trim() !== m[0]) { const resto = t.value.replace(m[0], "").replace(/\s+/g, " ").trim(), r = document.getElementById("c_referencia"); t.value = m[0]; if (resto && r && !r.value.trim()) r.value = resto; } }
+  if (t.id === "c_raca") { const m = $("#racaPeq"); if (m) m.hidden = !racaPequena(t.value); }
   if (t.id === "c_cep") { const d = t.value.replace(/\D/g, "").slice(0, 8); t.value = d.length > 5 ? d.slice(0, 5) + "-" + d.slice(5) : d; if (d.length === 8) buscarCep(d); } });
 function endAberto() { return !!(D.semCep || String(D.cep || '').replace(/\D/g, '').length === 8 || D.logradouro); }
 function abrirEnd(msg) { const b = $("#endBox"); if (b) b.hidden = false; const m = $("#cepMsg"); if (m) m.innerHTML = msg || ''; }
@@ -1816,7 +1829,8 @@ async function buscarCep(d) {
 async function enviar() {
   ler(); const b = $("#enviar"); b.disabled = true; erro = "";
   const fq = D.especie && D.sexo ? CVH_QUEST.faltam(D.q, ctxQ()) : [];
-  if (!RESP && !docOk(D.cpf || "")) { erro = "Este CPF ou CNPJ não confere. Confira os números."; }
+  if (racaPequena(D.raca)) { erro = MSG_PEQ; }
+  else if (!RESP && !docOk(D.cpf || "")) { erro = "Este CPF ou CNPJ não confere. Confira os números."; }
   else if (fq.length) { erro = "Falta responder: " + fq[0] + (fq.length > 1 ? " (e mais " + (fq.length - 1) + ")" : ""); }
   else try { const r = await srv("cadDoadorEnviar", K, D); enviado = r.animal || D.animal; TCLE = r.tcle || ""; VIG = r.vigente || []; try { localStorage.removeItem(CHAVE); } catch (_) {} } catch (e) { erro = e.message || String(e); }
   pintar(); if (erro) { const x = $(".erro"); if (x) x.scrollIntoView({ block: "center" }); }
