@@ -264,8 +264,8 @@ function htCH(r) {
 const T4 = "Tabela 4 das Recomendações de Boas Práticas para Serviços de Hemoterapia Veterinária (ABVHMT, 2024)";
 const ITENS = [
   { id: "ch_ht", comp: ["CH", "CHD"], nome: "Hematócrito", un: "%",
-    ref: (r) => r.dados.solucao === "CPDA-1" ? fmt(S.P.chCpdaMin, 0) + " a " + fmt(S.P.chCpdaMax, 0) + "% (CPDA-1)" : fmt(S.P.chHtMin, 0) + " a " + fmt(S.P.chHtMax, 0) + "% (solução aditiva)",
-    av(r) { const h = htCH(r); if (!h) return null; const cp = r.dados.solucao === "CPDA-1", mn = cp ? S.P.chCpdaMin : S.P.chHtMin, mx = cp ? S.P.chCpdaMax : S.P.chHtMax;
+    ref: (r) => solucaoDe(r) === "CPDA-1" ? fmt(S.P.chCpdaMin, 0) + " a " + fmt(S.P.chCpdaMax, 0) + "% (CPDA-1)" : fmt(S.P.chHtMin, 0) + " a " + fmt(S.P.chHtMax, 0) + "% (solução aditiva)",
+    av(r) { const h = htCH(r); if (!h) return null; const cp = solucaoDe(r) === "CPDA-1", mn = cp ? S.P.chCpdaMin : S.P.chHtMin, mx = cp ? S.P.chCpdaMax : S.P.chHtMax;
       return { v: h.v, ok: h.v >= mn && h.v <= mx, dir: h.v < mn ? "abaixo" : h.v > mx ? "acima" : "", txt: fmt(h.v) + "%", det: h.como + (h.como !== "ProCyte One" && h.pro != null ? " (ProCyte " + fmt(h.pro) + "%)" : "") }; },
     exp: { oq: "Fração do volume da bolsa ocupada pelas hemácias depois do fracionamento e da adição da solução aditiva.", pq: "Hematócrito alto demais deixa a bolsa viscosa, dificulta a infusão e indica SAG insuficiente. Baixo demais indica plasma residual em excesso ou SAG demais, e cada mL rende menos hemácias.", como: "O micro-hematócrito (centrífuga) é o método de referência e é usado quando foi lançado. Sem ele vale o do ProCyte One, que é calculado (número de hemácias × VCM) e sofre com qualquer mudança no tamanho das hemácias.", fonte: T4 } },
   { id: "ch_hb", comp: ["CH", "CHD"], nome: "Hemoglobina por unidade", un: "g",
@@ -464,7 +464,7 @@ function pintar() {
     <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"], ["pers", "Personalizar"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
     ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}${S.periodo === "pers" ? (() => { const P = S.pers = S.pers || { modo: "dia", de: hojeISO(), ate: "" }; return `<div class="per-p"><button data-a="perModo" data-v="dia" class="${P.modo === "dia" ? "on" : ""}">Um dia</button><button data-a="perModo" data-v="periodo" class="${P.modo === "periodo" ? "on" : ""}">Período</button>` +
       (P.modo === "dia" ? `<div class="so"><label for="perDe">Dia</label><input type="date" id="perDe" value="${P.de || ""}"></div>` : `<div><label for="perDe">De</label><input type="date" id="perDe" value="${P.de || ""}"></div><div><label for="perAte">Até</label><input type="date" id="perAte" value="${P.ate || ""}"></div>`) + "</div>"; })() : ""}</div>
-    <nav class="abas">${ABAS.filter(([k]) => (!CEL || ABAS_CEL.includes(k)) && !(RO && k === "falta")).map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
+    <nav class="abas">${ABAS.filter(([k]) => (!CEL || ABAS_CEL.includes(k)) && !(RO && k === "falta") && !(SEM_SAG && k === "sag")).map(([k, t]) => `<button data-a="aba" data-v="${k}" class="${S.aba === k ? "on" : ""}">${t}${k === "falta" ? (() => { const n = faltas().length; return n ? ' <b class="fl-n">' + n + "</b>" : ""; })() : ""}</button>`).join("")}</nav><div id="conteudo"></div>`;
   { const de = $("#perDe"), ate = $("#perAte"); if (de) de.onchange = () => { S.pers.de = de.value; if (S.pers.ate && S.pers.ate < de.value) { S.pers.ate = de.value; if (ate) ate.value = de.value; } pintarAba(); }; if (ate) ate.onchange = () => { S.pers.ate = ate.value; if (S.pers.de && ate.value < S.pers.de) { S.pers.de = ate.value; de.value = ate.value; } pintarAba(); }; }
   const sm = $("#selMes"); if (sm) { if (!S.mes) S.mes = sm.value; sm.onchange = () => { S.mes = sm.value; pintarAba(); }; }
   if (CEL && !ABAS_CEL.includes(S.aba)) S.aba = "falta";
@@ -619,7 +619,7 @@ function telaComp(comps) {
 // só os cartões dos itens de um hemocomponente (usado no sangue total, dentro de Rendimento)
 function telaItens(comps) { const h = telaComp(comps), i = h.indexOf("</div>" + '<section class="cx"><h2>Análises do período'); return i > 0 ? h.slice(0, i + 6) : h; }
 function limites(it, r) {
-  const P = S.P, sol = r && r.dados.solucao === "CPDA-1";
+  const P = S.P, sol = r && solucaoDe(r) === "CPDA-1";
   return { ch_ht: { min: sol ? P.chCpdaMin : P.chHtMin, max: sol ? P.chCpdaMax : P.chHtMax }, ch_hb: { min: r && r.componente === "CHD" ? P.chdHbMin : P.chHbMin, zero: true }, ch_hem: { max: P.hemoliseMax, zero: true, cas: 1 }, cp_vol: { min: P.cpVolMin, max: P.cpVolMax, cas: 0 }, cp_plq: { min: P.cpPlqMin, zero: true },
     cp_ph: { min: P.cpPhMin }, st_tempo: { max: P.stTempoMax, zero: true, cas: 0 }, st_vol: { min: P.stVolMin, max: P.stVolMax, cas: 0 }, cp_leu: { max: P.cpLeucMax, zero: true, casEixo: 2 }, pl_vol: r && r.componente === "CRIO" ? { min: P.crioVolMin, max: P.crioVolMax } : { min: r && r.componente === "PIC" ? P.picVolMin : P.pfcVolMin, cas: 0 }, pfc_hem: { max: P.pfcHemMax, zero: true, cas: 0 } }[it.id] || {};
 }
@@ -806,6 +806,9 @@ function explicar(id, mes) {
     h += "<h3>" + (mes ? "Bolsas de " + mesTxt(mes) : "Bolsas do período") + "</h3>" + (c.n ? listaSimples(c.lista) : '<p class="nota">Nenhuma bolsa com este item.</p>'); }
   abrirGaveta(it ? (["PFC", "PC", "PIC", "CRIO"].includes(comp) ? "Plasma" : comp) + " · " + it.nome : x.nome, h);
 }
+// DEA+ não usa SAG (Plínio, 16/12/2026): todo CH dela é CPDA-1, e os campos do SAG não aparecem
+const SEM_SAG = window.CVH_MARCA === "DEA+";
+const solucaoDe = (r) => (r && r.dados && r.dados.solucao) || (SEM_SAG ? "CPDA-1" : "SAG");
 const CAMPOS = {
   comum: [["peso", "Peso da bolsa (g)", "num"], ["volume", "Volume (mL), se medido direto", "num"]],
   CH: [["solucao", "Solução", ["SAG", "CPDA-1"]], ["pesoAntesSag", "Peso antes do SAG (g)", "num"], ["microHt", "Micro-Ht do CH com SAG (%)", "num"], ["microHtSem", "Micro-Ht do CH sem SAG (%)", "num"], ["hbLivre", "Hb livre no sobrenadante (g/dL)", "num"], ["micro", "Microbiológico", ["", "Negativo", "Positivo"]]],
@@ -813,6 +816,7 @@ const CAMPOS = {
   PL: [["aspecto", "Aspecto", ["", "Límpido", "Lipêmico", "Turvo", "Avermelhado"]]],
   ST: [["volumeColetado", "Volume coletado (mL)", "num"], ["htColeta", "Ht HemoCX (%)", "num"], ["duracao", "Tempo de coleta (min)", "num"]]
 };
+if (SEM_SAG) CAMPOS.CH = [["solucao", "Solução", ["CPDA-1", "SAG"]], ["microHt", "Micro-Ht do CH (%)", "num"]].concat(CAMPOS.CH.filter((c) => !["solucao", "pesoAntesSag", "microHt", "microHtSem"].includes(c[0])));
 CAMPOS.CHD = CAMPOS.CH;
 const camposDe = (c) => (c === "ST" ? [] : CAMPOS.comum).concat(CAMPOS[c] || (["PFC", "PC", "PIC", "CRIO"].includes(c) ? CAMPOS.PL : [])).concat([["obs", "Observações", "txt"]]);
 function campoH(k, rot, tp, v, pre) {
@@ -1104,7 +1108,7 @@ const VARS = [
     ["chHb", "Hb por unidade", "g", "num", vA("CH", "ch_hb")], ["chVol", "Volume do CH", "mL", "num", vV("CH")], ["chVcm", "VCM do CH", "fL", "num", vH("CH", "VCM")], ["chChcm", "CHCM do CH", "g/dL", "num", vH("CH", "CHCM")], ["chPlq", "Plaquetas remanescentes no CH com SAG", "mil/µL", "num", vH("CH", "PLQ")],
     ["chSag", "SAG adicionado", "mL", "num", (b) => { const s = sagDe(b); return s && num(s.pesoFinal) != null && num(s.pesoCH) != null ? num(s.pesoFinal) - num(s.pesoCH) : null; }],
     ["chHem", "Hemólise do CH", "%", "num", vA("CH", "ch_hem")], ["recHb", "Hb recuperada no CH", "%", "num", (b) => rendimento(b).recHb],
-    ["chSol", "Solução do CH", "", "cat", (b) => { const r = regDe(b, "CH") || regDe(b, "CHD"); return r ? r.dados.solucao || "SAG" : null; }]]],
+    ["chSol", "Solução do CH", "", "cat", (b) => { const r = regDe(b, "CH") || regDe(b, "CHD"); return r ? solucaoDe(r) : null; }]]],
   ["Concentrado de plaquetas", [["cpVol", "Volume do CP", "mL", "num", vV("CP")], ["cpPlqC", "Plaquetas do CP", "mil/µL", "num", vH("CP", "PLQ")], ["cpPlq", "Plaquetas por unidade", "× 10¹⁰", "num", vA("CP", "cp_plq")],
     ["cpPh", "pH do CP", "", "num", vD("CP", "ph")], ["cpLeu", "Leucócitos residuais do CP", "× 10⁸", "num", vA("CP", "cp_leu")], ["cpVpm", "VPM do CP", "fL", "num", vH("CP", "VPM")], ["cpAgit", "Horas no agitador", "h", "num", vD("CP", "agitador")],
     ["recPlq", "Plaquetas recuperadas no CP", "%", "num", (b) => rendimento(b).recPlq],
