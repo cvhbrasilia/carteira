@@ -1501,7 +1501,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216002140">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216002501">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2913,7 +2913,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216002140';
+  var VERSAO = '20261216002501';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -3049,7 +3049,30 @@ function toast(m, ms, aoTocar) { const t = $('#toast'); t.textContent = m; t.sty
 
 const p2 = n => String(n).padStart(2, '0');
 const hoje = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
-document.addEventListener('toggle', ev => { const t = ev.target; if (t && t.classList && t.classList.contains('venc30')) E.venc30 = t.open; }, true); // Próximos 30 dias: fechado até tocar (Plínio, 09/12/2026)
+document.addEventListener('toggle', ev => { const t = ev.target; if (t && t.classList && t.classList.contains('venc30')) E.venc30 = t.open; }, true);
+document.addEventListener('toggle', ev => { const t = ev.target; if (t && t.classList && t.classList.contains('ag-logi') && t.open) agLogiPinta(t); }, true);
+async function agLogiPinta(box) {
+  const a = ((E.agenda && E.agenda.itens) || []).find(x => x.id === box.dataset.ag), c = box.querySelector('.ag-logi-c'); if (!a || !c) return;
+  let C = {}; try { C = JSON.parse(a.coleta || '{}') || {}; } catch (_) {}
+  const an = animalDe(a.animalId), rp = an ? respDe(an) : null, ok = (t, s) => '<li style="margin:4px 0"><b style="color:' + (t ? '#5E7D4F' : '#7E287F') + '">' + (t ? '✓' : '✗') + '</b> ' + s + '</li>';
+  if (!C.chega && C.local !== 'externa') { c.innerHTML = '<p class="nota">O agendamento não diz como o doador chega à DEA+. Toque em Editar e marque se a Fiorino vai buscar ou se o responsável traz.</p>'; return; }
+  if (C.chega !== 'fiorino') { c.innerHTML = '<p class="nota">' + (C.local === 'externa' ? 'Coleta fora da DEA+.' : 'O responsável traz o doador à DEA+. Não há busca de Fiorino.') + '</p>'; return; }
+  const falta = rp ? [['logradouro', 'endereço'], ['numero', 'número'], ['bairro', 'bairro'], ['cidade', 'cidade'], ['uf', 'UF']].filter(([k]) => !String(rp[k] || '').trim()).map(x => x[1]) : ['cadastro do responsável'];
+  let P = null; if (C.paradaId) { c.innerHTML = '<p class="nota">Carregando…</p>'; try { P = await api('trpParadaInfo', E.sessao, C.paradaId); } catch (e) { c.innerHTML = '<p class="nota">' + esc(e.message) + '</p>'; return; } }
+  const dBr = d => d ? d.split('-').reverse().slice(0, 2).join('/') : '', stTxt = { pendente: 'esperando o dia', em_rota: 'motorista a caminho', feito: 'feita', cancelado: 'cancelada' };
+  let h = '<ul style="list-style:none;padding:0;margin:6px 0;font-size:14px">' + ok(!falta.length, falta.length ? 'Cadastro do responsável sem ' + esc(falta.join(', ')) + '. Complete para calcular a busca.' : 'Endereço do responsável completo');
+  h += ok(!!(rp && rp.mapsLink), rp && rp.mapsLink ? 'Link do Google Maps no cadastro' : 'Sem link do Google Maps no cadastro: o mapa usa o endereço escrito');
+  if (!P || !P.existe) h += ok(false, 'Busca ainda não criada no app da Fiorino' + (P && !P.existe ? ' (a parada não existe mais)' : '') + '. Toque em Editar e salve o agendamento para criar.');
+  else {
+    h += ok(true, 'Busca criada no app da ' + esc(P.aparelho || 'Fiorino') + ' para ' + esc(dBr(P.data)) + (P.status && P.status !== 'pendente' ? ' · ' + esc(stTxt[P.status] || P.status) : ''));
+    h += ok(!!P.hora, P.hora ? 'Sair da DEA+ às ' + esc(P.hora) + ' para chegar às ' + esc(a.hora) : 'Horário de saída não calculado');
+    h += ok(!!P.motorista, P.motorista ? esc(P.motorista) + ' recebe a busca no app da Fiorino ao pegar o carro no dia' + (P.ciente ? ' · já viu ✓' : '') : 'Sem motorista na escala (cargo motorista)');
+    h += ok(P.noMapa, P.noMapa ? 'Endereço localizado no mapa' : 'Endereço não localizado no mapa');
+  }
+  h += '</ul>';
+  if (P && P.mapa) h += '<div class="fx-bts"><a class="btn sec2 peq" href="' + esc(P.mapa) + '" target="_blank" rel="noopener">Abrir no mapa</a></div>';
+  c.innerHTML = h;
+} // Próximos 30 dias: fechado até tocar (Plínio, 09/12/2026)
 // nascimento digitado: dd/mm/aaaa, mm/aaaa ou só o ano (vira 1º de janeiro, ou dia 1º do mês). Devolve '' se vazio e null se inválido.
 function nascISO(t) {
   t = String(t || '').trim(); if (!t) return '';
@@ -10065,12 +10088,14 @@ function cartaoAgenda(a) {
   const an = a.animalId ? animalDe(a.animalId) : null, rp = an ? respDe(an) : (E.d.responsaveis || []).find(r => r.id === a.responsavelId), t = AG_TIPO[a.tipo] || AG_TIPO.outro;
   const fim = (() => { const [hh, mm] = a.hora.split(':').map(Number), m = hh * 60 + mm + (+a.duracao || 30); return p2(Math.floor(m / 60) % 24) + ':' + p2(m % 60); })();
   const tri = a.tipo === 'doacao' && an ? '<details class="ag-tri"><summary>Pré-triagem</summary>' + triagemDoador(an.id) + '</details>' : '';
+  // conferência da busca do doador (Plínio, 15/12/2026): tocar abre o que já está pronto para o dia (parada, saída, motorista, mapa)
+  const logi = a.tipo === 'doacao' && an && !['cancelado', 'faltou', 'realizado'].includes(a.status) ? '<details class="ag-tri ag-logi" data-ag="' + a.id + '"><summary>Busca e logística</summary><div class="ag-logi-c"><p class="nota">Carregando…</p></div></details>' : '';
   const ed = pode('agenda');
   return '<article class="ag-c st-' + a.status + '" data-ag="' + a.id + '" style="--c:' + t[1] + '"><div class="ag-h"><b>' + a.hora + '</b><small>' + fim + '</small></div><div class="ag-m">' +
     '<div class="ag-l1"><span class="ag-tipo">' + (a.particular ? 'Particular · ' + (({ semana: 'toda semana', mes: 'todo mês', ano: 'todo ano' }[a.repetir] || (a.repetir === 'util' ? 'todo mês no ' + nDiaUtil(a.serie || a.data) + 'º dia útil' : 'aviso'))) : t[0]) + '</span>' + (a.particular ? '' : '<span class="ag-st">' + AG_ST[a.status] + '</span>') + '</div>' +
     '<h4>' + esc(an ? an.nome : a.titulo || 'Sem animal') + (an ? (seloTipo(an) || seloOu(an)) : '') + '</h4>' +
     (rp ? '<p class="ag-rp">' + esc(rp.nome) + (rp.telefone ? ' · ' + esc(rp.telefone) : '') + '</p>' : '') + (a.titulo && an ? '<p class="ag-rp">' + esc(a.titulo) + '</p>' : '') +
-    (agColTxt(a) ? '<p class="ag-obs">' + esc(agColTxt(a)) + '</p>' : '') + (a.particular && a.outroAviso && (a.valorFds || a.recibo) ? '<div class="mini-bts"><button class="mini" data-acao="ag-pago-abrir" data-id="' + a.id + '">Já paguei · avisar</button></div>' : '') + (a.obs ? '<p class="ag-obs">' + esc(a.obs) + '</p>' : '') + (c => c ? '<p class="ag-conf">Mesmo horário de ' + esc((animalDe(c.animalId) || {}).nome || 'outro doador') + ' (' + esc(c.hora) + '), de outro responsável. Remarque um dos dois: cão ocupa 40 min e gato 1h30.</p>' : '')(agConflito(a)) + tri +
+    (agColTxt(a) ? '<p class="ag-obs">' + esc(agColTxt(a)) + '</p>' : '') + (a.particular && a.outroAviso && (a.valorFds || a.recibo) ? '<div class="mini-bts"><button class="mini" data-acao="ag-pago-abrir" data-id="' + a.id + '">Já paguei · avisar</button></div>' : '') + (a.obs ? '<p class="ag-obs">' + esc(a.obs) + '</p>' : '') + (c => c ? '<p class="ag-conf">Mesmo horário de ' + esc((animalDe(c.animalId) || {}).nome || 'outro doador') + ' (' + esc(c.hora) + '), de outro responsável. Remarque um dos dois: cão ocupa 40 min e gato 1h30.</p>' : '')(agConflito(a)) + tri + logi +
     (ed ? '<div class="ag-bts">' +
       (rp && rp.telefone && a.status === 'agendado' ? '<a class="btn sec2 peq" href="' + esc(whatsAgenda(a, an, rp)) + '" target="_blank" rel="noopener">Confirmar pelo WhatsApp</a>' : '') +
       (a.status === 'agendado' && !a.particular ? '<button class="btn sec2 peq" data-acao="ag-status" data-id="' + a.id + '" data-v="confirmado">Confirmado</button>' : '') +
@@ -15270,7 +15295,7 @@ function manualTransfusao() {
 async function termoTcleEscolher(aba) {
   let T = []; try { T = await api('tcleList', E.sessao); } catch (e) { return toast(e.message, 6000); }
   const cvh = T.filter(t => t.status === 'preenchido'), resp = T.filter(t => t.status === 'preencher' || t.status === 'enviado'), ass = T.filter(t => t.status === 'assinado').slice(0, 30);
-  const A = [['cvh', 'Falta a DEA+', cvh, 'Assinados pelo responsável. Falta a assinatura da DEA+.'], ['resp', 'Falta o responsável', resp, 'Com o responsável: ainda vai preencher e assinar.'], ['ass', 'Assinados', ass, 'Assinados pelos dois (os últimos 30).'], ['novo', 'Novo termo', null, '']];
+  const A = [['cvh', 'DEA+ assina', cvh, 'Assinados pelo responsável. Falta a assinatura da DEA+.'], ['resp', 'Responsável assina', resp, 'Com o responsável: ainda vai preencher e assinar.'], ['ass', 'Assinados', ass, 'Assinados pelos dois (os últimos 30).'], ['novo', 'Novo', null, '']];
   let q = aba || (cvh.length ? 'cvh' : resp.length ? 'resp' : 'novo');
   const L = E.d.animais.filter(a => a.doador === '1' && a.ativo !== '0' && a.responsavelId).map(a => ({ a, r: E.d.responsaveis.find(r => r.id === a.responsavelId) })).filter(x => x.r);
   const qd = x => { const d = new Date(x); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -15282,8 +15307,8 @@ async function termoTcleEscolher(aba) {
     const ab = A.find(x => x[0] === q), X = (ab[2] || []).filter(t => !b || semAc((t.animais || '') + ' ' + (t.nome || '')).includes(b));
     return '<p class="nota" style="margin:8px 0 2px">' + ab[3] + '</p>' + (X.length ? X.map(linhaT).join('') : '<p class="vazio-p">' + (b ? 'Nenhum termo encontrado.' : 'Nenhum termo aqui.') + '</p>');
   };
-  const abas = () => A.map(([k, t, l]) => '<button type="button" class="btn peq' + (q === k ? '' : ' sec2') + '" data-tp="' + k + '" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:0">' + t + (l && l.length && k !== 'ass' ? ' <b style="min-width:22px;height:22px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;padding:0 5px;background:' + (q === k ? '#fff;color:#7E287F' : k === 'cvh' ? '#7E287F;color:#fff' : '#BFB6AD;color:#3B0F3C') + '">' + l.length + '</b>' : '') + '</button>').join('');
-  abrirFolha('TCLE do Clube de Doadores', '<div id="ttAbas" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 12px">' + abas() + '</div><div><div class="busca"><input id="ttBusca" type="search" placeholder="Buscar doador ou responsável"></div><div class="lista" id="ttLista">' + corpo() + '</div></div>', c => {
+  const abas = () => A.map(([k, t, l]) => '<button type="button" class="pd-pasta' + (q === k ? ' on' : '') + '" data-tp="' + k + '" style="flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding:6px 3px;font-size:13px;gap:3px;flex-wrap:wrap;white-space:normal">' + t + (l && l.length && k !== 'ass' ? '<small' + (k === 'cvh' ? ' class="verm"' : '') + '>' + l.length + '</small>' : '') + '</button>').join('');
+  abrirFolha('TCLE do Clube de Doadores', '<div class="hj-pastas" id="ttAbas" style="flex-wrap:nowrap;align-items:stretch">' + abas() + '</div><div class="hj-quadro com"><div class="busca" style="margin-top:10px"><input id="ttBusca" type="search" placeholder="Buscar doador ou responsável"></div><div class="lista" id="ttLista">' + corpo() + '</div></div>', c => {
     const pinta = () => { $('#ttAbas').innerHTML = abas(); $('#ttLista').innerHTML = corpo(); };
     $('#ttBusca').oninput = () => { $('#ttLista').innerHTML = corpo(); };
     c.addEventListener('click', ev => {
