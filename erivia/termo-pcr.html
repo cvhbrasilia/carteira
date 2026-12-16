@@ -61,7 +61,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216213811';
+  var VERSAO = '20261216222024';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -314,6 +314,114 @@ window.CVH_MARCA = "ERIVIA";
   function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
   function iniciar() { varrer(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) varrer(x); }); }); }).observe(document.body, { childList: true, subtree: true }); }
   if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+})();
+
+// Questionário de saúde e hábitos do doador (Plínio, 16/12/2026): quase tudo com toques, sem digitar.
+// Usado no link de novo doador, no link da doação (atualização do cadastro) e no painel (ver e editar).
+// Respostas guardadas em animais.questionario (JSON): { v, r: { chave: valor }, em, por }.
+// "Não sei informar" nunca vale como "Não"; nas perguntas que pesam na segurança da doação, vira avaliação veterinária.
+(function () {
+  if (window.CVH_QUEST) return;
+  const NS = 'Não sei informar';
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
+  const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
+  // tipo snn: Sim, Não, Não sei informar; multi: várias opções (a última "Não sei informar" e as negativas são exclusivas); uma: uma opção só
+  const SNN = [['sim', 'Sim'], ['nao', 'Não'], ['ns', NS]];
+  const P = [
+    { s: 'Histórico de saúde', k: 'castrado', t: 'É castrado?', tipo: 'snn' },
+    { s: 'Histórico de saúde', k: 'transfusao', t: 'Já recebeu transfusão de sangue?', tipo: 'snn', seguranca: true,
+      sim: { k: 'transfusao_quando', t: 'Quando?', tipo: 'uma', ops: ['Há menos de 1 ano', 'Há mais de 1 ano', NS] },
+      ns: { k: 'transfusao_motivo', t: 'Por que não sabe?', tipo: 'uma', ops: ['Adotado ou resgatado já adulto', 'Outro motivo'] } },
+    { s: 'Histórico de saúde', k: 'cirurgia', t: 'Já fez alguma cirurgia?', tipo: 'snn',
+      sim: { k: 'cirurgia_det', t: 'Qual?', tipo: 'multi', ops: ['Castração', 'Ortopédica', 'Retirada de nódulo ou tumor', 'Abdominal', 'Dentária', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'cronica', t: 'Tem alguma doença crônica?', ex: 'Por exemplo: hipotireoidismo, diabetes, doença inflamatória intestinal, doença renal, dermatite atópica (alergia de pele) ou doença do coração.', tipo: 'snn', seguranca: true,
+      sim: { k: 'cronica_det', t: 'Qual?', tipo: 'multi', ops: ['Hipotireoidismo', 'Diabetes', 'Doença inflamatória intestinal', 'Doença renal', 'Dermatite atópica (alergia de pele)', 'Doença do coração', 'Epilepsia (convulsões)', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'infecciosa', t: 'Já teve alguma doença infecciosa?', ex: (c) => gato(c) ? 'Por exemplo: FIV, FeLV, micoplasmose, PIF ou esporotricose.' : 'Por exemplo: doença do carrapato (erliquiose, babesiose), leishmaniose, parvovirose, cinomose ou dirofilariose.', tipo: 'snn', seguranca: true,
+      sim: { k: 'infecciosa_det', t: 'Qual?', tipo: 'multi', ops: (c) => gato(c) ? ['FIV', 'FeLV', 'Micoplasmose', 'PIF', 'Esporotricose', 'Outros', NS] : ['Doença do carrapato (erliquiose, babesiose)', 'Leishmaniose', 'Parvovirose', 'Cinomose', 'Dirofilariose', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'exames', t: 'Fez exames de sangue no último ano?', tipo: 'snn',
+      sim: { k: 'exames_quando', t: 'Quando foi o último?', tipo: 'uma', ops: ['Nos últimos 3 meses', 'De 3 a 6 meses', 'De 6 meses a 1 ano', NS] },
+      sim2: { k: 'exames_alterado', t: 'Algum resultado deu alterado?', tipo: 'uma', ops: ['Sim', 'Não', NS] } },
+    { s: 'Histórico de saúde', k: 'medicamento', t: 'Toma algum medicamento todo dia ou com frequência?', ex: 'Por exemplo: hormônio da tireoide, insulina, corticoide, Apoquel, remédio para convulsão ou anti-inflamatório.', tipo: 'snn', seguranca: true,
+      sim: { k: 'medicamento_det', t: 'Qual?', tipo: 'multi', ops: ['Hormônio da tireoide (levotiroxina)', 'Insulina', 'Corticoide (prednisolona e outros)', 'Apoquel ou Cytopoint', 'Remédio para convulsão', 'Anti-inflamatório', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'alergia', t: 'Tem alguma alergia conhecida?', tipo: 'snn',
+      sim: { k: 'alergia_det', t: 'A quê?', tipo: 'multi', ops: ['Alimento', 'Pele ou ambiente', 'Medicamento', 'Picada de inseto', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'reacao', t: 'Já teve reação a medicamento, vacina ou anestesia?', tipo: 'snn', seguranca: true,
+      sim: { k: 'reacao_det', t: 'Reação a quê?', tipo: 'multi', ops: ['Vacina', 'Medicamento', 'Anestesia', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'doou', t: 'Já doou sangue antes?', tipo: 'snn',
+      sim: { k: 'doou_onde', t: 'Onde?', tipo: 'uma', ops: ['Na Erívia', 'Em outro banco de sangue ou clínica', NS] } },
+    { s: 'Histórico de saúde', k: 'reproducao', t: 'Já foi usado para reprodução?', tipo: 'snn' },
+    { s: 'Histórico de saúde', k: 'filhotes', t: 'Já teve filhotes?', tipo: 'snn', quando: femea },
+    { s: 'Alimentação', k: 'alimentos', t: 'O que faz parte da alimentação dele, mesmo que de vez em quando?', tipo: 'multi', ops: ['Ração seca', 'Sachês ou patês', 'Alimentação natural formulada', 'Comida caseira', 'Carnes cozidas', 'Carnes cruas', 'Arroz e outros cereais', 'Frutas, verduras e legumes', 'Petiscos e biscoitos', 'Ossos e mastigáveis', 'Outros', NS] },
+    { s: 'Alimentação', k: 'forma', t: 'Como esses alimentos são oferecidos?', tipo: 'uma', ops: ['Separados', 'Misturados', 'Das duas formas', NS], quando: (c, R) => ((R.alimentos || []).filter((x) => x !== NS).length > 1) },
+    { s: 'Alimentação', k: 'vezes', t: 'Quantas vezes costuma comer por dia?', tipo: 'uma', ops: ['1 vez', '2 vezes', '3 vezes', '4 vezes ou mais', 'À vontade', 'Sem horário definido', NS] },
+    { s: 'Alimentação', k: 'suplementos', t: 'Recebe vitaminas ou suplementos?', tipo: 'snn' },
+    { s: 'Ambiente e hábitos', k: 'ambientes', t: 'Quais lugares fazem parte da rotina dele?', tipo: 'multi', ops: ['Dentro de casa ou apartamento', 'Quintal', 'Passeios com alguém', 'Rua sem ninguém junto', 'Chácara ou fazenda', 'Creche ou hotel', (c) => gato(c) ? 'Gatil' : 'Canil', 'Outros', NS] },
+    { s: 'Ambiente e hábitos', k: 'convive', t: 'Com quais animais convive?', tipo: 'multi', ops: ['Cães', 'Gatos', 'Outros animais', 'Não convive com outros animais', NS], sozinho: ['Não convive com outros animais'] },
+    { s: 'Ambiente e hábitos', k: 'ecto', t: 'O que usa contra ectoparasitas (pulgas e carrapatos)?', tipo: 'multi', ops: ['Comprimido', 'Coleira', 'Pipeta', 'Spray', 'Outros', 'Não usa', NS], sozinho: ['Não usa'] },
+    { s: 'Comportamento', k: 'consulta', t: 'Como costuma reagir nas consultas no médico veterinário?', tipo: 'multi', ops: ['Fica tranquilo', 'Fica agitado', 'Fica assustado', 'Tenta fugir', 'Não aceita ser segurado', 'Rosna', 'Tenta morder', 'Tenta arranhar', 'Nunca passou por isso', NS], sozinho: ['Nunca passou por isso'] },
+    { s: 'Comportamento', k: 'acalma', t: 'O que ajuda a deixar ele mais tranquilo?', tipo: 'multi', ops: ['Ter o responsável junto', 'Carinho', 'Petiscos', 'Brinquedos', 'Lugar silencioso', 'Tempo para se acostumar', 'Nada em especial', 'Outros', NS], sozinho: ['Nada em especial'] },
+  ];
+  const val = (f, c, R) => typeof f === 'function' ? f(c, R) : f;
+  const visiveis = (c, R) => P.filter((p) => !p.quando || p.quando(c, R || {}));
+  // sub-perguntas abertas pela resposta (Sim abre o detalhe; Não sei abre o motivo, quando houver)
+  const subs = (p, R) => { const r = R[p.k], L = []; if (r === 'sim') { if (p.sim) L.push(p.sim); if (p.sim2) L.push(p.sim2); } if (r === 'ns' && p.ns) L.push(p.ns); return L; };
+  const ops = (q, c) => (val(q.ops, c) || []).map((o) => val(o, c));
+  function bloco(q, c, R, sub) {
+    const v = R[q.k], ex = val(q.ex, c);
+    let h = '<div class="q-p' + (sub ? ' q-sub' : '') + '" data-q="' + q.k + '"><div class="q-t">' + esc(q.t) + '</div>' + (ex ? '<div class="q-ex">' + esc(ex) + '</div>' : '');
+    if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    else { const L = ops(q, c), m = q.tipo === 'multi', sel = m ? (Array.isArray(v) ? v : []) : v;
+      h += '<div class="q-op' + (L.length > 4 ? ' q2' : ' q2') + '">' + L.map((o) => '<button type="button" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + ((m ? sel.includes(o) : sel === o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + esc(o) + '</button>').join('') + '</div>';
+      if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">'; }
+    return h + '</div>';
+  }
+  function html(R, c) {
+    R = R || {}; let h = '', sec = '';
+    visiveis(c, R).forEach((p) => {
+      if (p.s !== sec) { h += (sec ? '</div>' : '') + '<div class="cx q-cx"><h2>' + esc(p.s) + '</h2>'; sec = p.s; }
+      h += bloco(p, c, R, false); subs(p, R).forEach((q) => { h += bloco(q, c, R, true); });
+    });
+    return h + (sec ? '</div>' : '');
+  }
+  // toque: grava a resposta (multi: "Não sei informar" e as negativas desmarcam as outras e são desmarcadas por elas)
+  function tocar(R, k, v, multi, c) {
+    if (!multi) { R[k] = R[k] === v ? '' : v; limpar(R, c); return; }
+    const p = [...P, ...P.flatMap((x) => [x.sim, x.sim2, x.ns].filter(Boolean))].find((x) => x.k === k) || {}, sozinhos = [NS].concat(p.sozinho || []);
+    let L = Array.isArray(R[k]) ? R[k].slice() : [];
+    if (L.includes(v)) L = L.filter((x) => x !== v); else if (sozinhos.includes(v)) L = [v]; else L = L.filter((x) => !sozinhos.includes(x)).concat([v]);
+    R[k] = L; if (!L.includes('Outros')) delete R[k + '_outro']; limpar(R, c);
+  }
+  // resposta mudou: some o que ficou escondido (ex.: "Não" depois de "Sim" apaga o detalhe)
+  function limpar(R, c) {
+    P.forEach((p) => { const abertas = new Set(subs(p, R).map((q) => q.k)); [p.sim, p.sim2, p.ns].filter(Boolean).forEach((q) => { if (!abertas.has(q.k)) { delete R[q.k]; delete R[q.k + '_outro']; } }); if (p.quando && !p.quando(c, R)) delete R[p.k]; });
+  }
+  const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+  // o que falta responder (no link do responsável tudo é obrigatório)
+  function faltam(R, c) {
+    R = R || {}; const L = [];
+    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); }); });
+    return L;
+  }
+  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
+  // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
+  function resumo(R, c) {
+    R = R || {}; const L = [];
+    visiveis(c, R).forEach((p) => { const r = txt(p, R); if (!r) return; if (R[p.k] === 'ns') { const m = p.ns ? txt(p.ns, R) : ''; L.push({ s: p.s, t: p.t, r: r + (m ? ' (' + m.toLowerCase() + ')' : '') }); return; } const d = subs(p, R).map((q) => { const x = txt(q, R); return x ? q.t + ' ' + x : ''; }).filter(Boolean); L.push({ s: p.s, t: p.t, r: r + (d.length ? '. ' + d.join('. ') : '') }); });
+    return L;
+  }
+  // "Não sei informar" no que pesa na segurança da doação: avaliação veterinária antes da liberação
+  function avaliar(R, c) {
+    R = R || {}; return visiveis(c, R).filter((p) => p.seguranca && R[p.k] === 'ns').map((p) => p.t.replace(/\?$/, '') + ': não sabe informar' + (R[p.k + '_motivo'] ? ' (' + R[p.k + '_motivo'] + ')' : ''));
+  }
+  const CSS = '.q-cx .q-p{margin:0 0 14px}.q-cx .q-p:last-child{margin-bottom:0}.q-t{font-weight:700;color:#123B40;font-size:15px;margin:0 0 6px}.q-ex{font-size:13px;color:#6b5a52;margin:-2px 0 8px;line-height:1.4}' +
+    '.q-sub{margin:-4px 0 14px 12px;padding-left:10px;border-left:2px solid #5E8C86}.q-sub .q-t{font-size:14px;color:#6b5a52}' +
+    '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}' +
+    '.q-op button{border:1.5px solid #B8CBC5;background:#EEF2EE;color:#123B40;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
+    '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #5E8C86;border-radius:4px;background:#fff}.q-op button.on{background:#B43E49;border-color:#B43E49;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #B43E49}' +
+    '.q-outro{margin-top:8px}';
+  function estilo() { if (document.getElementById('q-css')) return; const s = document.createElement('style'); s.id = 'q-css'; s.textContent = CSS; document.head.appendChild(s); }
+  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, estilo, NS, P };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
@@ -1592,7 +1700,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216213811">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216222024">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo de consentimento · Erívia</title>
 <style>
