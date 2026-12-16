@@ -415,7 +415,7 @@ function grafBarras(l, o) {
   const W = 640, lh = 26, H = l.length * lh + 30, ml = 64, mr = 60, mx = Math.max(o.max || 0, ...l.map((x) => x.v)) * 1.05, X = (v) => ml + (W - ml - mr) * v / mx;
   let s = `<svg class="graf" viewBox="0 0 ${W} ${H}">`;
   (o.marcas || []).forEach((m) => { s += `<line x1="${X(m.v)}" x2="${X(m.v)}" y1="4" y2="${H - 22}" stroke="#5E8C86" stroke-dasharray="4 3"/><text x="${X(m.v)}" y="${H - 8}" text-anchor="middle">${esc(m.t)}</text>`; });
-  l.forEach((x, i) => { const y = 6 + i * lh; s += `<g><title>${esc(x.tt || "")}</title><text x="${ml - 8}" y="${y + 15}" text-anchor="end">${esc(x.bolsa)}</text><rect class="pt" data-bolsa="${esc(x.bolsa)}" x="${ml}" y="${y + 3}" width="${Math.max(2, X(x.v) - ml)}" height="16" rx="4" fill="${x.cor || "#123B40"}"/><text x="${X(x.v) + 6}" y="${y + 15}" font-weight="600" fill="#202B2D">${esc(x.txt)}</text></g>`; });
+  l.forEach((x, i) => { const y = 6 + i * lh; s += `<g><title>${esc(x.tt || "")}</title><text x="${ml - 8}" y="${y + 15}" text-anchor="end">${esc(x.bolsa)}</text><rect class="pt" ${x.lista ? `data-lista="${esc(x.lista.join("|"))}" data-tit="${esc(x.tit || x.bolsa)}"` : `data-bolsa="${esc(x.bolsa)}"`} x="${ml}" y="${y + 3}" width="${Math.max(2, X(x.v) - ml)}" height="16" rx="4" fill="${x.cor || "#123B40"}"/><text x="${X(x.v) + 6}" y="${y + 15}" font-weight="600" fill="#202B2D">${esc(x.txt)}</text></g>`; });
   return s + "</svg>";
 }
 // bolsa desenhada, para as explicações (cheia até a fração indicada)
@@ -618,7 +618,7 @@ function overnight(L) {
   const s = g("sim"), n = g("não"); if (!s.length || !n.length) return "";
   const ms = media(s.map((x) => x.a.v)), mn = media(n.map((x) => x.a.v));
   return cartao("Descanso overnight antes de separar as plaquetas", "Plaquetas por unidade nas bolsas que ficaram em repouso de um dia para o outro e nas que foram processadas no mesmo dia.",
-    grafBarras([{ bolsa: "com", v: ms, txt: fmt(ms, 1) + " × 10¹⁰ (" + s.length + " bolsas)", cor: "#123B40" }, { bolsa: "sem", v: mn, txt: fmt(mn, 1) + " × 10¹⁰ (" + n.length + " bolsas)", cor: "#B43E49" }], { marcas: [{ v: S.P.cpPlqMin, t: "mínimo " + fmt(S.P.cpPlqMin, 1) }] }) +
+    grafBarras([{ bolsa: "com", lista: s.map((x) => x.r.bolsa + "::" + x.a.txt), tit: "Com overnight", v: ms, txt: fmt(ms, 1) + " × 10¹⁰ (" + s.length + " bolsas)", cor: "#123B40" }, { bolsa: "sem", lista: n.map((x) => x.r.bolsa + "::" + x.a.txt), tit: "Sem overnight", v: mn, txt: fmt(mn, 1) + " × 10¹⁰ (" + n.length + " bolsas)", cor: "#B43E49" }], { marcas: [{ v: S.P.cpPlqMin, t: "mínimo " + fmt(S.P.cpPlqMin, 1) }] }) +
     '<p class="nota">Comparação descritiva, sem teste estatístico. Outras diferenças entre as bolsas também influenciam o resultado.</p>');
 }
 function tabelaLista(L) {
@@ -1192,7 +1192,7 @@ function resultadoEx(bs) {
   } else {
     const vs = pts.map((p) => typeof p.x === "number" ? p.x : null).filter((v) => v != null);
     if (X.tipo === "num" && vs.length) { const l = pts.map((p) => ({ v: p.x, ok: null, bolsa: p.bolsa, data: p.data, tt: "Bolsa " + p.bolsa + " · " + fmt(p.x, 2) })).sort((a, b) => a.data.localeCompare(b.data)); graf = grafPontos(l, { titulo: X.nome, linha: true }); resumo = `<p class="nota">${vs.length} bolsas · média ${fmt(media(vs), 2)} · menor ${fmt(Math.min(...vs), 2)} · maior ${fmt(Math.max(...vs), 2)}</p>`; }
-    else { const c = {}; pts.forEach((p) => { c[p.x] = (c[p.x] || 0) + 1; }); graf = grafBarras(Object.keys(c).map((k) => ({ bolsa: X.id === "mes" ? mesTxt(k) : k, v: c[k], txt: c[k] + (c[k] === 1 ? " bolsa" : " bolsas") })), {}); }
+    else { const c = {}; pts.forEach((p) => { c[p.x] = (c[p.x] || 0) + 1; }); graf = grafBarras(Object.keys(c).map((k) => ({ bolsa: X.id === "mes" ? mesTxt(k) : k, lista: pts.filter((p) => String(p.x) === k).map((p) => p.bolsa), tit: X.nome + ": " + (X.id === "mes" ? mesTxt(k) : k), v: c[k], txt: c[k] + (c[k] === 1 ? " bolsa" : " bolsas") })), {}); }
   }
   const tabela = ordemBts() + '<div class="tab-fixa"><table class="tab"><tr><th>Bolsa</th><th>Coleta</th><th>' + esc(rot(X)) + "</th>" + (Y ? "<th>" + esc(rot(Y)) + "</th>" : "") + (G ? "<th>" + esc(G.nome) + "</th>" : "") + "</tr>" +
     pts.slice().sort((a, b) => S.ex.ordem === "antiga" ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data)).map((p) => `<tr class="cl" data-a="bolsa" data-v="${esc(p.bolsa)}"><td><b>${esc(p.bolsa)}</b></td><td>${br(p.data)}</td><td class="${confEx(X.id, p.x)}">${X.tipo === "num" ? fmt(p.x, 2) : X.tipo === "data" ? br(p.x) : esc(X.id === "mes" ? mesTxt(p.x) : p.x)}</td>${Y ? `<td class="${confEx(Y.id, p.y)}">${Y.tipo === "num" ? fmt(p.y, 2) : esc(p.y)}</td>` : ""}${G ? `<td>${esc(p.g == null ? "–" : G.id === "mes" ? mesTxt(p.g) : p.g)}</td>` : ""}</tr>`).join("") + "</table></div>";
@@ -1400,6 +1400,8 @@ async function salvarParams(padrao) { const p = {}; Object.keys(ROT_P).forEach((
 /* ── cliques ── */
 document.addEventListener("click", (ev) => {
   const pt = ev.target.closest(".pt[data-bolsa]"); if (pt) { abrirBolsa(pt.getAttribute("data-bolsa")); return; }
+  // barra de um grupo (overnight, categoria): abre a lista das bolsas que a compõem
+  const ptl = ev.target.closest(".pt[data-lista]"); if (ptl) { const L = ptl.getAttribute("data-lista").split("|").filter(Boolean); abrirGaveta(ptl.getAttribute("data-tit") + " · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), '<div class="res">' + L.map((x) => { const [b, t] = x.split("::"); return `<div class="r" data-a="bolsa" data-v="${esc(b)}"><span class="n">Bolsa ${esc(b)}<small>${br(dataColeta(b))}</small></span>${t ? `<span class="v">${esc(t)}</span>` : ""}</div>`; }).join("") + "</div>"); return; }
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
   if (a === "flSalvar") return salvarFalta(b);
