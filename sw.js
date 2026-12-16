@@ -34,7 +34,10 @@ self.addEventListener('notificationclick', (e) => {
     // abre o assunto do aviso: com o app já aberto, pede para ele ir até lá; fechado, abre direto no módulo
     const url = new URL((e.notification.data || {}).url || 'painel.html', self.registration.scope).href, pag = url.replace(/[?#].*$/, '');
     // no iPhone a página parada às vezes perde a mensagem: o destino fica guardado e a página pede de novo quando volta (Plínio, 11/12/2026)
-    for (const c of abertos) if (c.url.replace(/[?#].*$/, '') === pag) { pend = { url, t: Date.now() }; c.postMessage({ tipo: 'cvh-abrir', url }); await c.focus(); return; }
+    // o destino também fica no Cache Storage: no iPhone o service worker é encerrado logo depois do toque e a variável se perde;
+    // a página lê dali quando volta a ficar visível (Plínio, 15/12/2026: tocar no aviso não abria nada)
+    for (const c of abertos) if (c.url.replace(/[?#].*$/, '') === pag) { pend = { url, t: Date.now() };
+      try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {} c.postMessage({ tipo: 'cvh-abrir', url }); await c.focus(); return; }
     await self.clients.openWindow(url);
   })());
 });
