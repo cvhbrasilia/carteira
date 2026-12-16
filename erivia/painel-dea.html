@@ -1502,7 +1502,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216001632">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216002154">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2914,7 +2914,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216001632';
+  var VERSAO = '20261216002154';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -15266,13 +15266,32 @@ function manualTransfusao() {
 }
 // modelo do termo de responsabilidade (sem os testes), para a equipe ler o texto que vai para assinatura
 // seção Termos: além dos caminhos de cada um (cadastro, orçamento, Câmaras), o termo também sai daqui com os dados do doador ou do receptor
-function termoTcleEscolher() {
+// TCLE (Plínio, 15/12/2026): abre nos termos em andamento, separados por quem falta assinar; nenhuma lista de doadores aberta,
+// o doador para um termo novo só aparece pela busca
+async function termoTcleEscolher(aba) {
+  let T = []; try { T = await api('tcleList', E.sessao); } catch (e) { return toast(e.message, 6000); }
+  const cvh = T.filter(t => t.status === 'preenchido'), resp = T.filter(t => t.status === 'preencher' || t.status === 'enviado'), ass = T.filter(t => t.status === 'assinado').slice(0, 30);
+  const A = [['cvh', 'Falta a Erívia', cvh, 'Assinados pelo responsável. Falta a assinatura da Erívia.'], ['resp', 'Falta o responsável', resp, 'Com o responsável: ainda vai preencher e assinar.'], ['ass', 'Assinados', ass, 'Assinados pelos dois (os últimos 30).'], ['novo', 'Novo termo', null, '']];
+  let q = aba || (cvh.length ? 'cvh' : resp.length ? 'resp' : 'novo');
   const L = E.d.animais.filter(a => a.doador === '1' && a.ativo !== '0' && a.responsavelId).map(a => ({ a, r: E.d.responsaveis.find(r => r.id === a.responsavelId) })).filter(x => x.r);
-  const lista = q => { const t = semAc(q || ''); return L.filter(x => !t || semAc(x.a.nome + ' ' + x.r.nome).includes(t)).slice(0, 60).map(x => '<button class="item" data-r="' + x.r.id + '"><div class="t"><b>' + esc(x.a.nome) + '</b><small>' + esc(x.r.nome) + '</small></div></button>').join('') || '<p class="vazio-p">Nenhum doador encontrado.</p>'; };
-  abrirFolha('TCLE do Clube de Doadores', '<p class="nota">Escolha o doador. O TCLE abre com os dados do responsável e dos animais dele, pronto para completar e enviar por link.</p><div class="busca"><input id="ttBusca" type="search" placeholder="Buscar doador ou responsável"></div><div class="lista" id="ttLista">' + lista('') + '</div>', c => {
-    const pinta = () => { $('#ttLista').innerHTML = lista($('#ttBusca').value); };
-    $('#ttBusca').oninput = pinta;
-    c.addEventListener('click', ev => { const b = ev.target.closest('[data-r]'); if (!b) return; fecharFolha(); abrirModulo('tcle', null, b.dataset.r); });
+  const qd = x => { const d = new Date(x); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+  const sit = t => t.status === 'preenchido' ? 'assinado pelo responsável, falta a Erívia' : t.status === 'enviado' ? 'assinado pela Erívia, falta o responsável' : t.status === 'preencher' ? 'o responsável ainda vai preencher e assinar' : 'assinado';
+  const linhaT = t => '<button class="item" data-t="' + esc(t.token) + '"><div class="t"><b>' + esc(t.animais || 'Doador') + '</b><small>' + esc([t.nome, sit(t), qd(t.signedAt || t.updated)].filter(Boolean).join(' · ')) + '</small></div></button>';
+  const corpo = () => {
+    const b = semAc(($('#ttBusca') || {}).value || '');
+    if (q === 'novo') return b ? (L.filter(x => semAc(x.a.nome + ' ' + x.r.nome).includes(b)).slice(0, 40).map(x => '<button class="item" data-r="' + x.r.id + '"><div class="t"><b>' + esc(x.a.nome) + '</b><small>' + esc(x.r.nome) + '</small></div></button>').join('') || '<p class="vazio-p">Nenhum doador encontrado.</p>') : '<p class="nota">Pesquise o doador ou o responsável. O TCLE abre com os dados dele, pronto para completar e enviar por link.</p>';
+    const ab = A.find(x => x[0] === q), X = (ab[2] || []).filter(t => !b || semAc((t.animais || '') + ' ' + (t.nome || '')).includes(b));
+    return '<p class="nota" style="margin:8px 0 2px">' + ab[3] + '</p>' + (X.length ? X.map(linhaT).join('') : '<p class="vazio-p">' + (b ? 'Nenhum termo encontrado.' : 'Nenhum termo aqui.') + '</p>');
+  };
+  const abas = () => A.map(([k, t, l]) => '<button type="button" class="btn peq' + (q === k ? '' : ' sec2') + '" data-tp="' + k + '" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:0">' + t + (l && l.length && k !== 'ass' ? ' <b style="min-width:22px;height:22px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;padding:0 5px;background:' + (q === k ? '#fff;color:#B43E49' : k === 'cvh' ? '#B43E49;color:#fff' : '#B8CBC5;color:#0E2C30') + '">' + l.length + '</b>' : '') + '</button>').join('');
+  abrirFolha('TCLE do Clube de Doadores', '<div id="ttAbas" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 12px">' + abas() + '</div><div><div class="busca"><input id="ttBusca" type="search" placeholder="Buscar doador ou responsável"></div><div class="lista" id="ttLista">' + corpo() + '</div></div>', c => {
+    const pinta = () => { $('#ttAbas').innerHTML = abas(); $('#ttLista').innerHTML = corpo(); };
+    $('#ttBusca').oninput = () => { $('#ttLista').innerHTML = corpo(); };
+    c.addEventListener('click', ev => {
+      const p = ev.target.closest('[data-tp]'); if (p) { q = p.dataset.tp; pinta(); return; }
+      const t = ev.target.closest('[data-t]'); if (t) { fecharFolha(); E.abrirItem = t.dataset.t; E.abrirAba = ''; E.modulo = 'tcle'; E.modo = 'painel'; return abrirModulo('tcle', null, null); }
+      const b = ev.target.closest('[data-r]'); if (!b) return; fecharFolha(); abrirModulo('tcle', null, b.dataset.r);
+    });
   });
 }
 // termos de entrega: os assinados (Recebido) e os que aguardam quem recebe; tocar abre o PDF ou a OS (Plínio, 11/12/2026)
