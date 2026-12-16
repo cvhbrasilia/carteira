@@ -36,9 +36,13 @@ self.addEventListener('notificationclick', (e) => {
     // no iPhone a página parada às vezes perde a mensagem: o destino fica guardado e a página pede de novo quando volta (Plínio, 11/12/2026)
     // o destino também fica no Cache Storage: no iPhone o service worker é encerrado logo depois do toque e a variável se perde;
     // a página lê dali quando volta a ficar visível (Plínio, 15/12/2026: tocar no aviso não abria nada)
-    for (const c of abertos) if (c.url.replace(/[?#].*$/, '') === pag) { pend = { url, t: Date.now() };
-      try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {} c.postMessage({ tipo: 'cvh-abrir', url }); await c.focus(); return; }
-    await self.clients.openWindow(url);
+    // o destino fica guardado sempre, antes de tudo; qualquer janela do painel serve (no iPhone o app pode estar em outro endereço do mesmo site)
+    pend = { url, t: Date.now() };
+    try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {}
+    const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|carteira|orcamento|acompanhar)\b/i.test(c.url));
+    if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} try { await mesma.focus(); return; } catch (_) {} }
+    // sem janela aberta, ou o iPhone não deixou trazer a janela para a frente: abre pelo endereço do aviso
+    try { await self.clients.openWindow(url); } catch (_) {}
   })());
 });
 
