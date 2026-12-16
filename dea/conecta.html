@@ -1503,7 +1503,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261216152014">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261216153950">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2915,7 +2915,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216152014';
+  var VERSAO = '20261216153950';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -6619,8 +6619,15 @@ async function agPagoAbrir(id, data) {
 }
 // aviso tocado com o app aberto: chega pela mensagem do service worker ou, no iPhone, pelo destino guardado no Cache Storage
 // (o service worker é encerrado logo depois do toque); o mesmo destino abre uma vez só
-function abrirAvisoUma(url) { const agora = Date.now(); try { caches.delete('cvh-abrir'); } catch (_) {} if (E.ultAviso && E.ultAviso.url === url && agora - E.ultAviso.t < 8000) return; E.ultAviso = { url, t: agora }; abrirDestinoUrl(url); }
-async function avisoPendente() { try { if (!window.caches) return; const c = await caches.open('cvh-abrir'), r = await c.match('/pendente'); if (!r) return; const x = await r.json(); await caches.delete('cvh-abrir'); if (x && x.url && Date.now() - x.t < 120000) abrirAvisoUma(x.url); } catch (_) {} }
+// registro do toque no aviso (diagnóstico, Plínio 16/12/2026: tocar no aviso ainda não abria): o que chegou e por onde, na auditoria
+function avisoRastro(txt) { try { if (E.sessao) api('erroTela', E.sessao, 'aviso: ' + txt + ' | ' + navigator.userAgent.slice(0, 120)).catch(() => {}); } catch (_) {} }
+function abrirAvisoUma(url, via) { const agora = Date.now(); try { caches.delete('cvh-abrir'); } catch (_) {} if (E.ultAviso && E.ultAviso.url === url && agora - E.ultAviso.t < 8000) return; E.ultAviso = { url, t: agora }; avisoRastro('abriu ' + String(url).replace(/^.*\?/, '') + ' por ' + (via || '?') + (document.hidden ? ' (tela escondida)' : '')); abrirDestinoUrl(url); }
+async function avisoPendente() { try { if (!window.caches) return false; const c = await caches.open('cvh-abrir'), r = await c.match('/pendente'); if (!r) return false; const x = await r.json(); await caches.delete('cvh-abrir'); if (x && x.url && Date.now() - x.t < 120000) { abrirAvisoUma(x.url, 'guardado'); return true; } } catch (_) {} return false; }
+// o app volta para a frente antes de o service worker gravar o toque: procura de novo por alguns segundos
+function avisoProcurar() { const t0 = Date.now(); clearInterval(E.avisoBusca);
+  try { navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (_) {}
+  const vez = async () => { if (Date.now() - t0 > 9000) return clearInterval(E.avisoBusca); try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ tipo: 'cvh-pendente' }); } catch (_) {} if (await avisoPendente()) clearInterval(E.avisoBusca); };
+  vez(); E.avisoBusca = setInterval(vez, 500); }
 function abrirDestinoUrl(url) { try { const q = new URL(url, location.href).searchParams; if (q.get('abrir') && (!E.u || !E.sessao)) { history.replaceState(null, '', location.pathname + '?' + q.toString()); return; } if (q.get('abrir')) abrirDestino(q.get('abrir'), q.get('aba') || '', q.get('item') || ''); } catch (_) {} }
 // aviso sobre um animal: abre a carteira dele (ou o cadastro, para quem não vê carteiras)
 async function abrirAnimalAviso(aid) {
@@ -14992,8 +14999,8 @@ async function checarAvisos() {
 }
 if (window.CVH_PAINEL) {
   document.addEventListener('pointerdown', somDesbloquear, { once: true });
-  try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.tipo === 'cvh-notificacao') receberAviso(ev.data.m); if (ev.data && ev.data.tipo === 'cvh-abrir') { try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ tipo: 'cvh-abrir-ok' }); } catch (_) {} abrirAvisoUma(ev.data.url); } });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ tipo: 'cvh-pendente' }); } catch (_) {} avisoPendente(); } }); addEventListener('focus', avisoPendente); addEventListener('pageshow', avisoPendente); } catch (_) {}
+  try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.tipo === 'cvh-notificacao') receberAviso(ev.data.m); if (ev.data && ev.data.tipo === 'cvh-abrir') { try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ tipo: 'cvh-abrir-ok' }); } catch (_) {} abrirAvisoUma(ev.data.url, 'mensagem'); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) avisoProcurar(); }); addEventListener('focus', avisoProcurar); addEventListener('pageshow', avisoProcurar); } catch (_) {}
   setInterval(checarAvisos, 60000); setTimeout(checarAvisos, 8000);
   // logo depois de entrar e sempre que o app volta para a frente, sem esperar o próximo minuto
   document.addEventListener('visibilitychange', () => { if (!document.hidden && E.sessao) checarAvisos(); });
@@ -16097,6 +16104,7 @@ const PONTE = {
   },
   contexto: () => E.ponte,
   // ficha de doação: foto do doador vai para o acervo de recordações (Em memória), com a data da coleta
+  rastro: (txt) => { try { api('erroTela', E.sessao || '', 'ficha: ' + String(txt || '').slice(0, 900) + ' | ' + navigator.userAgent.slice(0, 120)).catch(() => {}); } catch (_) {} return true; },
   fotosRecordacao: (aid, data) => { const an = animalDe(aid); return fotosHom(an).filter(f => f.tipo !== 'video' && (!data || f.data === data)).map(f => ({ id: f.id, url: urlFoto(f.id), data: f.data })); },
   fotoRecordacaoApagar: async (aid, id) => { const an = animalDe(aid); if (!an) throw new Error('Animal não encontrado.'); const L = await api('homenagemApagar', E.sessao, aid, String(id)); an.homenagemFotos = JSON.stringify(L); return true; },
   fotoRecordacao: async (aid, b64, data) => { const an = animalDe(aid); if (!an) throw new Error('Animal não encontrado.');
