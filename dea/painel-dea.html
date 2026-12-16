@@ -232,7 +232,7 @@
 // "Não sei informar" nunca vale como "Não"; nas perguntas que pesam na segurança da doação, vira avaliação veterinária.
 (function () {
   if (window.CVH_QUEST) return;
-  const NS = 'Não sei informar';
+  const NS = 'Não sei informar'; const ENVIAR = 'Enviar agora (foto ou PDF)';
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
   const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
@@ -250,8 +250,8 @@
     { s: 'Histórico de saúde', k: 'infecciosa', t: 'Já teve alguma doença infecciosa?', ex: (c) => gato(c) ? 'Por exemplo: FIV, FeLV, micoplasmose, PIF ou esporotricose.' : 'Por exemplo: doença do carrapato (erliquiose, babesiose), leishmaniose, parvovirose, cinomose ou dirofilariose.', tipo: 'snn', seguranca: true,
       sim: { k: 'infecciosa_det', t: 'Qual?', tipo: 'multi', ops: (c) => gato(c) ? ['FIV', 'FeLV', 'Micoplasmose', 'PIF', 'Esporotricose', 'Outros', NS] : ['Doença do carrapato (erliquiose, babesiose)', 'Leishmaniose', 'Parvovirose', 'Cinomose', 'Dirofilariose', 'Outros', NS] } },
     { s: 'Histórico de saúde', k: 'exames', t: 'Fez exames de sangue no último ano?', tipo: 'snn',
-      sim: { k: 'exames_quando', t: 'Quando foi o último?', tipo: 'uma', ops: ['Nos últimos 3 meses', 'De 3 a 6 meses', 'De 6 meses a 1 ano', NS] },
-      sim2: { k: 'exames_alterado', t: 'Algum resultado deu alterado?', tipo: 'uma', ops: ['Sim', 'Não', NS] } },
+      // em vez de perguntar quando e se deu alterado, o responsável manda os exames ou leva no dia da coleta (Plínio, 16/12/2026)
+      sim: { k: 'exames_envio', t: 'Mande os exames por aqui ou leve no dia da coleta.', tipo: 'uma', ops: [ENVIAR, 'Levar no dia da coleta'], arq: true } },
     { s: 'Histórico de saúde', k: 'medicamento', t: 'Toma algum medicamento todo dia ou com frequência?', ex: 'Por exemplo: hormônio da tireoide, insulina, corticoide, Apoquel, remédio para convulsão ou anti-inflamatório.', tipo: 'snn', seguranca: true,
       sim: { k: 'medicamento_det', t: 'Qual?', tipo: 'multi', ops: ['Hormônio da tireoide (levotiroxina)', 'Insulina', 'Corticoide (prednisolona e outros)', 'Apoquel ou Cytopoint', 'Remédio para convulsão', 'Anti-inflamatório', 'Outros', NS] } },
     { s: 'Histórico de saúde', k: 'alergia', t: 'Tem alguma alergia conhecida?', tipo: 'snn',
@@ -272,6 +272,7 @@
     { s: 'Comportamento', k: 'consulta', t: 'Como costuma reagir nas consultas no médico veterinário?', tipo: 'multi', ops: ['Fica tranquilo', 'Fica agitado', 'Fica assustado', 'Tenta fugir', 'Não aceita ser segurado', 'Rosna', 'Tenta morder', 'Tenta arranhar', 'Nunca passou por isso', NS], sozinho: ['Nunca passou por isso'] },
     { s: 'Comportamento', k: 'acalma', t: 'O que ajuda a deixar ele mais tranquilo?', tipo: 'multi', ops: ['Ter o responsável junto', 'Carinho', 'Petiscos', 'Brinquedos', 'Lugar silencioso', 'Tempo para se acostumar', 'Nada em especial', 'Outros', NS], sozinho: ['Nada em especial'] },
   ];
+  const arqs = (R) => Array.isArray(R.exames_arqs) ? R.exames_arqs : [];
   const val = (f, c, R) => typeof f === 'function' ? f(c, R) : f;
   const visiveis = (c, R) => P.filter((p) => !p.quando || p.quando(c, R || {}));
   // sub-perguntas abertas pela resposta (Sim abre o detalhe; Não sei abre o motivo, quando houver)
@@ -283,7 +284,9 @@
     if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
     else { const L = ops(q, c), m = q.tipo === 'multi', sel = m ? (Array.isArray(v) ? v : []) : v;
       h += '<div class="q-op' + (L.length > 4 ? ' q2' : ' q2') + '">' + L.map((o) => '<button type="button" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + ((m ? sel.includes(o) : sel === o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + esc(o) + '</button>').join('') + '</div>';
-      if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">'; }
+      if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">';
+      if (q.arq && v === ENVIAR) h += '<div class="q-arqs">' + arqs(R).map((f, i) => '<div class="q-arq"><span>' + esc(f.nome || 'Exame') + '</span><button type="button" data-qx="' + i + '" aria-label="Tirar">×</button></div>').join('') +
+        '<label class="q-arqbt"><input type="file" data-qf="1" accept="image/*,application/pdf" multiple hidden>' + (arqs(R).length ? 'Mandar mais um arquivo' : 'Escolher a foto ou o PDF do exame') + '</label></div>'; }
     return h + '</div>';
   }
   function html(R, c) {
@@ -304,16 +307,16 @@
   }
   // resposta mudou: some o que ficou escondido (ex.: "Não" depois de "Sim" apaga o detalhe)
   function limpar(R, c) {
-    P.forEach((p) => { const abertas = new Set(subs(p, R).map((q) => q.k)); [p.sim, p.sim2, p.ns].filter(Boolean).forEach((q) => { if (!abertas.has(q.k)) { delete R[q.k]; delete R[q.k + '_outro']; } }); if (p.quando && !p.quando(c, R)) delete R[p.k]; });
+    P.forEach((p) => { const abertas = new Set(subs(p, R).map((q) => q.k)); [p.sim, p.sim2, p.ns].filter(Boolean).forEach((q) => { if (!abertas.has(q.k)) { delete R[q.k]; delete R[q.k + '_outro']; } if (q.arq && R[q.k] !== ENVIAR) delete R.exames_arqs; }); if (p.quando && !p.quando(c, R)) delete R[p.k]; });
   }
   const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
   // o que falta responder (no link do responsável tudo é obrigatório)
   function faltam(R, c) {
     R = R || {}; const L = [];
-    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); }); });
+    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
     return L;
   }
-  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
+  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
   // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
   function resumo(R, c) {
     R = R || {}; const L = [];
@@ -329,9 +332,24 @@
     '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}' +
     '.q-op button{border:1.5px solid #BFB6AD;background:#F3F0EC;color:#7E287F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #BFB6AD;border-radius:4px;background:#fff}.q-op button.on{background:#7E287F;border-color:#7E287F;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #7E287F}' +
-    '.q-outro{margin-top:8px}';
+    '.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #BFB6AD;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#7E287F;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #BFB6AD;border-radius:12px;padding:12px;font-weight:700;color:#7E287F;background:#fff;cursor:pointer;text-align:center}';
+  // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
+  function lerArq(f) {
+    return new Promise((ok) => { const fr = new FileReader(); fr.onerror = () => ok(null);
+      if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (f.size > 8e6) return ok({ erro: f.name + ': PDF grande demais (até 8 MB).' }); fr.onload = () => ok({ nome: f.name, mime: 'application/pdf', b64: String(fr.result).split(',')[1] }); fr.readAsDataURL(f); return; }
+      fr.onload = () => { const im = new Image(); im.onerror = () => ok({ erro: f.name + ': não deu para abrir a imagem.' }); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        ok({ nome: String(f.name || 'exame').replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', b64: cv.toDataURL('image/jpeg', 0.82).split(',')[1] }); }; im.src = fr.result; }; fr.readAsDataURL(f); });
+  }
+  // liga o escolher e o tirar arquivo numa área da página: R() devolve as respostas, depois() repinta e guarda
+  function ligar(raiz, R, depois, aviso) {
+    raiz.addEventListener('change', async (e) => { const i = e.target; if (!i || !i.dataset || !i.dataset.qf) return; const r = R(); const L = arqs(r).slice();
+      for (const f of Array.from(i.files || []).slice(0, 8)) { const x = await lerArq(f); if (!x) continue; if (x.erro) { if (aviso) aviso(x.erro); continue; } L.push(x); }
+      r.exames_arqs = L.slice(0, 8); depois(); });
+    raiz.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-qx]'); if (!b) return; const r = R(); const L = arqs(r).slice(); L.splice(+b.dataset.qx, 1); r.exames_arqs = L; depois(); });
+  }
   function estilo() { if (document.getElementById('q-css')) return; const s = document.createElement('style'); s.id = 'q-css'; s.textContent = CSS; document.head.appendChild(s); }
-  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, estilo, NS, P };
+  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, estilo, ligar, NS, P };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
@@ -1610,7 +1628,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216231933">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216232522">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3027,7 +3045,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216231933';
+  var VERSAO = '20261216232522';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -16919,7 +16937,9 @@ function questPainelHtml(a) {
   if (!L.length) h += '<p class="nota">Ainda não respondido. O responsável responde pelo link de novo doador ou pelo link da doação; a equipe também pode responder aqui.</p>';
   else { h += '<p class="nota">Respondido ' + (Q.por ? 'por ' + esc(Q.por) + ' ' : '') + (Q.em ? 'em ' + br(String(Q.em).slice(0, 10)) : '') + '.</p>';
     if (av.length) h += '<div class="q-aval"><b>Avaliação veterinária antes da liberação</b>' + av.map(x => '<span>' + esc(x) + '</span>').join('') + '</div>';
-    L.forEach(x => { if (x.s !== sec) { h += '<h4>' + esc(x.s) + '</h4>'; sec = x.s; } h += '<div class="q-lin"><span>' + esc(x.t) + '</span><b>' + esc(x.r) + '</b></div>'; }); }
+    L.forEach(x => { if (x.s !== sec) { h += '<h4>' + esc(x.s) + '</h4>'; sec = x.s; } h += '<div class="q-lin"><span>' + esc(x.t) + '</span><b>' + esc(x.r) + '</b></div>'; });
+    // exames mandados pelo responsável (Plínio, 16/12/2026)
+    const XA = (R.exames_arqs || []).filter(f => f && f.id); if (XA.length) h += '<div class="q-lin"><span>Exames enviados pelo responsável</span><b>' + XA.map(f => '<button type="button" class="mini" data-acao="quest-arq" data-id="' + esc(f.id) + '" data-v="' + esc(f.nome || 'Exame') + '">' + esc(f.nome || 'Exame') + '</button>').join(' ') + '</b></div>'; }
   return h + '<button class="btn sec2" type="button" data-acao="quest-editar" data-id="' + a.id + '">' + (L.length ? 'Editar o questionário' : 'Responder o questionário') + '</button></section>';
 }
 function questEditar(aid) {
@@ -16929,6 +16949,7 @@ function questEditar(aid) {
   abrirFolha('Questionário · ' + a.nome, '<p class="nota">Na equipe nada é obrigatório: responda o que souber. "Não sei informar" nunca vale como "Não".</p><div id="qEd" class="q-ed"></div><div class="acoes-form"><button class="btn" id="qSalvar">Salvar</button></div>', () => {
     pinta();
     $('#qEd').addEventListener('click', e => { const q = e.target.closest('[data-qk]'); if (!q) return; CVH_QUEST.tocar(R, q.dataset.qk, q.dataset.qv, !!q.dataset.qm, c); pinta(); });
+    CVH_QUEST.ligar($('#qEd'), () => R, () => pinta(), m => toast(m, 5000));
     $('#qEd').addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.qo) R[t.dataset.qo] = t.value.trim().slice(0, 120); });
     $('#qSalvar').onclick = ev => salvando(ev.currentTarget, async () => {
       const r = await api('animalQuestSalvar', E.sessao, aid, R); a.questionario = r.questionario; toast('Questionário salvo.'); fecharFolha(); abrirFormAnimal(a);
@@ -18644,6 +18665,7 @@ const ACOES = {
   },
   escolha: telaEscolha,
   'quest-editar': b => questEditar(b.dataset.id),
+  'quest-arq': async b => { try { const r = await api('lerArquivoDrive', E.sessao, b.dataset.id), m = r.mime || 'application/pdf', nome = b.dataset.v || 'exame'; await entregarDados(/\.(pdf|jpe?g|png|webp)$/i.test(nome) ? nome : nome + (/pdf/.test(m) ? '.pdf' : '.jpg'), bytesDeB64(r.base64), m); } catch (e) { toast(e.message, 5000); } },
   'ag-doalink': b => doaLinkFolha(b.dataset.id),
   'abrir-animal': b => {
     fecharFolha(); E.previa = false; const a = animalDe(b.dataset.id);
