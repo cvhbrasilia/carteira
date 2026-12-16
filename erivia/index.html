@@ -1501,7 +1501,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216162211">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216162737">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2913,7 +2913,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216162211';
+  var VERSAO = '20261216162737';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -10335,6 +10335,7 @@ function telaHome() {
   if (pode('pendencias') && !E.d.externo) setTimeout(pendenciasHome, 30);
   if (podeHoje() && !E.d.externo) setTimeout(coletasHome, 40);
   if (podeLdr() && !E.d.externo) setTimeout(laudosRecHome, 45);
+  if (pode('producao') && !E.d.externo) setTimeout(prodHojeHome, 60);
   if (E.d.naEscala) setTimeout(escalaHome, 35);
   if (!E.d.externo) setTimeout(avisosHome, 25);
   if (!E.d.externo) setTimeout(conectaHome, 60);
@@ -10361,6 +10362,7 @@ function telaHome() {
     (pode('pendencias') && !E.d.externo ? '<section class="ped-home pd-home" id="pdHome" hidden></section>' : '') +
     (podeHoje() && !E.d.externo ? '<section class="ped-home hj-home" id="hjHome" hidden></section>' : '') +
     (podeLdr() && !E.d.externo ? '<section class="ped-home ld-home" id="ldHome" hidden></section>' : '') +
+    (pode('producao') && !E.d.externo ? '<section class="ped-home ld-home" id="prodHome" hidden></section>' : '') +
     ((pode('estoque') || pode('producao') || pode('admin')) ? '<section class="ped-home recolhe" id="pedHome" hidden></section>' : '') +
     (pode('admin') || pode('laudos') ? '<section class="ped-home al-box pastas" id="alHome"' + (pode('admin') ? '' : ' hidden') + '></section>' : '') + '</div>' +
     (E.d.externo ? '' : '<div class="busca busca-g"><input id="buscaG" type="search" placeholder="Módulo (nome ou nº), animal, bolsa, exame…" aria-label="Busca global" autocomplete="off"></div><section class="cartao" id="resG" hidden></section>') +
@@ -11401,6 +11403,27 @@ async function pendenciasHome() {
     L.map(p => { const an = p.animalId ? animalDe(p.animalId) : null, at = p.prazo && p.prazo < h, hoje_ = p.prazo === h;
       return '<button class="pd-hl' + (at ? ' atr' : hoje_ ? ' hj' : '') + '" data-acao="modulo" data-k="pendencias"><span>' + (p.prioridade ? '<i class="pd-pri">Prioridade</i> ' : '') + esc(pdCurto(p.texto)) + (an ? ' <small>(' + esc(an.nome) + ')</small>' : '') + '</span>' + (p.prazo ? '<em>' + (at ? 'atrasada · ' : hoje_ ? 'hoje' : '') + (hoje_ ? '' : br(p.prazo).slice(0, 5)) + '</em>' : '') + '</button>'; }).join('') +
     (minhas.length > 3 ? '<button class="pd-hl mais" data-acao="modulo" data-k="pendencias">e mais ' + (minhas.length - 3) + '</button>' : '') + '</div>';
+  recolhivel(box);
+}
+/* ── Produção · Para fazer hoje na tela inicial (Plínio, 16/12/2026): congelamento a conferir, produções em andamento e dados do controle de qualidade ── */
+async function prodHojeHome() {
+  const box = $('#prodHome'); if (!box) return;
+  clearTimeout(E.tPrH); E.tPrH = setTimeout(() => { if ($('#prodHome')) prodHojeHome(); }, 120000);
+  let est, q = null; try { est = await estoqueTx(true); } catch (_) { return; } try { q = await api('qcDados', E.sessao); } catch (_) {}
+  const U = (est.unidades || []).filter(u => !/^TESTE/.test(u.id)), P = (est.producao || []).filter(p => !/^TESTE/.test(p.coleta)), hm = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); };
+  const L = [];
+  U.filter(u => { const c = (u.dados || {}).congelamento; return ['PFC', 'CRIO', 'PPC'].includes(u.componente) && c && c.inicio && !(c.conferido && c.conferido.congelado) && Date.now() - Date.parse(c.inicio) > (u.componente === 'CRIO' ? 6 : 12) * 36e5; })
+    .forEach(u => L.push({ t: 'Congelamento', b: (u.componente === 'CRIO' ? 'Verificar CRIO ' : 'Verificar congelamento do plasma ') + u.id, s: 'congelamento iniciado ' + hm(u.dados.congelamento.inicio), k: 'un:' + u.id }));
+  P.filter(p => p.etapa !== 'concluida').forEach(p => L.push({ t: 'Produção', b: 'Produção da coleta ' + p.coleta + ' em andamento', s: '', k: 'prod:' + p.coleta }));
+  if (q) { const INI = '2026-10-20', regs = q.registros || [], num = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : null; };
+    const regDe = (b, c) => regs.filter(r => r.bolsa === b && r.componente === c).sort((x, y) => String(y.data).localeCompare(String(x.data)))[0] || null, cp = {};
+    U.filter(u => /^CP/.test(u.componente || '') && String(u.data_coleta || '').slice(0, 10) >= '2026-11-17').forEach(u => { const c = cp[u.coleta] = cp[u.coleta] || { data: String(u.data_coleta || '').slice(0, 10), vol: 0 }; if (u.componente === 'CP' && !u.mae_id) c.vol += +u.volume_ml || 0; });
+    [...new Set(regs.filter(r => r.componente === 'CP' && String(r.data) >= INI).map(r => r.bolsa).concat(Object.keys(cp)))].forEach(b => { const r = regDe(b, 'CP'), d = (r && r.dados) || {}, f = [];
+      if (r ? !(num(d.volume) != null || (cp[b] && cp[b].vol > 0) || num(d.peso) != null) && d.peso !== 'nr' && d.volume !== 'nr' : !(cp[b] && cp[b].vol > 0)) f.push('peso'); if (d.ph == null || d.ph === '') f.push('pH'); if (!d.swirling) f.push('swirling');
+      if (f.length) L.push({ t: 'Qualidade', b: 'Controle de qualidade · ' + b + ' CP', s: 'falta ' + f.join(', '), k: 'cq:' + b, d: r ? r.data : (cp[b] || {}).data }); });
+    (q.sag || []).filter(x => String(x.data || '9') >= INI && (x.htFinalMicro == null || x.htFinalMicro === '') && !String(x.semDado || '').split(',').includes('htFinalMicro')).forEach(x => L.push({ t: 'Qualidade', b: 'Controle de qualidade · ' + x.bolsa + ' CH', s: 'falta micro-Ht final do CH com SAG', k: 'cq:' + x.bolsa, d: x.data })); }
+  box.hidden = !L.length; if (!L.length) return;
+  box.innerHTML = '<div class="ped-cab"><b>Produção · Para fazer hoje</b><span>' + L.length + (L.length === 1 ? ' item' : ' itens') + '</span></div>' + L.map(x => '<button class="ped-l" data-acao="prod-hoje" data-v="' + esc(x.k) + '"><span class="ped-t">' + esc(x.t) + '</span><span class="ped-x"><b>' + esc(x.b) + '</b><small>' + esc(x.s) + '</small></span></button>').join('');
   recolhivel(box);
 }
 /* ── Laudos de receptores na tela inicial: a conferir (RT ou administrador) e a enviar (link de 72 h e e-mail) ── */
@@ -15960,7 +15983,7 @@ async function abrirModulo(nome, aid, rid) {
   const doFx = E.fxVolta && ['laudos', 'estoque', 'producao'].includes(nome), soEmb = doFx && nome === 'estoque' && E.ponte.embalar && E.ponte.embalar.so;
   const histR = nome === 'historico' && E.histResp ? (E.d.responsaveis || []).find(x => x.id === E.histResp) : null;
   const casaConecta = window.CVH_APP === 'conecta' && nome === 'conecta';
-  const barra = '<div class="mod-barra' + (casaConecta ? ' casa-conecta' : '') + '"><button type="button" data-acao="sair-modulo"' + (nome === 'historico' ? ' data-v="home"' : '') + '>' + (doFx ? '‹ Atendimento' : nome === 'qualidade' && E.cqRede ? '‹ ' + esc(E.cqRede.nome) : nome === 'qualidade' && E.cqFalta ? '‹ Produção' : '‹ Painel') + '</button>' + (histR ? '<button type="button" data-acao="sair-modulo" data-v="resp">‹ ' + esc(String(histR.nome || '').split(' ')[0]) + '</button>' : '') + '<b>' + (soEmb ? 'Etiqueta, caixa e saída' + (E.fxVoltaNome ? ' · ' + esc(E.fxVoltaNome) : '') : quem ? cfg.titulo + ' de ' + esc(quem) : nome === 'laudos' ? (E.ponte.receptor ? 'Testes pré-transfusionais' : 'Exames do doador') : nome === 'estoque' && E.ponte.aba === 'estacao' ? 'Estação Intensivet' : nome === 'qualidade' ? 'Controle de qualidade dos hemocomponentes' : nome === 'estoque' ? 'Hemo Estoque' : nome === 'producao' ? 'Produção de hemocomponentes' : nome === 'transporte' ? (marcaDea() ? 'Logística DEA+' : 'Logística CVH') : nome === 'tcle' ? 'Termos' : cfg.titulo) + '</b>' + (nome === 'historico' && an && pode('perfil') ? '<button type="button" data-acao="perfil-mod" data-id="' + an.id + '">Perfil individual</button>' : '<span>' + esc(v ? v.nome : E.u.nome) + '</span>') + '</div>';
+  const barra = '<div class="mod-barra' + (casaConecta ? ' casa-conecta' : '') + '"><button type="button" data-acao="sair-modulo"' + (nome === 'historico' ? ' data-v="home"' : '') + '>' + (doFx ? '‹ Atendimento' : nome === 'qualidade' && E.cqRede ? '‹ ' + esc(E.cqRede.nome) : nome === 'qualidade' && E.cqFalta && E.cqFalta.volta ? '‹ Produção' : '‹ Painel') + '</button>' + (histR ? '<button type="button" data-acao="sair-modulo" data-v="resp">‹ ' + esc(String(histR.nome || '').split(' ')[0]) + '</button>' : '') + '<b>' + (soEmb ? 'Etiqueta, caixa e saída' + (E.fxVoltaNome ? ' · ' + esc(E.fxVoltaNome) : '') : quem ? cfg.titulo + ' de ' + esc(quem) : nome === 'laudos' ? (E.ponte.receptor ? 'Testes pré-transfusionais' : 'Exames do doador') : nome === 'estoque' && E.ponte.aba === 'estacao' ? 'Estação Intensivet' : nome === 'qualidade' ? 'Controle de qualidade dos hemocomponentes' : nome === 'estoque' ? 'Hemo Estoque' : nome === 'producao' ? 'Produção de hemocomponentes' : nome === 'transporte' ? (marcaDea() ? 'Logística DEA+' : 'Logística CVH') : nome === 'tcle' ? 'Termos' : cfg.titulo) + '</b>' + (nome === 'historico' && an && pode('perfil') ? '<button type="button" data-acao="perfil-mod" data-id="' + an.id + '">Perfil individual</button>' : '<span>' + esc(v ? v.nome : E.u.nome) + '</span>') + '</div>';
   const h = E.modHtml[nome];
   // confere se o arquivo do módulo no Apps Script está completo (colagem cortada é a causa mais comum de falha)
   if (h.indexOf(cfg.marca) < 0) {
@@ -15987,7 +16010,7 @@ window.CVH_ERRO_MODULO = m => erroModulo(String(m));
 window.CVH_ABRIR_DOCS = (aba) => abrirDestino('documentos', aba || 'rede');
 function sairModulo(b) {
   if (E.cqRede && E.modAberto === 'qualidade') { const k = E.cqRede.k; E.cqRede = null; E.ponte = null; E.modAberto = null; return telaRedeBanco(k); }
-  if (E.cqFalta && E.modAberto === 'qualidade') { const v = E.cqFalta.volta || 'producao'; E.cqFalta = null; E.ponte = null; E.modAberto = null; E.modulo = v; return abrirModulo(v); }
+  if (E.cqFalta && E.modAberto === 'qualidade') { const v = E.cqFalta.volta; E.cqFalta = null; E.ponte = null; E.modAberto = null; E.modulo = v || null; return v ? abrirModulo(v) : telaHome(); }
   if (E.modSujo && b && !b.dataset.ok) { const t0 = b.textContent; b.dataset.ok = '1'; b.textContent = 'Sair sem salvar?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = t0; } }, 4000); return; }
   // laudo ou embalagem abertos a partir do atendimento do fluxo novo: a volta é sempre para o atendimento
   if (E.fxVolta && ['laudos', 'estoque', 'producao'].includes(E.modAberto)) { const id = E.fxVolta; E.fxVolta = null; E.fxLaudo = null; E.ponte = null; E.modSujo = false; E.modAberto = null; E.modulo = 'fx'; E.txEst = null; return telaFx(id); }
@@ -18195,6 +18218,7 @@ const ACOES = {
       if (!(tr.volta || {}).paradaId) { const mt = (tr.ida || {}).motoboy; if (!mt) throw new Error('Agende a busca na Fiorino, no quadro da câmara.'); await api('camTransporte', E.sessao, R.id, 'volta', mt); }
       await api('fxAtEtapa', E.sessao, E.fxAt, { acao: 'camAvisarBusca' }); toast('Motorista avisado. A busca está no app da Fiorino.', 5000); telaFx(E.fxAt); }
     catch (e) { toast(e.message, 7000); b.disabled = false; } },
+  'prod-hoje': b => { const v = b.dataset.v; fecharFolha(); if (/^cq:/.test(v)) { E.cqFalta = { item: v.slice(3), volta: '' }; E.ponte = null; E.modSujo = false; E.modulo = 'qualidade'; return abrirModulo('qualidade'); } E.modulo = 'producao'; abrirDestino('producao', 'hoje', v); },
   'fx-encerrar-adm': async b => { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Encerrar mesmo, sem o termo?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Encerrar sem o termo de entrega'; } }, 5000); return; }
     b.disabled = true; try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: 'encerrarAdm' }); E.txEst = null; toast('Atendimento encerrado sem o termo de entrega.', 5000); telaFx(E.fxAt); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fx-etapa': async b => { const v = b.dataset.v; if (Date.now() - (E.fxEtapaT || 0) < 900) return; E.fxEtapaT = Date.now();
