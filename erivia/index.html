@@ -1501,7 +1501,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216011007">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261216011445">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2913,7 +2913,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216011007';
+  var VERSAO = '20261216011445';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -10213,7 +10213,7 @@ function formAgenda(a) {
       if (!E.agEquipe) api('pendenciasListar', E.sessao).then(r => { E.agEquipe = r.equipe || []; const sel = c.querySelector('#agOutro'); if (!sel) return; sel.insertAdjacentHTML('beforeend', E.agEquipe.filter(u => u.id !== E.u.id).map(u => '<option value="' + u.id + '"' + (u.id === a.outroAviso ? ' selected' : '') + '>' + esc(u.nome) + '</option>').join('')); ov(); }).catch(() => {});
       c.querySelector('#agPart').addEventListener('change', e => { c.querySelector('#agPartOp').hidden = !e.target.checked; if (e.target.checked && c.querySelector('#agTipo').value === 'doacao') c.querySelector('#agTipo').value = 'outro'; agColPinta(); });
       // coleta do doador: interna ou externa, como ele chega e se o responsável vem junto (só tocando, nada é obrigatório)
-      E.agCol = (() => { try { return JSON.parse(a.coleta || '{}') || {}; } catch (_) { return {}; } })();
+      E.agCedo = null; E.agCol = (() => { try { return JSON.parse(a.coleta || '{}') || {}; } catch (_) { return {}; } })();
       c.querySelector('#agTipo').addEventListener('change', agColPinta); agColPinta();
     });
   E.agAnimais = ativos.map(x => [nomeAn(x), x.id]);
@@ -10287,9 +10287,17 @@ function agBuscaPinta() {
   if (r.erro && !r.sair) { const o = agBuscaDados(), an = animalDe(o.animalId), rp = an ? respDe(an) : null; box.innerHTML = '<p class="nota">' + esc(r.erro) + '</p>' + ((r.semMapa || r.semEndereco) && rp ? agMapaForm(rp) : (r.endereco ? '<p class="nota">Endereço: ' + esc(r.endereco) + '</p>' : '')); return; }
   const kmTxt = String(r.km).replace('.', ','), minTxt = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
   const o0 = agBuscaDados(), an0 = animalDe(o0.animalId), rp0 = an0 ? respDe(an0) : null;
-  box.innerHTML = '<p><b>A Fiorino sai da Erívia às ' + esc(r.sair) + '</b> para chegar às ' + esc(r.chegada) + '.</p>' +
+  // a saída padrão é no início do horário de quem dirige (Jonathan às 8h): a chegada vira a previsão a partir daí;
+  // sair mais cedo, com hora extra, só se a equipe escolher (Plínio, 15/12/2026)
+  const cedoJa = C.cedo || (C.paradaId && C.sair && r.motorista && C.sair < r.motorista.inicio && C.sair === r.sair);
+  if (r.antes && !cedoJa) { const h = $('#agHora'); E.agCedo = { sair: r.sair, chegada: r.chegada, minutos: r.antes.minutos, nome: r.motorista.nome };
+    if (h && h.value !== r.antes.chegadaSemExtra) { h.value = r.antes.chegadaSemExtra; h.dispatchEvent(new Event('input', { bubbles: true })); box.innerHTML = '<p class="nota">Calculando a busca a partir do início do horário do ' + esc(r.motorista.nome) + '…</p>'; agBuscaCalc(); return; } }
+  if (!r.antes && !C.cedo && E.agCedo && E.agCedo.chegada === r.chegada) E.agCedo = null;
+  const cedoBox = !r.antes && E.agCedo && !C.cedo ? '<div class="ag-extra"><p class="nota" style="margin-top:0">Previsão com a saída no início do horário do ' + esc(E.agCedo.nome) + '. Para chegar mais cedo, às ' + esc(E.agCedo.chegada) + ', a Fiorino teria que sair às ' + esc(E.agCedo.sair) + ', com ' + minTxt(E.agCedo.minutos) + ' de hora extra.</p><div class="acoes-form" style="grid-template-columns:1fr"><button type="button" class="btn sec2" data-acao="ag-busca-cedo">Sair mais cedo, às ' + esc(E.agCedo.sair) + ', para chegar às ' + esc(E.agCedo.chegada) + '</button></div></div>' : '';
+  box.innerHTML = (r.antes ? '' : '<p class="nota" style="margin:0 0 4px">Previsão</p>') + '<p><b>A Fiorino sai do CVH às ' + esc(r.sair) + '</b> para chegar às ' + esc(r.chegada) + '.</p>' +
     '<p class="nota">' + esc(r.endereco) + ' · ' + kmTxt + ' km · cerca de ' + minTxt(r.minIda) + ' de ida e ' + minTxt(r.minVolta) + ' de volta, já com o trânsito, e ' + r.embarque + ' min para pegar o doador.' + (rp0 && rp0.mapsLink ? ' Localização pelo link do Google Maps do cadastro.' : '') + '</p>' +
     // antes do início ou depois do fim do horário de quem dirige: aviso da hora extra e a chegada mais cedo sem ela (Plínio, 09/12/2026)
+    cedoBox +
     (r.antes ? '<div class="ag-extra"><p><b>Hora extra:</b> a saída às ' + esc(r.sair) + ' é antes do horário do ' + esc(r.motorista.nome) + ' (' + esc(r.motorista.inicio) + '), ' + minTxt(r.antes.minutos) + ' a mais. Se avisar assim, o ponto conta essa hora extra.</p>' +
       '<p class="nota">Sem hora extra, a chegada mais cedo é às ' + esc(r.antes.chegadaSemExtra) + '.</p><div class="acoes-form" style="grid-template-columns:1fr"><button type="button" class="btn sec2" data-acao="ag-busca-hora" data-v="' + esc(r.antes.chegadaSemExtra) + '">Marcar a chegada às ' + esc(r.antes.chegadaSemExtra) + '</button></div></div>' : '') +
     (r.depois ? '<div class="ag-extra"><p><b>Hora extra:</b> a volta passa do fim do horário do ' + esc(r.motorista.nome) + ' (' + esc(r.motorista.fim) + ') em ' + minTxt(r.depois.minutos) + '.</p></div>' : '') +
@@ -18991,7 +18999,8 @@ const ACOES = {
     autoLista($('#' + id), () => (E.agAnimais || []).filter(x => !rp || (animalDe(x[1]) || {}).responsavelId === rp).map(x => x[0]));
     $('#' + id).focus();
   },
-  'ag-busca-hora': b => { const h = $('#agHora'); if (!h) return; h.value = b.dataset.v; h.dispatchEvent(new Event('input', { bubbles: true })); agBuscaCalc(); },
+  'ag-busca-cedo': () => { const h = $('#agHora'), c = E.agCedo; if (!h || !c) return; const C = E.agCol || (E.agCol = {}); C.cedo = true; h.value = c.chegada; h.dispatchEvent(new Event('input', { bubbles: true })); agBuscaCalc(); },
+  'ag-busca-hora': b => { const h = $('#agHora'); if (!h) return; if (E.agCol) E.agCol.cedo = false; h.value = b.dataset.v; h.dispatchEvent(new Event('input', { bubbles: true })); agBuscaCalc(); },
   'ag-mapa-salvar': async b => { const link = (($('#agMapsLink') || {}).value || '').trim(), ref = (($('#agMapsRef') || {}).value || '').trim(); if (!link) return toast('Cole o link do Google Maps.', 5000);
     b.disabled = true; try { const r = await api('trpRespMapa', E.sessao, b.dataset.id, { mapsLink: link, referencia: ref }); const rp = (E.d.responsaveis || []).find(x => x.id === b.dataset.id); if (rp) { rp.mapsLink = r.mapsLink; rp.referencia = r.referencia; }
       toast(r.coords ? 'Link salvo no cadastro. Calculando a busca…' : 'Link salvo no cadastro, mas não consegui ler a localização dele. Confira se é o link do ponto certo.', 6000); E.agBuscaK = ''; agBuscaCalc(); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
