@@ -216,6 +216,8 @@ const COMP = {
 };
 const doacaoDe = (b) => S.doa.find((d) => d.numero === b) || null;
 const sagDe = (b) => S.sag.find((x) => x.bolsa === b) || null;
+// espécie da bolsa: a do estudo de SAG ou a do doador da ficha (cães e gatos separados no estudo, Plínio 15/12/2026)
+const espDe = (b) => { const s = sagDe(b), d = doacaoDe(b), e = (s && s.especie) || (d && d.especie) || ""; return /gat|fel/i.test(e) ? "gato" : "cao"; };
 const regsDa = (b) => S.regs.filter((r) => r.bolsa === b);
 const regDe = (b, c) => regsDa(b).filter((r) => r.componente === c).sort((x, y) => y.data.localeCompare(x.data))[0] || null;
 
@@ -1189,7 +1191,7 @@ function csvEx() {
 document.addEventListener("change", (ev) => { const id = ev.target.id; if (ev.target.classList && ev.target.classList.contains("exChk")) { const v = ev.target.value; S.ex.multi = (S.ex.multi || []).filter((x) => x !== v).concat(ev.target.checked ? [v] : []); S.ex.marcaAberta = true; const y = window.scrollY; pintarAba(); window.scrollTo(0, y); return; } if (id === "exAdd" && ev.target.value) { S.ex.multi = (S.ex.multi || []).filter((x) => x !== ev.target.value).concat([ev.target.value]); pintarAba(); return; } if (id === "exX" || id === "exY" || id === "exG") { S.ex[{ exX: "x", exY: "y", exG: "g" }[id]] = ev.target.value; pintarAba(); } });
 /* ── Planilhas: validação do CP (FORM.0048) e estudo de SAG do CH, preenchidas pelos laudos e completadas aqui ── */
 function calcSagM(b) {
-  const p = S.sagP || {}, s = sagDe(b) || {}, peso = num(s.pesoCH), htM = num(s.htCH), ht = htM != null ? htM : num(p.htMedioCH), r = {};
+  const p = (espDe(b) === "gato" ? S.sagPG : S.sagP) || S.sagP || {}, s = sagDe(b) || {}, peso = num(s.pesoCH), htM = num(s.htCH), ht = htM != null ? htM : num(p.htMedioCH), r = {};
   if (peso == null || ht == null) return r;
   r.volume = (peso - p.tara) / p.densidade; r.sagCalc = r.volume * (ht / p.htAlvo - 1); r.pesoEsperado = peso + r.sagCalc;
   const pf = num(s.pesoFinal); if (pf != null) { r.sagAdic = pf - peso; r.dif = r.sagAdic - r.sagCalc; r.htPrevisto = ht * r.volume / (r.volume + r.sagAdic); }
@@ -1240,7 +1242,7 @@ const PL_CP = {
     return [PL_CP.cols.map((c, j) => j === 0 ? "% conformidade (meta ≥ " + fmt(S.P.conformidade, 0) + "%)" : conf[c.c] || ""), PL_CP.cols.map((c, j) => j === 0 ? "Valor de referência" : ref[c.c] || "")]; }
 };
 const PL_SAG = {
-  nome: "Estudo de SAG", titulo: "Estudo de ajuste da adição de SAG", sub: "SAG calculado pelo hematócrito do CH antes da adição. Colunas brancas são lançadas, as de areia são calculadas.", comp: "CH",
+  esp: "cao", nome: "Estudo de SAG · cães", titulo: "Estudo de ajuste da adição de SAG · cães", sub: "SAG calculado pelo hematócrito do CH antes da adição. Colunas brancas são lançadas, as de areia são calculadas.", comp: "CH",
   cols: [
     { g: "Dados da bolsa", c: "Nº", t: "dado", v: (b, i) => i + 1 }, { g: "Dados da bolsa", c: "Bolsa", t: "dado", v: (b) => b },
     { g: "Dados da bolsa", c: "Data da coleta", t: "dado", v: (b) => { const s = sagDe(b); return br((s && s.data) || dataColeta(b)); } },
@@ -1264,6 +1266,10 @@ const PL_SAG = {
   ],
   rodape: () => []
 };
+const PL_SAG_GATO = Object.assign({}, PL_SAG, { esp: "gato", nome: "Estudo de SAG · gatos", titulo: "Estudo de ajuste da adição de SAG · gatos" });
+// primeira bolsa de gato com o micro-Ht do CH sem SAG: daí em diante o estudo dos gatos vale (as anteriores não tiveram essa medida)
+function primeiraGato() { const L = bolsasPl(PL_SAG_GATO).filter((b) => { const x = sagDe(b); return x && num(x.htCH) != null; }); return L[0] || ""; }
+const plDe = (k) => k === "cp" ? PL_CP : k === "saggato" ? PL_SAG_GATO : PL_SAG;
 S.pl = S.pl || "cp";
 // cor de cada hemocomponente nas colunas, nos tons do CVH: fundo claro no corpo e faixa mais forte no título
 const COR_COMP = { ST: { f: "#F6E7E5", c: "#E9C7C2", l: "#A83D3D" }, CP: { f: "#F8EEDF", c: "#ECD5B4", l: "#C49A6C" }, PFC: { f: "#F3EFE6", c: "#E2D6C2", l: "#C6B098" }, CH: { f: "#F2E2E0", c: "#DDB8B3", l: "#5F130F" }, DOA: { f: "#EFEBE8", c: "#DCD3CC", l: "#6b5a52" } };
@@ -1275,12 +1281,13 @@ function estadoCel(c, b, v) { if (!c.e) return ""; if (v === "nr" || (c.e.a === 
 function bolsasPl(P) {
   const L = regsP(), set = new Set(L.filter((r) => P.comp === "CP" ? r.componente === "CP" : (r.componente === "CH" || r.componente === "CHD")).map((r) => r.bolsa));
   if (P.comp === "CH") S.sag.forEach((s) => { if (s.bolsa && noPeriodo(s.data || dataColeta(s.bolsa) || "2000-01-01")) set.add(s.bolsa); });
+  if (P.esp) [...set].forEach((b) => { if (espDe(b) !== P.esp) set.delete(b); });
   const dt = (b) => { const r = regDe(b, P.comp === "CP" ? "CP" : "CH"), s = sagDe(b); return (P.comp === "CH" && s && s.data) || dataColeta(b) || (r && r.data) || ""; };
   return [...set].sort((a, b) => dt(a).localeCompare(dt(b)) || a.localeCompare(b));
 }
 const fmtCel = (c, v) => v == null || v === "" ? "" : typeof v === "number" ? (c.c === "Nº" ? String(v) : fmt(v, c.d != null ? c.d : Number.isInteger(v) ? 0 : 2)) : c.x ? c.x(v) : esc(v);
 function telaPlanilhas() {
-  const P = S.pl === "cp" ? PL_CP : PL_SAG, bs = bolsasPl(P);
+  const P = plDe(S.pl), bs = bolsasPl(P);
   const grupos = []; P.cols.forEach((c) => { const g = grupos[grupos.length - 1]; if (g && g.nome === c.g) g.n++; else grupos.push({ nome: c.g, n: 1, calc: c.t === "calc" }); });
   const cel = (c, b, i) => {
     const v0 = c.v(b, i), est = estadoCel(c, b, v0), v = v0 === "nr" ? "" : v0, ruim = c.ruim && c.ruim(b), cls = (c.t === "calc" ? "pc" : c.t === "laudo" ? "pl" : "pd") + (ruim ? " ruim" : "") + (est ? " " + est : "") + (c.fonte && c.fonte(b) ? " pf" : "") + (c.k ? " k" + c.k : "");
@@ -1294,9 +1301,9 @@ function telaPlanilhas() {
   };
   const rod = P.rodape();
   return cartao("Planilhas", "Cada hemocomponente tem uma cor nas colunas dos hemogramas: ST em rosa, CP em caramelo, PFC em areia e CH em vinho claro. Preenchidas sozinhas com os laudos do ProCyte e, na coleta, com a ficha de doação (Ht do HemoCX, tempo e volume), em itálico. Amarelo é dado faltando, digite direto na célula e ele é salvo na hora. Se o dado não existe, escolha \u201cnão registrado\u201d na lista ou digite nr. Bolsas coletadas antes de " + br(S.P.corte) + " já aparecem como não registrado, porque a anotação completa começou depois. Areia é calculado e vermelho está fora do critério.",
-      `<div class="ex-sug"><button class="${S.pl === "cp" ? "on" : ""}" data-a="pl" data-v="cp">Validação do CP (FORM.0048)</button><button class="${S.pl === "sag" ? "on" : ""}" data-a="pl" data-v="sag">Estudo de SAG do CH</button></div>
+      `<div class="ex-sug"><button class="${S.pl === "cp" ? "on" : ""}" data-a="pl" data-v="cp">Validação do CP (FORM.0048)</button><button class="${S.pl === "sag" ? "on" : ""}" data-a="pl" data-v="sag">Estudo de SAG do CH · cães</button><button class="${S.pl === "saggato" ? "on" : ""}" data-a="pl" data-v="saggato">Estudo de SAG do CH · gatos</button></div>
       <div class="bts"><button class="btn" data-a="plgoogle">Atualizar a planilha do Google</button><button class="btn sec" data-a="plxlsx">Baixar para Excel ou Numbers</button>${S.plUrl ? `<a class="btn sec" href="${esc(S.plUrl)}" target="_blank" rel="noopener">Abrir a planilha do Google</a>` : ""}</div><p class="nota" id="plSt"></p>`) +
-    `<section class="cx pl-cx"><h2>${esc(P.titulo)}</h2><p class="sub">${esc(P.sub)} ${bs.length} bolsas no período.</p><div class="pl-sc"><table class="pl"><tr>${grupos.map((g) => `<th colspan="${g.n}" class="pg${g.calc ? " calc" : ""}">${esc(g.nome)}</th>`).join("")}</tr>` +
+    `<section class="cx pl-cx"><h2>${esc(P.titulo)}</h2><p class="sub">${esc(P.sub)} ${bs.length} bolsas no período.</p>${P.esp === "gato" ? (() => { const b1 = primeiraGato(), x = b1 && sagDe(b1); return b1 ? `<p class="sub"><b>Primeira bolsa de gato com o micro-Ht do CH sem SAG: ${esc(b1)}, em ${br((x && x.data) || dataColeta(b1))}.</b> ${(() => { const n = bolsasPl(PL_SAG_GATO).indexOf(b1); return n > 0 ? (n === 1 ? "A bolsa de gato anterior não teve" : "As " + n + " bolsas de gato anteriores não tiveram") + " essa medida." : ""; })()}</p>` : `<p class="sub"><b>Ainda não há bolsa de gato com o micro-Ht do CH sem SAG.</b></p>`; })() : ""}<div class="pl-sc"><table class="pl"><tr>${grupos.map((g) => `<th colspan="${g.n}" class="pg${g.calc ? " calc" : ""}">${esc(g.nome)}</th>`).join("")}</tr>` +
     `<tr>${P.cols.map((c) => `<th class="ph${c.t === "calc" ? " calc" : ""}${c.k ? " k" + c.k : ""}">${esc(c.c)}</th>`).join("")}</tr>` +
     bs.map((b, i) => `<tr>${P.cols.map((c) => cel(c, b, i)).join("")}</tr>`).join("") +
     rod.map((l, k) => `<tr class="pr${k ? " ref" : ""}">${l.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("") + "</table></div></section>";
@@ -1358,7 +1365,7 @@ function tabelaExport(P) {
 async function exportarPl(xlsx, bt) {
   bt.disabled = true; const st = $("#plSt"); st.textContent = xlsx ? "Gerando o arquivo…" : "Atualizando a planilha do Google…";
   try {
-    const r = await qc("qcPlanilha", [tabelaExport(PL_CP), tabelaExport(PL_SAG)], !!xlsx); S.plUrl = r.url;
+    const r = await qc("qcPlanilha", [tabelaExport(PL_CP), tabelaExport(PL_SAG), tabelaExport(PL_SAG_GATO)], !!xlsx); S.plUrl = r.url;
     if (xlsx && r.base64) { const u8 = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); }
     pintarAba(); toast(xlsx ? "Arquivo baixado. A planilha do Google também foi atualizada." : "Planilha do Google atualizada.", 5000);
   } catch (e) { st.textContent = e.message; bt.disabled = false; }
@@ -1433,7 +1440,7 @@ async function iniciar() {
   try {
     let r = await qc("qcDados");
     if (!r.registros.length && !window.CVH_MARCA) { const im = await qc("qcImportar", SEMENTE, SEMENTE_SAG); if (im.importados || im.sag) { toast("Entraram " + im.importados + " análises dos PDFs e do formulário de validação" + (im.sag ? " e a bolsa 573-8 no estudo de SAG" : "") + ".", 6000); r = await qc("qcDados"); } }
-    S.P = r.params; S.padrao = r.padrao; S.regs = r.registros; S.sag = r.sag; S.sagP = r.sagParams; S.admin = !!r.podeAjustar || S.admin;
+    S.P = r.params; S.padrao = r.padrao; S.regs = r.registros; S.sag = r.sag; S.sagP = r.sagParams; S.sagPG = r.sagParamsGato || Object.assign({}, r.sagParams, { tara: 24.6 }); S.admin = !!r.podeAjustar || S.admin;
     pintar();
     // PDFs de bolsas que chegaram da pasta da IDEXX entram sozinhos (sem laudo do CVH); só o que precisa de conferência fica para você
     pdfsRecebidos(null, true).catch(() => {});
