@@ -82,6 +82,7 @@ button{font:inherit;cursor:pointer}
 .st.ok{background:#EFEBE6;color:var(--vinho)}
 .st.no{background:var(--verm);color:#fff}
 .st.bom{background:#DDEBD3;color:#2F5A25}
+.it-fil{display:block;margin-top:5px;border:1px solid var(--bege);background:#fff;color:var(--tinta2);border-radius:999px;padding:2px 10px;font:inherit;font-size:11px;font-weight:600;cursor:pointer}.it-fil.ok{background:#DDEBD3;border-color:#9DBB8C;color:#2F5A25}.it-fil.no{background:var(--verm);border-color:var(--verm);color:#fff}
 .tab-it th.it-cab{white-space:normal;min-width:120px;vertical-align:bottom}.tab-it th.it-cab small{display:block;font-weight:500;font-size:11px;color:var(--tinta2);margin-top:2px;line-height:1.25}
 .st.nd{background:#F2EFEA;color:#9B829A;font-weight:500}
 .st.inf{background:#F2EFEA;color:#8A4388}
@@ -624,8 +625,12 @@ function tabelaLista(L) {
   // uma coluna por item, com a referência no título; dentro do critério em verde e fora em vermelho (Plínio, 15/12/2026)
   const its = [], ex = {}; L.forEach((r) => avaliar(r).forEach((x) => { if (!ex[x.item.id]) { ex[x.item.id] = r; its.push(x.item); } }));
   const refDe = (it) => { try { return it.ref ? it.ref(ex[it.id]) : ""; } catch (_) { return ""; } };
-  const cab = its.map((it) => `<th class="it-cab">${esc(it.nome)}${refDe(it) ? `<small>${esc(refDe(it))}</small>` : ""}</th>`).join("");
-  return cartao("Análises do período", "Toque numa linha para abrir a bolsa. Verde está dentro do critério e vermelho fora dele.", '<div class="tab-sc"><table class="tab tab-it"><tr><th>Bolsa</th><th>Data</th><th>Componente</th>' + cab + '</tr>' + L.slice().reverse().map((r) => {
+  // filtro por item (Plínio, 15/12/2026): tocar no botão do título alterna entre todas, só dentro e só fora do critério
+  const F = S.itFiltro || (S.itFiltro = {}), FT = { "": "Todas", ok: "Só dentro", no: "Só fora" };
+  const cab = its.map((it) => `<th class="it-cab">${esc(it.nome)}${refDe(it) ? `<small>${esc(refDe(it))}</small>` : ""}<button type="button" class="it-fil ${F[it.id] || ""}" data-a="itfil" data-v="${it.id}">${FT[F[it.id] || ""]}</button></th>`).join("");
+  const passa = (r) => Object.keys(F).every((id) => { if (!F[id]) return true; const x = avaliar(r).find((y) => y.item.id === id); return x && x.a && (F[id] === "ok" ? x.a.ok : !x.a.ok); });
+  L = L.filter(passa);
+  return cartao("Análises do período", "Toque numa linha para abrir a bolsa. Verde está dentro do critério e vermelho fora dele. O botão embaixo de cada título filtra: todas, só dentro ou só fora.", '<div class="tab-sc"><table class="tab tab-it"><tr><th>Bolsa</th><th>Data</th><th>Componente</th>' + cab + '</tr>' + L.slice().reverse().map((r) => {
     const av = {}; avaliar(r).forEach((x) => { if (x.a) av[x.item.id] = x; });
     return `<tr class="cl" data-a="bolsa" data-v="${esc(r.bolsa)}"><td><b>${esc(r.bolsa)}</b></td><td>${br(r.data)}</td><td>${esc(r.componente)}</td>${its.map((it) => { const x = av[it.id]; return `<td>${x ? `<span class="st ${x.a.ok ? "bom" : "no"}" title="${esc(it.nome + " " + x.a.txt)}">${esc(x.a.txt)}</span>` : ""}</td>`; }).join("")}</tr>`; }).join("") + "</table></div>");
 }
@@ -1422,6 +1427,7 @@ document.addEventListener("click", (ev) => {
   else if (a === "voltalote") pintarLote();
   else if (a === "fechargv") fecharGaveta();
   else if (a === "exsug") { const s = SUGESTOES[+v]; Object.assign(S.ex, { x: s[1], y: s[2], g: s[3] }); pintarAba(); }
+  else if (a === "itfil") { const F = S.itFiltro || (S.itFiltro = {}); F[v] = F[v] === "" || !F[v] ? "ok" : F[v] === "ok" ? "no" : ""; pintarAba(); }
   else if (a === "exmes") { if (!v) S.ex.meses = []; else S.ex.meses = S.ex.meses.includes(v) ? S.ex.meses.filter((m) => m !== v) : S.ex.meses.concat(v); pintarAba(); }
   else if (a === "exbol") { if (v === "*") { const t = [...new Set(regsP().map((r) => r.bolsa))]; S.ex.fora = Object.keys(S.ex.fora).length ? {} : Object.fromEntries(t.map((b) => [b, 1])); } else if (S.ex.fora[v]) delete S.ex.fora[v]; else S.ex.fora[v] = 1; const d = document.querySelector(".ex-bol"); const ab = d && d.open; pintarAba(); const d2 = document.querySelector(".ex-bol"); if (d2 && ab) d2.open = true; }
   else if (a === "excsv") csvEx();
