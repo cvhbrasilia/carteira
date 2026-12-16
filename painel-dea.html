@@ -1609,7 +1609,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216221941">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261216222933">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3024,7 +3024,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216221941';
+  var VERSAO = '20261216222933';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -10226,6 +10226,7 @@ function cartaoAgenda(a) {
       (a.status === 'faltou' || a.status === 'cancelado' ? '<button class="btn peq" data-acao="ag-reagendar" data-id="' + a.id + '">Reagendar</button>' : '') +
       (a.tipo === 'doacao' && an && pode('fichas') && a.status !== 'cancelado' ? '<button class="btn sec2 peq" data-acao="ag-ficha" data-id="' + an.id + '">Ficha de doação</button>' : '') +
       (a.tipo === 'doacao' && an && ['agendado', 'confirmado'].includes(a.status) ? '<button class="btn sec2 peq" data-acao="ag-trocar" data-id="' + a.id + '">Trocar o animal</button>' : '') +
+      (a.tipo === 'doacao' && an && ['agendado', 'confirmado'].includes(a.status) ? '<button class="btn sec2 peq" data-acao="ag-doalink" data-id="' + a.id + '">' + (an.questionario ? 'Link da doação' : 'Link de atualização do cadastro') + '</button>' : '') +
       '<button class="btn sec2 peq" data-acao="ag-editar" data-id="' + a.id + '">Editar</button></div>' : '') +
     '</div></article>';
 }
@@ -10339,6 +10340,23 @@ function formAgenda(a) {
       c.querySelector('#agTipo').addEventListener('change', agColPinta); agColPinta();
     });
   E.agAnimais = ativos.map(x => [nomeAn(x), x.id]);
+}
+// link da doação (Plínio, 16/12/2026): doador sem o questionário recebe a atualização do cadastro (perguntas e termo novo); com o questionário, três perguntas rápidas
+async function doaLinkFolha(agId, depoisDeSalvar) {
+  const a = ((E.agenda || {}).itens || []).find(x => x.id === agId), an = a && animalDe(a.animalId); if (!an) return toast('Agendamento sem doador cadastrado.');
+  let r; try { r = await api('doaLink', E.sessao, agId); } catch (e) { return toast(e.message, 6000); }
+  const rp = respDe(an) || {}, pn = String(rp.nome || '').trim().split(/\s+/)[0], url = fxUrl('doacao.html?d=' + r.token), nm = an.nome, dt = new Date(a.data + 'T12:00');
+  const dia = a.data === hoje() ? 'hoje' : a.data === somaDiasIso(hoje(), 1) ? 'amanhã' : DIAS_L[dt.getDay()] + ', ' + br(a.data);
+  const msg = r.completo ? 'Olá' + (pn ? ', ' + pn : '') + '! Aqui é do CVH.\nEstamos atualizando o cadastro dos doadores do Clube. Antes da doação de ' + nm + ' (' + dia + ', às ' + a.hora + '), responda umas perguntas sobre a saúde e a rotina dele. É só tocar nas respostas, e no fim você assina o termo de consentimento atualizado.\n\n' + url
+    : 'Olá' + (pn ? ', ' + pn : '') + '! Aqui é do CVH.\nAntes da doação de ' + nm + ' (' + dia + ', às ' + a.hora + '), responda 3 perguntas rápidas. É só tocar.\n\n' + url;
+  let tel = String(rp.telefone || '').replace(/\D/g, ''); if (tel && tel.length <= 11) tel = '55' + tel;
+  const wa = t => 'https://wa.me/' + (tel || '') + '?text=' + encodeURIComponent(t);
+  abrirFolha(r.completo ? 'Link de atualização do cadastro' : 'Link da doação', (depoisDeSalvar && r.completo ? '<p class="nota"><b>' + esc(nm) + '</b> ainda não respondeu o questionário de saúde e hábitos. Quer mandar o link de atualização do cadastro? Ele responde as perguntas e assina o termo de consentimento atualizado.</p>' : '') +
+    '<p class="nota">' + (r.completo ? 'O responsável responde o questionário de saúde e hábitos e, no fim, assina o termo de consentimento atualizado.' : 'Três perguntas de tocar: se mudou alguma coisa, vacina e medicamento nos últimos 30 dias. As respostas entram na anamnese da ficha de doação.') + ' Você recebe um aviso quando ele responder.</p>' +
+    '<textarea id="doaMsg" rows="7" style="width:100%">' + esc(msg) + '</textarea>' +
+    '<div class="fx-bts" style="margin-top:8px"><a class="btn" id="doaZap" target="_blank" rel="noopener" href="' + wa(msg) + '">WhatsApp</a><button class="btn sec2" id="doaCop">Copiar a mensagem</button></div>', c => {
+    const m = c.querySelector('#doaMsg'); m.oninput = () => { c.querySelector('#doaZap').href = wa(m.value); };
+    c.querySelector('#doaCop').onclick = async () => toast(await copiar(m.value) ? 'Mensagem copiada.' : 'Selecione o texto e copie.'); });
 }
 async function cadLinkGerar(respId, respNome) {
   let r; try { r = await api('cadDoadorLink', E.sessao, respId || ''); } catch (e) { return toast(e.message, 6000); }
@@ -12623,7 +12641,7 @@ async function fxGarantirOrc() {
 // assim não abrem dentro do app da carteira instalado no aparelho de quem tem carteira
 // painel da DEA+: as páginas públicas ficam no endereço dela, nunca no do CVH
 const ATEND_URL = window.CVH_MARCA !== 'DEA+' && /(^|\.)cvh\.vet\.br$|github\.io$/.test(location.hostname) ? 'https://cvh.vet.br/atendimento/' : '';
-const fxUrl = u => ATEND_URL && /^(orcamento|acompanhar|termo|requisicao|cadastro-doador)\.html/.test(u) ? ATEND_URL + u : new URL(u, location.href).href;
+const fxUrl = u => ATEND_URL && /^(orcamento|acompanhar|termo|requisicao|cadastro-doador|doacao)\.html/.test(u) ? ATEND_URL + u : new URL(u, location.href).href;
 const fxCir = () => !!(E.tx && (E.tx.chModo === 'cirurgia' || E.tx.sit === 'cirurgia' || (E.hia || {}).sit === 'cirurgia'));
 // tipo do atendimento, perguntado no primeiro contato com a clínica (Plínio, 05/12/2026): a classificação é do CVH, pelas respostas,
 // e vai pronta para a requisição (o médico veterinário não escolhe mais rotina, urgência ou emergência)
@@ -16014,7 +16032,7 @@ async function abrirModulo(nome, aid, rid) {
   // ficha aberta pelas Coletas do dia: ao sair, volta direto para as Coletas do dia na tela inicial
   E.fichaVoltaMod = nome === 'fichas' ? E.fichaVolta || null : null; E.fichaVolta = null;
   const v = vetLogado(), vp = (E.d.vets || []).find(x => x.padrao === '1') || (E.d.vets || [])[0];
-  E.ponte = { animal: an ? { id: an.id, nome: an.nome, especie: an.especie, sexo: an.sexo, raca: an.raca, microchip: an.microchip, tipoSanguineo: tipagemDe(an).tipoSanguineo, dal: tipagemDe(an).dal, nascimento: an.nascimento, doador: an.doador === '1' } : null,
+  E.ponte = { animal: an ? { id: an.id, nome: an.nome, especie: an.especie, sexo: an.sexo, raca: an.raca, microchip: an.microchip, tipoSanguineo: tipagemDe(an).tipoSanguineo, dal: tipagemDe(an).dal, nascimento: an.nascimento, doador: an.doador === '1', questionario: an.questionario || '' } : null,
     responsavel: { nome: rp.nome || '', cpf: rp.cpf || '' }, vet: v ? { nome: v.nome, crmv: v.crmv, rubrica: v.rubrica || '' } : null, temGemini: !!(E.d.config || {}).temGemini, fichas: an ? fichasDe(aid) : [],
     racasExtra: { cao: racasExtra(false), gato: racasExtra(true) }, aba: E.abrirAba || '', item: E.abrirItem || '' }; E.abrirAba = ''; E.abrirItem = '';
   if (nome === 'fichas') { E.ponte.urlVerificacao = (E.d.config || {}).urlExec || '';
@@ -18616,6 +18634,7 @@ const ACOES = {
   },
   escolha: telaEscolha,
   'quest-editar': b => questEditar(b.dataset.id),
+  'ag-doalink': b => doaLinkFolha(b.dataset.id),
   'abrir-animal': b => {
     fecharFolha(); E.previa = false; const a = animalDe(b.dataset.id);
     if (E.modo !== 'painel') return abrirCarteira(a.id, 0);
@@ -19290,6 +19309,8 @@ const ACOES = {
           else if (rb && rb.erro) rotaMsg = ' A busca não entrou na rota da Fiorino: ' + rb.erro; } catch (e) { rotaMsg = ' A busca não entrou na rota da Fiorino: ' + e.message; } }
       for (const aid of extras) { const r2 = await api('agendaSalvar', E.sessao, Object.assign({}, o, { id: '', animalId: aid })); l.push(r2); }
       fecharFolha(); toast((extras.length ? (extras.length + 1) + ' agendamentos salvos, um para cada animal.' : 'Agendamento salvo.') + rotaMsg, rotaMsg ? 7000 : 3000); telaAgenda(r.data);
+      // doador novo na agenda que ainda não respondeu o questionário: já oferece o link de atualização do cadastro (Plínio, 16/12/2026)
+      { const anS = r.tipo === 'doacao' && r.animalId && !ant && ['agendado', 'confirmado'].includes(r.status) ? animalDe(r.animalId) : null; if (anS && !anS.questionario && !extras.length) setTimeout(() => doaLinkFolha(r.id, true), 400); }
     } catch (e) { toast(e.message, 5000); b.disabled = false; }
   },
   'ag-excluir': async b => {
