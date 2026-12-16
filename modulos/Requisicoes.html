@@ -670,8 +670,10 @@ function caixaEsp(x, y, rot, on) {
 // fichas impressas na mesma folha azul (uma por cima da outra): sobe pelo encaixe até a primeira e junta todas, na ordem (Plínio, 09/12/2026)
 const diaDaFicha = (r) => (/^tecsa:(\d{4}-\d{2}-\d{2})$/.exec(r.origem || "") || [])[1] || r.data;
 // sem: a ficha que está sendo editada não entra na folha (já impressa por cima dela, ela contaria duas vezes; Plínio, 12/12/2026)
+// acréscimo por cima da folha já impressa vale para todo laboratório com protocolo (TECSA, Genoma, Vetinlab), nas fichas do dia e nas da pesquisa por datas (Plínio, 16/12/2026)
+const mesmaFolhaLab = (y, r) => !!y && !!r && y.lab === r.lab && ehProt(y);
 function folhaDe(x, sem) {
-  const L = estado.lista.filter((y) => y.impressoEm && /^tecsa:/.test(y.origem || "") && y.id !== sem), por = (id) => L.find((y) => y.id === id);
+  const L = estado.lista.filter((y) => y.impressoEm && mesmaFolhaLab(y, x) && y.id !== sem), por = (id) => L.find((y) => y.id === id);
   let raiz = x, n = 0; while (raiz && raiz.encaixe && por(raiz.encaixe) && n++ < 20) raiz = por(raiz.encaixe);
   const naFolha = (y) => { let z = y, k = 0; while (z && z.id !== raiz.id && z.encaixe && k++ < 20) z = por(z.encaixe); return z && z.id === raiz.id; };
   return L.filter(naFolha).sort((a, b) => (a.data + (a.criadoEm || "")).localeCompare(b.data + (b.criadoEm || "")));
@@ -745,9 +747,9 @@ const animaisDaFolha = (x, sem) => folhaDe(x, sem).reduce((t, y) => t.concat((y.
 // só a folha mais recente (a última ficha impressa de cada folha, que ninguém encaixou por cima), pela data da ficha do dia (origem),
 // não pela data escrita na tela. Encaixe só se as coletas novas couberem nas linhas livres; reimprimir tudo numa folha nova sempre (Plínio, 12/12/2026)
 function folhasRecentes(r) {
-  if (!ehProt(r) || ehSel(r)) return [];
+  if (!ehProt(r)) return [];
   const d0 = diaDaFicha(r), lim = new Date(d0 + "T12:00:00"); lim.setDate(lim.getDate() - 10); const de = lim.toISOString().slice(0, 10);
-  return estado.lista.filter((x) => x.id !== r.id && /^tecsa:/.test(x.origem || "") && x.impressoEm && diaDaFicha(x) <= d0 && diaDaFicha(x) >= de && (x.animais || []).length && !estado.lista.some((y) => y.id !== r.id && y.impressoEm && y.encaixe === x.id))
+  return estado.lista.filter((x) => x.id !== r.id && mesmaFolhaLab(x, r) && x.impressoEm && diaDaFicha(x) <= d0 && diaDaFicha(x) >= de && (x.animais || []).length && !estado.lista.some((y) => y.id !== r.id && y.impressoEm && y.encaixe === x.id))
     .map((x) => ({ x, todos: animaisDaFolha(x, r.id) })).map((o) => Object.assign(o, { occ: o.todos.length % PR_LINHAS, cabe: true })).map((o) => Object.assign(o, { cabe: !!o.occ && PR_LINHAS - o.occ >= r.animais.length }))
     .sort((a, b) => (diaDaFicha(b.x) + (b.x.criadoEm || "")).localeCompare(diaDaFicha(a.x) + (a.x.criadoEm || ""))).slice(0, 1);
 }
