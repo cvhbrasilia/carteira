@@ -4257,7 +4257,7 @@ init();
 // "Não sei informar" nunca vale como "Não"; nas perguntas que pesam na segurança da doação, vira avaliação veterinária.
 (function () {
   if (window.CVH_QUEST) return;
-  const NS = 'Não sei informar';
+  const NS = 'Não sei informar'; const ENVIAR = 'Enviar agora (foto ou PDF)';
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
   const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
@@ -4275,8 +4275,8 @@ init();
     { s: 'Histórico de saúde', k: 'infecciosa', t: 'Já teve alguma doença infecciosa?', ex: (c) => gato(c) ? 'Por exemplo: FIV, FeLV, micoplasmose, PIF ou esporotricose.' : 'Por exemplo: doença do carrapato (erliquiose, babesiose), leishmaniose, parvovirose, cinomose ou dirofilariose.', tipo: 'snn', seguranca: true,
       sim: { k: 'infecciosa_det', t: 'Qual?', tipo: 'multi', ops: (c) => gato(c) ? ['FIV', 'FeLV', 'Micoplasmose', 'PIF', 'Esporotricose', 'Outros', NS] : ['Doença do carrapato (erliquiose, babesiose)', 'Leishmaniose', 'Parvovirose', 'Cinomose', 'Dirofilariose', 'Outros', NS] } },
     { s: 'Histórico de saúde', k: 'exames', t: 'Fez exames de sangue no último ano?', tipo: 'snn',
-      sim: { k: 'exames_quando', t: 'Quando foi o último?', tipo: 'uma', ops: ['Nos últimos 3 meses', 'De 3 a 6 meses', 'De 6 meses a 1 ano', NS] },
-      sim2: { k: 'exames_alterado', t: 'Algum resultado deu alterado?', tipo: 'uma', ops: ['Sim', 'Não', NS] } },
+      // em vez de perguntar quando e se deu alterado, o responsável manda os exames ou leva no dia da coleta (Plínio, 16/12/2026)
+      sim: { k: 'exames_envio', t: 'Mande os exames por aqui ou leve no dia da coleta.', tipo: 'uma', ops: [ENVIAR, 'Levar no dia da coleta'], arq: true } },
     { s: 'Histórico de saúde', k: 'medicamento', t: 'Toma algum medicamento todo dia ou com frequência?', ex: 'Por exemplo: hormônio da tireoide, insulina, corticoide, Apoquel, remédio para convulsão ou anti-inflamatório.', tipo: 'snn', seguranca: true,
       sim: { k: 'medicamento_det', t: 'Qual?', tipo: 'multi', ops: ['Hormônio da tireoide (levotiroxina)', 'Insulina', 'Corticoide (prednisolona e outros)', 'Apoquel ou Cytopoint', 'Remédio para convulsão', 'Anti-inflamatório', 'Outros', NS] } },
     { s: 'Histórico de saúde', k: 'alergia', t: 'Tem alguma alergia conhecida?', tipo: 'snn',
@@ -4297,6 +4297,7 @@ init();
     { s: 'Comportamento', k: 'consulta', t: 'Como costuma reagir nas consultas no médico veterinário?', tipo: 'multi', ops: ['Fica tranquilo', 'Fica agitado', 'Fica assustado', 'Tenta fugir', 'Não aceita ser segurado', 'Rosna', 'Tenta morder', 'Tenta arranhar', 'Nunca passou por isso', NS], sozinho: ['Nunca passou por isso'] },
     { s: 'Comportamento', k: 'acalma', t: 'O que ajuda a deixar ele mais tranquilo?', tipo: 'multi', ops: ['Ter o responsável junto', 'Carinho', 'Petiscos', 'Brinquedos', 'Lugar silencioso', 'Tempo para se acostumar', 'Nada em especial', 'Outros', NS], sozinho: ['Nada em especial'] },
   ];
+  const arqs = (R) => Array.isArray(R.exames_arqs) ? R.exames_arqs : [];
   const val = (f, c, R) => typeof f === 'function' ? f(c, R) : f;
   const visiveis = (c, R) => P.filter((p) => !p.quando || p.quando(c, R || {}));
   // sub-perguntas abertas pela resposta (Sim abre o detalhe; Não sei abre o motivo, quando houver)
@@ -4308,7 +4309,9 @@ init();
     if (q.tipo === 'snn') h += '<div class="q-op q3">' + SNN.map(([k, t]) => '<button type="button" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (v === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
     else { const L = ops(q, c), m = q.tipo === 'multi', sel = m ? (Array.isArray(v) ? v : []) : v;
       h += '<div class="q-op' + (L.length > 4 ? ' q2' : ' q2') + '">' + L.map((o) => '<button type="button" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + ((m ? sel.includes(o) : sel === o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + esc(o) + '</button>').join('') + '</div>';
-      if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">'; }
+      if (m && sel.includes('Outros')) h += '<input class="q-outro" data-qo="' + q.k + '_outro" placeholder="Qual? (opcional)" value="' + esc(R[q.k + '_outro'] || '') + '">';
+      if (q.arq && v === ENVIAR) h += '<div class="q-arqs">' + arqs(R).map((f, i) => '<div class="q-arq"><span>' + esc(f.nome || 'Exame') + '</span><button type="button" data-qx="' + i + '" aria-label="Tirar">×</button></div>').join('') +
+        '<label class="q-arqbt"><input type="file" data-qf="1" accept="image/*,application/pdf" multiple hidden>' + (arqs(R).length ? 'Mandar mais um arquivo' : 'Escolher a foto ou o PDF do exame') + '</label></div>'; }
     return h + '</div>';
   }
   function html(R, c) {
@@ -4329,16 +4332,16 @@ init();
   }
   // resposta mudou: some o que ficou escondido (ex.: "Não" depois de "Sim" apaga o detalhe)
   function limpar(R, c) {
-    P.forEach((p) => { const abertas = new Set(subs(p, R).map((q) => q.k)); [p.sim, p.sim2, p.ns].filter(Boolean).forEach((q) => { if (!abertas.has(q.k)) { delete R[q.k]; delete R[q.k + '_outro']; } }); if (p.quando && !p.quando(c, R)) delete R[p.k]; });
+    P.forEach((p) => { const abertas = new Set(subs(p, R).map((q) => q.k)); [p.sim, p.sim2, p.ns].filter(Boolean).forEach((q) => { if (!abertas.has(q.k)) { delete R[q.k]; delete R[q.k + '_outro']; } if (q.arq && R[q.k] !== ENVIAR) delete R.exames_arqs; }); if (p.quando && !p.quando(c, R)) delete R[p.k]; });
   }
   const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
   // o que falta responder (no link do responsável tudo é obrigatório)
   function faltam(R, c) {
     R = R || {}; const L = [];
-    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); }); });
+    visiveis(c, R).forEach((p) => { if (vazio(R[p.k])) L.push(p.t); subs(p, R).forEach((q) => { if (vazio(R[q.k])) L.push(p.t + ' ' + q.t); else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(p.t + ' Escolha a foto ou o PDF do exame.'); }); });
     return L;
   }
-  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
+  const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
   // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
   function resumo(R, c) {
     R = R || {}; const L = [];
@@ -4354,9 +4357,24 @@ init();
     '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}' +
     '.q-op button{border:1.5px solid #C6B098;background:#EEE5DB;color:#5F130F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #C49A6C;border-radius:4px;background:#fff}.q-op button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #A83D3D}' +
-    '.q-outro{margin-top:8px}';
+    '.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #C6B098;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#A83D3D;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #C49A6C;border-radius:12px;padding:12px;font-weight:700;color:#5F130F;background:#fff;cursor:pointer;text-align:center}';
+  // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
+  function lerArq(f) {
+    return new Promise((ok) => { const fr = new FileReader(); fr.onerror = () => ok(null);
+      if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (f.size > 8e6) return ok({ erro: f.name + ': PDF grande demais (até 8 MB).' }); fr.onload = () => ok({ nome: f.name, mime: 'application/pdf', b64: String(fr.result).split(',')[1] }); fr.readAsDataURL(f); return; }
+      fr.onload = () => { const im = new Image(); im.onerror = () => ok({ erro: f.name + ': não deu para abrir a imagem.' }); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        ok({ nome: String(f.name || 'exame').replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', b64: cv.toDataURL('image/jpeg', 0.82).split(',')[1] }); }; im.src = fr.result; }; fr.readAsDataURL(f); });
+  }
+  // liga o escolher e o tirar arquivo numa área da página: R() devolve as respostas, depois() repinta e guarda
+  function ligar(raiz, R, depois, aviso) {
+    raiz.addEventListener('change', async (e) => { const i = e.target; if (!i || !i.dataset || !i.dataset.qf) return; const r = R(); const L = arqs(r).slice();
+      for (const f of Array.from(i.files || []).slice(0, 8)) { const x = await lerArq(f); if (!x) continue; if (x.erro) { if (aviso) aviso(x.erro); continue; } L.push(x); }
+      r.exames_arqs = L.slice(0, 8); depois(); });
+    raiz.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-qx]'); if (!b) return; const r = R(); const L = arqs(r).slice(); L.splice(+b.dataset.qx, 1); r.exames_arqs = L; depois(); });
+  }
   function estilo() { if (document.getElementById('q-css')) return; const s = document.createElement('style'); s.id = 'q-css'; s.textContent = CSS; document.head.appendChild(s); }
-  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, estilo, NS, P };
+  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, estilo, ligar, NS, P };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
