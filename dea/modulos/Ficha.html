@@ -443,6 +443,23 @@ table.kv{width:100%;border-collapse:collapse;table-layout:fixed}
 #leitorCB .mira{position:absolute;left:8%;right:8%;top:42%;height:16%;border:2px solid #BFB6AD;border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}
 #leitorCB .lb{display:flex;gap:8px;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:#1C121C}#leitorCB .lb input{flex:1;font:inherit;padding:10px;border-radius:9px;border:1px solid #5A4259;background:#2A1D2A;color:#fff}#leitorCB .lb button{font:inherit;font-weight:700;border:0;border-radius:9px;padding:10px 14px;background:var(--verm-bt,#7E287F);color:#fff}#leitorCB .lb button.sec{background:#3A2A39}
 .rec-box{margin-top:14px;padding:12px 14px;border:1px dashed #BFB6AD;border-radius:12px;background:#F8F6F3}.rec-box b{color:#7E287F;display:block;margin-bottom:4px}
+
+.an-box .an-l{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid #F3F0EC}
+.an-box .an-sn{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-width:150px}.an-box .an-sn .chip{margin:0;justify-content:center;text-align:center}
+#anMedQ{margin-top:8px}#anMedQ input{width:100%;box-sizing:border-box;margin-top:4px;padding:10px 12px;border:1px solid #BFB6AD;border-radius:10px;font:inherit}
+.inap-bt{margin-top:12px}.inap-bt .btn{width:100%;background:#fff;border:1px solid #7E287F;color:#7E287F;font-weight:700}
+.inap-sec{border-top:0;padding-top:0}
+.inap-banner{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;background:#F6F3F0;border:1px solid #7E287F;border-radius:12px;padding:10px 12px;margin:0 0 12px;color:#7E287F}
+.inap-banner b{color:#7E287F}.inap-banner span{grid-column:1;font-size:14px}.inap-banner .btn{grid-row:1/3;grid-column:2}
+.inap-ov{position:fixed;inset:0;z-index:9998;background:rgba(20,8,20,.55);display:flex;align-items:flex-end;justify-content:center}
+.inap-cx{background:#fff;width:100%;max-width:640px;max-height:88vh;overflow-y:auto;border-radius:16px 16px 0 0;padding:0 16px 18px;box-sizing:border-box}
+.inap-t{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:center;padding:14px 0 8px;color:#7E287F;font-size:17px;z-index:1}
+.inap-x{font-size:28px;line-height:1;border:0;background:none;color:#7E287F;cursor:pointer}
+.inap-cat{margin:12px 0 6px;font-size:13px;font-weight:700;color:#7E287F;text-transform:uppercase;letter-spacing:.4px}
+.inap-cx input,.inap-cx textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #BFB6AD;border-radius:10px;font:inherit;margin-top:6px}
+.inap-tp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inap-tp .chip{justify-content:center;text-align:center;margin:0}
+.inap-err{color:#7E287F;font-size:14px;min-height:1em;margin:8px 0 0}
+.inap-bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.inap-bts .btn{width:100%;justify-content:center;text-align:center}
 </style>
 <style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
@@ -584,6 +601,7 @@ function blank(){return{
   inicio:'',fim:'',tempo:'',volume:'',lote:'',validade:'',seguimento:'',
   obsIni:'',lesoes:[],plasmaImg:'',obsDoa:'',obsDemais:'',
   especie:'',grupo:'',asa:'',avdn:'',pam:'',preOutros:'',doaIni:'',doaFim:'',mpa:[],indices:[],
+  an:{transf:'',cast:'',vac:'',med:'',medQual:''},inapto:null,
   ass:null,lidos:{},duvidas:{},criadoEm:new Date().toISOString(),atualizadoEm:null}}
 function locais(){const o=lsGet(LS_FICHAS)||{};const lim=Date.now()-DIAS_GUARDA*864e5;let m=false;for(const k of Object.keys(o))if(!o[k]||!o[k].d||o[k].t<lim){delete o[k];m=true;}if(m)lsSet(LS_FICHAS,o);return o;}
 function temConteudo(x){return !!(x.numero||x.animal||x.responsavel||x.microchip);}
@@ -678,6 +696,48 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-scan
 const IC={scan:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12"/></svg>'};
 
 /* ================= construção do formulário ================= */
+// inaptidão em cada etapa da ficha (Plínio, 16/12/2026): Inapto → motivo → temporária ou definitiva → observações; encerra a doação ali (sem coleta)
+const INAPT={1:['Critérios de elegibilidade',['Idade inferior à permitida','Idade superior à permitida','Intervalo insuficiente entre doações']],
+  2:['Anamnese',['Já recebeu transfusão sanguínea','Recebeu vacina nos últimos 30 dias','Utilizou medicamentos nos últimos 30 dias']],
+  3:['Triagem clínica',['Peso insuficiente','Condição corporal inadequada','Lesões cutâneas','Presença de ectoparasitas','Linfonodos aumentados','Nódulos ou massas','Hipertermia','Alterações cardiovasculares','Outras alterações clínicas']],
+  4:['Condição reprodutiva',['Cio','Gestação','Lactação','Pós-parto','Pós-abortamento']],
+  5:['Avaliação comportamental',['Agitação excessiva','Medo excessivo','Estresse acentuado','Comportamento agressivo','Intolerância à contenção']],
+  6:['Triagem hematológica',['Hematócrito insuficiente','Hemoglobina insuficiente','Alterações leucocitárias','Alterações plaquetárias','Outras alterações hematológicas']],
+  7:['Triagem complementar',['Alterações bioquímicas','Triagem infecciosa positiva','Triagem infecciosa inconclusiva']]};
+const ETAPA_INAPT={animal:['Cadastro e anamnese',[1,2]],clinico:['Avaliação clínica',[3,4,5,6]],lab:['Avaliação laboratorial',[6,7]]};
+const AN_PERG=[['transf','Já recebeu transfusão sanguínea?'],['cast','É castrado?'],['vac','Recebeu vacina nos últimos 30 dias?'],['med','Utilizou medicamentos nos últimos 30 dias?']];
+const inapBt=e=>`<div class="inap-bt"><button type="button" class="btn" data-inap="${e}">Inapto nesta etapa</button></div>`;
+function anHtml(){return `<div class="grp s6 an-box"><div class="gt">Anamnese</div>${AN_PERG.map(([k,t])=>`<div class="an-l"><span>${t}</span><span class="an-sn"><button type="button" class="chip" data-an="${k}" data-v="sim" aria-pressed="false">Sim</button><button type="button" class="chip" data-an="${k}" data-v="nao" aria-pressed="false">Não</button></span></div>`).join('')}<div id="anMedQ" hidden><label class="lb" for="i_anMed">Qual medicamento?</label><input id="i_anMed" class="an-med" placeholder="Nome, dose e quando"></div></div>`;}
+function pintarAn(){const a=S.an||{};document.querySelectorAll('[data-an]').forEach(b=>b.setAttribute('aria-pressed',String(a[b.dataset.an]===b.dataset.v)));const q=document.getElementById('anMedQ');if(q)q.hidden=a.med!=='sim';const i=document.getElementById('i_anMed');if(i&&document.activeElement!==i)i.value=a.medQual||'';
+  const bn=document.getElementById('inapBanner');if(bn){const x=S.inapto;bn.hidden=!x;if(x)bn.innerHTML=`<b>Inapto · ${esc(x.motivo)}</b><span>${esc(x.tipo==='definitiva'?'Inaptidão definitiva':'Inaptidão temporária')}${x.obs?' · '+esc(x.obs):''} · ${esc((ETAPA_INAPT[x.etapa]||[''])[0])}</span><button type="button" class="btn" data-inap-desf="1">Desfazer</button>`;}}
+function abrirInapto(etapa){
+  const [tit,cats]=ETAPA_INAPT[etapa]||['',[]],x=S.inapto&&S.inapto.etapa===etapa?S.inapto:{};let esc1=x.motivo||'',tipo=x.tipo||'';
+  const o=document.createElement('div');o.className='inap-ov';
+  o.innerHTML=`<div class="inap-cx" role="dialog" aria-modal="true"><div class="inap-t"><b>Inapto · ${esc(tit)}</b><button type="button" class="inap-x" data-ix="fechar" aria-label="Fechar">×</button></div>
+    ${cats.map(c=>`<p class="inap-cat">${esc(INAPT[c][0])}</p><div class="chips">${INAPT[c][1].map(m=>`<button type="button" class="chip" data-im="${esc(m)}" data-ic="${c}" aria-pressed="false">${esc(m)}</button>`).join('')}</div>`).join('')}
+    <p class="inap-cat">Outros motivos</p><div class="chips"><button type="button" class="chip" data-im="Outro" data-ic="8" aria-pressed="false">Outro motivo</button></div><input id="inapOutro" placeholder="Descreva o motivo" hidden>
+    <p class="inap-cat">Inaptidão</p><div class="chips inap-tp"><button type="button" class="chip" data-it="temporaria" aria-pressed="false">Temporária</button><button type="button" class="chip" data-it="definitiva" aria-pressed="false">Definitiva</button></div>
+    <p class="inap-cat">Observações (opcional)</p><textarea id="inapObs" rows="2"></textarea>
+    <p class="inap-err" id="inapErr"></p><div class="inap-bts"><button type="button" class="btn" data-ix="fechar">Cancelar</button><button type="button" class="btn pri" data-ix="ok">Registrar a inaptidão</button></div></div>`;
+  document.body.appendChild(o);const ob=o.querySelector('#inapObs');ob.value=x.obs||'';
+  const outroI=o.querySelector('#inapOutro');if(x.cat==='8'){outroI.hidden=false;outroI.value=x.motivo||'';esc1='Outro';}
+  const pinta=()=>{o.querySelectorAll('[data-im]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.im===esc1)));o.querySelectorAll('[data-it]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.it===tipo)));outroI.hidden=esc1!=='Outro';};pinta();
+  o.onclick=ev=>{const t=ev.target.closest('[data-im],[data-it],[data-ix]');if(!t)return;
+    if(t.dataset.im){esc1=t.dataset.im;pinta();if(esc1==='Outro')outroI.focus();return;}
+    if(t.dataset.it){tipo=t.dataset.it;pinta();return;}
+    if(t.dataset.ix==='fechar')return o.remove();
+    const err=o.querySelector('#inapErr'),mot=esc1==='Outro'?outroI.value.trim():esc1;
+    if(!mot){err.textContent=esc1==='Outro'?'Descreva o motivo.':'Escolha o motivo.';return;}if(!tipo){err.textContent='Escolha se a inaptidão é temporária ou definitiva.';return;}
+    const cat=esc1==='Outro'?'8':(o.querySelector('[data-im="'+CSS.escape(esc1)+'"]')||{dataset:{}}).dataset.ic;
+    S.inapto={etapa,cat,categoria:cat==='8'?'Outros motivos':INAPT[cat][0],motivo:mot,tipo,obs:ob.value.trim().slice(0,300),em:new Date().toISOString()};
+    if(S.tempo!=='NC'){S.inaptoNC=true;setV('tempo','NC');}else touched('inapto');
+    syncAll();schedule();o.remove();toast('Inaptidão registrada. A doação fica sem coleta.',5000);};
+}
+document.addEventListener('click',ev=>{const a=ev.target.closest('[data-an],[data-inap],[data-inap-desf]');if(!a)return;
+  if(a.dataset.an){S.an=Object.assign({transf:'',cast:'',vac:'',med:'',medQual:''},S.an);S.an[a.dataset.an]=S.an[a.dataset.an]===a.dataset.v?'':a.dataset.v;touched('an');pintarAn();schedule();return;}
+  if(a.dataset.inap)return abrirInapto(a.dataset.inap);
+  if(a.dataset.inapDesf){S.inapto=null;if(S.inaptoNC&&S.tempo==='NC'){S.inaptoNC=false;setV('tempo','');}else touched('inapto');syncAll();schedule();}});
+document.addEventListener('input',ev=>{if(ev.target&&ev.target.id==='i_anMed'){S.an=Object.assign({},S.an,{medQual:ev.target.value.slice(0,200)});touched('an');schedule();}});
 function fld(k,label,o={}){
   const ni=o.ni!==false;
   return `<div class="f ${o.cls||''}" data-wrap="${k}">
@@ -696,6 +756,7 @@ function txa(k,label,ph){
 function buildForm(){
   $('#form').innerHTML=`
   <div class="intro"><h1 id="introT">Ficha de doação de sangue canina</h1><p>Preencha direto aqui ou leia uma ficha em papel. A prévia mostra o documento exatamente como sai no PDF. Campo em branco ou marcado como NI não aparece na ficha.</p></div>
+  <div class="inap-banner" id="inapBanner" hidden></div>
   <div class="qstrip" id="qstrip"><span id="qtx"></span><button class="btn" id="qFoto">Ver foto</button><button class="btn pri" id="qProx">Próxima ficha</button></div>
   <div class="banner" id="banner"><b>Ficha lida da foto.</b> Os campos com fundo dourado vieram da leitura. Os destacados em vermelho ficaram com leitura duvidosa. Confira cada um com a foto e toque em “Conferido” para liberar a assinatura.<div class="row"><button class="btn" id="bConfTudo">Marcar tudo como conferido</button><span class="hint" id="nConf" style="align-self:center"></span></div></div>
 
@@ -720,7 +781,9 @@ function buildForm(){
       ${chips('dea1','DEA 1',[['+','Positivo +'],['-','Negativo -']],{cls:'s3 so-cao'})}
       ${chips('dal','DAL',[['+','Positivo +'],['-','Negativo -']],{cls:'s3 so-cao'})}
       ${chips('grupo','Grupo sanguíneo',[['A','A'],['B','B'],['AB','AB']],{cls:'s6 so-gato'})}
+      ${anHtml()}
     </div>
+    ${inapBt('animal')}
   </section>
 
   <section class="sec"><h2><span class="n">3</span>Exame clínico</h2>
@@ -749,6 +812,8 @@ function buildForm(){
         <div id="hcBox" hidden style="margin-top:8px"><label class="btn" style="display:inline-block;cursor:pointer;margin:0 6px 0 0"><input type="file" id="hcFoto" accept="image/*" hidden><span id="hcTx">Foto do HemoCX</span></label><button type="button" class="btn" id="hcAbrir" hidden>Abrir a foto</button><div id="hcInfo" style="margin-top:6px;font-size:13px;color:#6C6C6C"></div></div></div>
     </div>
   </section>
+
+  <section class="sec inap-sec">${inapBt('clinico')}</section>
 
   <section class="sec so-gato"><h2><span class="n"></span>Sedação (MPA)</h2>
     <p class="hint" style="margin:-4px 0 10px">Fármacos da medicação pré-anestésica, com dose, volume, via e hora.</p>
@@ -809,6 +874,7 @@ function buildForm(){
           <div id="acFotoVer" style="margin:4px 0 8px"></div>
           <label class="btn" style="display:inline-block;cursor:pointer;margin:0 6px 6px 0"><input type="file" id="acFotoGel" accept="image/*" hidden><span id="acFotoGelTx">Foto do cartão de gel</span></label>
           <p class="hint" style="margin:6px 0 0">A foto do cartão e a foto do plasma (botão no quadro do plasma, ao lado) saem numa folha só, com uma etiqueta embaixo: ACD, o número da doação e o nome do animal. Preencha esses dois antes das fotos.</p></div></div>
+      <div class="s6">${inapBt('lab')}</div>
       <div class="s6"><button type="button" class="btn pri" id="bSalvarDepois">Salvar para continuar depois</button></div>
     </div>
   </section>
@@ -879,7 +945,7 @@ function pintarClinico(){const c=!!S.clinico,b=document.getElementById('bClinico
   const t1=document.querySelector('.tt .t1');if(t1)t1.textContent=c?'Ficha de atendimento clínico':'Ficha de doação';const it=document.getElementById('introT');if(it)it.textContent=c?'Ficha de atendimento clínico':'Ficha de doação de sangue '+(gato()?'felina':'canina');}
 // sem coleta não há autocontrole (ACD) do doador (Plínio, 16/12/2026)
 function acVisivel(){const ac=document.querySelector('[data-wrap="acDoa"]');if(ac&&ac.closest('.grp'))ac.closest('.grp').hidden=!!S.clinico||S.tempo==='NC';}
-function syncAll(){pintarClinico();
+function syncAll(){pintarClinico();try{pintarAn();}catch(_){}
   _numBusca=S.numero||'';
   TEXT_KEYS.forEach(syncText);
   CHIP_KEYS.forEach(syncChips);
@@ -1298,7 +1364,7 @@ function nvExame(mob){
   const umaLn=!pa&&!onda&&l1.length+l2.length<=4;
   const pc=umaLn&&(l1.length||l2.length)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc"><div class="ln">${l1.concat(l2).join('')}</div></div>`:(l1.length||pa||l2.length||onda)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:''}${l2.length||onda?`<div class="ln">${l2.join('')}${onda}</div>`:''}</div>`:'';
   // pressão arterial já aparece nos parâmetros clínicos
-  const af2=af?Object.assign({},af,{r:af.r.filter(x=>x.l!=='PS x PD')}):null,a=af2&&af2.r.length?nvKV(af2):'';
+  const af2=af?Object.assign({},af,{r:af.r.filter(x=>x.l!=='PS x PD')}):null,anT=anTab(),a=(anT?nvKV(anT):'')+(af2&&af2.r.length?nvKV(af2):'');
   if(!a&&!pc)return '';
   if(mob){
     const g3=umaLn?'':l2.length?`<div class="g3">${l2.join('')}</div>`:'',l1h=umaLn&&(l1.length||l2.length)?`<div class="ln">${l1.concat(l2).join('')}</div>`:l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:'';
@@ -1469,10 +1535,11 @@ function exameTabs(a4){
   if(a4){const tr=T.find(x=>x.t==='Triagem laboratorial');if(tr)tr.imgs=[];}
   return T;
 }
+function anTab(){const a=S.an||{},sn=v=>v==='sim'?'Sim':v==='nao'?'Não':'';const r=AN_PERG.map(([k,t])=>{const v=sn(a[k]);if(!v)return null;const d=k==='med'&&a.med==='sim'&&a.medQual?v+', '+a.medQual:v;return {l:t.replace('?',''),v:d};}).filter(Boolean);return r.length?{t:'Anamnese',r}:null;}
 function exameTabsBase(){
-  return [{t:'Avaliação física',r:[lin('Mucosas',fMuc()),lin('Linfonodos',fLinf()),lin('PS x PD',fPres(),'mmHg'),lin('Ausculta cardíaca',fAusc())].filter(Boolean)},
+  return [anTab(),{t:'Avaliação física',r:[lin('Mucosas',fMuc()),lin('Linfonodos',fLinf()),lin('PS x PD',fPres(),'mmHg'),lin('Ausculta cardíaca',fAusc())].filter(Boolean)},
           {t:'Sinais vitais',r:[lin('FC',nu('fc'),'bpm'),lin('FR',fFr(),'mpm'),lin('Temperatura',nu('temp'),'°C'),lin('TPC',fTpc()),lin('SpO₂',nu('spo2'),'%')].filter(Boolean)},
-          {t:'Triagem laboratorial',imgs:S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]),r:[hemoLin(),lin('PPT',nu('ppt'),'g/dL'),lin('Plasma',fPlasma()),S.clinico||S.tempo==='NC'?null:lin('Autocontrole do doador',sv('acDoa'))].filter(Boolean)}].filter(t=>t.r.length||(t.imgs&&t.imgs.length));
+          {t:'Triagem laboratorial',imgs:S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]),r:[hemoLin(),lin('PPT',nu('ppt'),'g/dL'),lin('Plasma',fPlasma()),S.clinico||S.tempo==='NC'?null:lin('Autocontrole do doador',sv('acDoa'))].filter(Boolean)}].filter(t=>t&&(t.r.length||(t.imgs&&t.imgs.length)));
 }
 function fAusc(){const p=[];const a=sv('ausc'),o=sv('auscObs');if(a)p.push(a);if(o)p.push(p.length?o.charAt(0).toLowerCase()+o.slice(1):o);return p.join(', ');}
 function fTriagem(){const a=sv('inicio'),b=sv('fim');return a&&b?`${a} às ${b}`:a?`Início ${a}`:b?`Fim ${b}`:'';}
@@ -1481,9 +1548,9 @@ function fPlasma(){const p=[];const c=sv('plCor'),a=sv('plAsp'),h=sv('plHem'),l=
   const t=p.join(', ');return t?t[0].toUpperCase()+t.slice(1):'';}
 function coletaTabs(){
   if(S.clinico){const r=[lin('Início e fim da triagem',fTriagem())].filter(Boolean);return r.length?[{t:'Horário',r}]:[];}
-  const nc=S.tempo==='NC';
-  return [{t:'Horário e volume',r:[lin('Início e fim da triagem',fTriagem()),nc?{l:'Tempo de coleta',v:'Não coletado',h:'<i>Não coletado</i>'}:lin('Tempo de coleta',nu('tempo'),'min'),nc?{l:'Volume coletado',v:'-'}:lin('Volume coletado',nu('volume'),'mL')].filter(Boolean)},
-          {t:'Bolsa',r:(nc?[{l:'Lote',v:'-'},{l:'Validade',v:'-'},{l:'Seguimento',v:'-'}]:[lin('Lote',sv('lote')),lin('Validade',fVal()),lin('Seguimento',sv('seguimento'))]).filter(Boolean)}].filter(t=>t.r.length);
+  const nc=S.tempo==='NC',ip=S.inapto;
+  return [ip?{t:'Inaptidão',r:[{l:'Motivo',v:ip.motivo},{l:'Inaptidão',v:ip.tipo==='definitiva'?'Definitiva':'Temporária'},{l:'Etapa',v:(ETAPA_INAPT[ip.etapa]||[''])[0]+' · '+ip.categoria},ip.obs?{l:'Observações',v:ip.obs}:null].filter(Boolean)}:null,{t:'Horário e volume',r:[lin('Início e fim da triagem',fTriagem()),nc?{l:'Tempo de coleta',v:'Não coletado',h:'<i>Não coletado</i>'}:lin('Tempo de coleta',nu('tempo'),'min'),nc?{l:'Volume coletado',v:'-'}:lin('Volume coletado',nu('volume'),'mL')].filter(Boolean)},
+          {t:'Bolsa',r:(nc?[{l:'Lote',v:'-'},{l:'Validade',v:'-'},{l:'Seguimento',v:'-'}]:[lin('Lote',sv('lote')),lin('Validade',fVal()),lin('Seguimento',sv('seguimento'))]).filter(Boolean)}].filter(t=>t&&t.r.length);
 }
 function obsLista(){return (S.clinico?[['obsIni','Observações clínicas'],['obsDoa','Observações da doação'],['obsDemais','Conduta e orientações']]:[['obsIni','Observações iniciais'],['obsDoa','Observações da doação'],['obsDemais','Demais observações']]).filter(([k])=>sv(k)).map(([k,t])=>({t,v:sv(k)}));}
 
