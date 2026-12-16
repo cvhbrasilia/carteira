@@ -1078,8 +1078,26 @@ async function confirmarCrio() {
 }
 
 /* ── telas ── */
+// dados do controle de qualidade que só se digitam (peso do CP, pH, swirling, micro-Ht final do CH com SAG): a produção completa pelo Para fazer hoje
+// e vai direto para o módulo Controle de qualidade (Plínio, 16/12/2026). Mesma regra do "Falta lançar" de lá.
+async function carregarCqFalta() {
+  if (!PROD) return;
+  try { const q = await ponte("qc", "qcDados"), INI = "2026-10-20", regs = q.registros || [], num = (v) => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : null; };
+    const regDe = (b, c) => regs.filter((r) => r.bolsa === b && r.componente === c).sort((x, y) => String(y.data).localeCompare(String(x.data)))[0] || null;
+    const cpCol = {}; S.uni.filter((u) => /^CP/.test(u.componente || "") && !/^TESTE/.test(u.id) && String(u.data_coleta || "").slice(0, 10) >= "2026-11-17").forEach((u) => { const c = cpCol[u.coleta] = cpCol[u.coleta] || { data: String(u.data_coleta || "").slice(0, 10), vol: 0 }; if (u.componente === "CP" && !u.mae_id) c.vol += +u.volume_ml || 0; });
+    const L = [];
+    [...new Set(regs.filter((r) => r.componente === "CP" && String(r.data) >= INI).map((r) => r.bolsa).concat(Object.keys(cpCol)))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
+      const semVol = r ? !(num(d.volume) != null || (cpCol[b] && cpCol[b].vol > 0) || num(d.peso) != null) && d.peso !== "nr" && d.volume !== "nr" : !(cpCol[b] && cpCol[b].vol > 0);
+      if (semVol) f.push("peso"); if (d.ph == null || d.ph === "") f.push("pH"); if (!d.swirling) f.push("swirling");
+      if (f.length) L.push({ b, comp: "CP", data: r ? r.data : (cpCol[b] || {}).data || "", f }); });
+    (q.sag || []).filter((x) => String(x.data || "9") >= INI).forEach((x) => { if ((x.htFinalMicro == null || x.htFinalMicro === "") && !String(x.semDado || "").split(",").includes("htFinalMicro")) L.push({ b: x.bolsa, comp: "CH", data: x.data || "", f: ["micro-Ht final do CH com SAG"] }); });
+    S.cqFalta = L.sort((a, b) => String(b.data).localeCompare(String(a.data)) || a.b.localeCompare(b.b));
+  } catch (_) { S.cqFalta = null; }
+  if (S.aba === "hoje") pintar();
+}
 function pendencias() {
   const L = [];
+  (S.cqFalta || []).forEach((x) => L.push({ g: "p", n: 2, t: "Controle de qualidade · " + x.b + " " + x.comp, s: "falta " + x.f.join(", ") + (x.data ? " · " + br(x.data) : ""), a: "cqFalta", v: x.b + "|" + x.comp }));
   aguardando().slice(0, 30).forEach((d) => L.push({ g: "p", n: 1, t: "Coleta " + d.numero + " aguardando o peso do conjunto de ST", s: (d.nome || "") + " · " + br(d.data), a: "prod", v: d.numero.replace(/\s/g, "") }));
   S.prod.filter((p) => p.etapa !== "concluida").forEach((p) => L.push({ g: "p", n: 1, t: "Produção da coleta " + p.coleta + " em andamento", s: (p.etapa === "cp_pfc" && gatoColeta(p.coleta) ? "Plasma" : (ETAPAS.find((e) => e[0] === p.etapa) || [0, p.etapa])[1]), a: "prod", v: p.coleta }));
   S.uni.filter(congPendente).forEach((u) => L.push({ g: "p", n: 0, t: (u.componente === "CRIO" ? "Verificar CRIO " : "Verificar congelamento do plasma ") + u.id, s: "congelamento iniciado " + hora(u.dados.congelamento.inicio) + (u.componente === "CRIO" ? " · 6 horas completas " + hora(Date.parse(u.dados.congelamento.inicio) + 216e5) : ""), a: "uni", v: u.id }));
@@ -2336,6 +2354,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "f") { const c = b.dataset.c; S.f[c] = (c === "dea" || c === "dal") && S.f[c] === v ? "" : v; pintar(); return; }
   if (a === "f-tip") { S.f.dea = ""; S.f.dal = ""; pintar(); return; }
   if (a === "prod") { carregarPH(); return abrirProducao(v); }
+  if (a === "cqFalta") return ponte("abrirCqFalta", v).catch((e) => toast(e.message, 6000));
   if (a === "uni") return abrirUnidade(v);
   if (a === "uAcao") return acaoUnidade(v);
   if (a === "uSec") { const u = S.uni.find((x) => x.id === S.uniAberta); if (!u) return; const g = gruposUnidade(u).find((x) => x.k === v); if (!g) return;
@@ -2829,7 +2848,7 @@ async function atualizarSozinho() { if (!podeAtualizar()) return; try { const y 
 setInterval(atualizarSozinho, 25000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarSozinho(); });
 async function iniciar() {
-  carregarPH();
+  carregarPH(); setTimeout(carregarCqFalta, 800);
   try { const r = await est("estDados", !!(CTX.fxTeste || (CTX.embalar && /^TESTE-/.test(CTX.embalar.unidade || "")) || (CTX.etiqueta && /^TESTE-/.test(CTX.etiqueta.unidade || "")))); S.at = r.atendimentos || []; S.semPcr = r.semPcr || []; S.rem = r.remessas || []; S.eq = r.equipamentos || []; S.ap = r.aparelhos || []; S.prod = r.producao; S.uni = r.unidades; S.ev = r.eventos; S.P = r.params; S.admin = r.admin; pintar();
     // vindo da HemoCalculadora (14.2): abre a bolsa escolhida já no fracionamento, com o volume da dose e da margem
     if (CTX.embalar && CTX.embalar.unidade) { if (CTX.embalar.so) document.body.classList.add("so-emb"); embalagem(CTX.embalar); }
