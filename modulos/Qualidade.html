@@ -155,6 +155,8 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}
 .fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
 .fl-op{display:flex;flex-direction:column;gap:6px;grid-column:1 / -1}.fl-op>span{font-size:13px}.fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips button{font:inherit;font-size:15px;min-width:54px;padding:8px 10px;border-radius:999px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;cursor:pointer}.fl-chips button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}
+.esp-linha{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;margin:0 0 12px}
+.esp-bts{display:inline-flex;gap:6px;vertical-align:middle;margin-right:10px}.esp-bt{width:44px;height:44px;border-radius:12px;border:1px solid #C6B098;background:#EEE5DB;color:#8a6a52;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}.esp-bt svg{width:28px;height:28px}.esp-bt.on{background:var(--verm-bt,#A83D3D);border-color:var(--verm-bt,#A83D3D);color:#fff}.esp-bt.esp-cf{width:auto;padding:0 12px;font:inherit;font-size:13px;font-weight:700}
 .fl-destaque{outline:3px solid #C49A6C;outline-offset:2px;transition:outline-color .6s}
 /* Falta lançar: botões em grade de tamanhos iguais (celular), cartões lado a lado no computador */
 .fl-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.fl-chips button{width:100%;min-width:0;padding:10px 6px}.fl-chips.c5{grid-template-columns:repeat(6,1fr)}.fl-chips.c5 button:nth-child(-n+3){grid-column:span 2}.fl-chips.c5 button:nth-child(n+4){grid-column:span 3}.fl-chips.c2{grid-template-columns:1fr 1fr}
@@ -218,7 +220,7 @@ let tT = null;
 function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
 
 /* ── estado ── */
-const S = { P: null, padrao: null, regs: [], sag: [], sagP: {}, admin: !!CTX.admin, aba: "geral", periodo: "tudo", mes: "", doa: CTX.doacoes || [] };
+const S = { P: null, padrao: null, regs: [], sag: [], sagP: {}, admin: !!CTX.admin, aba: "geral", periodo: "tudo", mes: "", doa: CTX.doacoes || [], esp: (() => { try { const e = localStorage.getItem("cvh_cq_esp"); return ["cao", "gato", "conferir"].includes(e) ? e : "cao"; } catch (_) { return "cao"; } })() };
 const COMP = {
   ST: { n: "Sangue total", c: "#A83D3D" }, CH: { n: "Concentrado de hemácias", c: "#5F130F" }, CHD: { n: "CH desleucocitado", c: "#5F130F" },
   PFC: { n: "Plasma fresco congelado", c: "#C49A6C" }, PC: { n: "Plasma comum", c: "#C6B098" }, PIC: { n: "Plasma isento de crioprecipitado", c: "#C6B098" },
@@ -336,8 +338,17 @@ function noPeriodo(d) {
   if (S.periodo === "pers") { const P = S.pers || {}; if (P.modo === "dia") return !P.de || d === P.de; return (!P.de || d >= P.de) && (!P.ate || d <= P.ate); }
   return true;
 }
-const regsP = () => S.regs.filter((r) => noPeriodo(r.data));
-const meses = () => [...new Set(S.regs.map((r) => r.data.slice(0, 7)))].sort();
+// cão e gato separados em todo o controle de qualidade (Plínio, 16/12/2026): ícones no alto; sem a espécie no PDF, na ficha ou no estudo, fica "a conferir"
+function espBolsa(b) {
+  for (const r of regsDa(b)) { const e = String((r.dados || {}).especie || ""); if (/gat|fel/i.test(e)) return "gato"; if (/c[aã]o|can/i.test(e)) return "cao"; }
+  const sg = sagDe(b), d = doacaoDe(b), e = (sg && sg.especie) || (d && d.especie) || "";
+  if (/gat|fel/i.test(e)) return "gato"; if (e) return "cao";
+  if (regsDa(b).some((r) => /^CHF[_ -]/i.test(String((r.dados || {}).arquivo || "")))) return "gato";
+  return "conferir";
+}
+const daEsp = (r) => espBolsa(r.bolsa) === S.esp;
+const regsP = () => S.regs.filter((r) => noPeriodo(r.data) && daEsp(r));
+const meses = () => [...new Set(S.regs.filter(daEsp).map((r) => r.data.slice(0, 7)))].sort();
 function conformidade(lista, id) {
   const it = itemPor(id), av = lista.filter((r) => it.comp.includes(r.componente)).map((r) => ({ r, a: it.av(r) })).filter((x) => x.a && x.a.ok != null && !x.a.est);
   const ok = av.filter((x) => x.a.ok).length; return { n: av.length, ok, pct: av.length ? 100 * ok / av.length : null, lista: av };
@@ -458,7 +469,9 @@ function pintarSoFalta() {
 function pintar() {
   if (SO_FALTA) return pintarSoFalta();
   const ms = meses();
-  $("#app").innerHTML = `<div class="topo"><h1>Controle de qualidade${RO ? " · " + esc(CTX.rede.nome) : ""}<small>${RO ? "Somente leitura, pelo Conecta HBSVet · " : ""}Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
+  const nConf = new Set(S.regs.filter((r) => espBolsa(r.bolsa) === "conferir").map((r) => r.bolsa)).size;
+  const espBts = '<span class="esp-bts"><button class="esp-bt' + (S.esp === "cao" ? " on" : "") + '" data-a="esp" data-v="cao" title="Cães" aria-label="Cães"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 7.5c1.8-1.3 3.8-2 6-2s4.2.7 6 2c.9.7 1.4 1.8 1.4 3V20c0 4.3-3.3 7.5-7.4 7.5S8.6 24.3 8.6 20v-9.5c0-1.2.5-2.3 1.4-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.2 7.4C7 7 4.3 9.4 3.8 13.5c-.4 3.2.8 6 2.6 6.6 1.3.4 2.2-.6 2.2-2.2V10.6M21.8 7.4c3.2-.4 5.9 2 6.4 6.1.4 3.2-.8 6-2.6 6.6-1.3.4-2.2-.6-2.2-2.2V10.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="15" r="1.3" fill="currentColor"/><circle cx="19" cy="15" r="1.3" fill="currentColor"/><ellipse cx="16" cy="21.6" rx="3.6" ry="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14.6 20.4h2.8L16 21.9z" fill="currentColor"/></svg></button><button class="esp-bt' + (S.esp === "gato" ? " on" : "") + '" data-a="esp" data-v="gato" title="Gatos" aria-label="Gatos"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 5l5.5 5.2a11 11 0 0 1 9 0L26 5l.8 9.8c.9 1.5 1.2 3 1.2 4.5C28 24.6 22.8 28 16 28S4 24.6 4 19.3c0-1.5.3-3 1.2-4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="11.8" cy="18" r="1.3" fill="currentColor"/><circle cx="20.2" cy="18" r="1.3" fill="currentColor"/><path d="M14.5 21.8h3l-1.5 1.6z" fill="currentColor"/><path d="M3 21.5l6-.8M3 24.5l6-1.4M29 21.5l-6-.8M29 24.5l-6-1.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>' + (nConf || S.esp === "conferir" ? '<button class="esp-bt esp-cf' + (S.esp === "conferir" ? " on" : "") + '" data-a="esp" data-v="conferir">Espécie a conferir · ' + nConf + "</button>" : "") + "</span>";
+  $("#app").innerHTML = `<div class="topo"><h1>${espBts}Controle de qualidade${RO ? " · " + esc(CTX.rede.nome) : ""}<small>${RO ? "Somente leitura, pelo Conecta HBSVet · " : ""}Hemocomponentes conferidos com a Tabela 4 da ABVHMT · ${S.regs.length} análises em ${new Set(S.regs.map((r) => r.bolsa)).size} bolsas</small></h1>
     <div class="bts">${RO ? '<button class="btn" data-a="cqcom" data-v="">Comentário geral</button><button class="btn sec" data-a="imprimir">Imprimir</button>' : CEL ? '<button class="btn sec" data-a="novo">Lançar à mão</button>' : '<button class="btn sec" data-a="novo">Lançar à mão</button>' + (S.admin ? '<button class="btn sec" data-a="params">Parâmetros</button>' : "") + ((S.coms || []).length ? '<button class="btn sec" data-a="cqver">Comentários da diretoria (' + S.coms.length + ')</button>' : "") + '<button class="btn sec" data-a="imprimir">Imprimir</button>'}</div></div>
     <div class="periodo">${[["tudo", "Tudo"], ["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"], ["pers", "Personalizar"]].map(([k, t]) => `<button data-a="per" data-v="${k}" class="${S.periodo === k ? "on" : ""}">${t}</button>`).join("")}
     ${S.periodo === "mes" ? `<select id="selMes">${ms.slice().reverse().map((m) => `<option value="${m}"${m === (S.mes || ms[ms.length - 1]) ? " selected" : ""}>${mesTxt(m)}</option>`).join("")}</select>` : ""}${S.periodo === "pers" ? (() => { const P = S.pers = S.pers || { modo: "dia", de: hojeISO(), ate: "" }; return `<div class="per-p"><button data-a="perModo" data-v="dia" class="${P.modo === "dia" ? "on" : ""}">Um dia</button><button data-a="perModo" data-v="periodo" class="${P.modo === "periodo" ? "on" : ""}">Período</button>` +
@@ -481,7 +494,7 @@ const INICIO_CQ = "2026-10-20";
 const PH_OP = ["6", "7", "8", "outro"];
 function faltas() {
   const L = [], semD = (x) => String((x && x.semDado) || "").split(",");
-  [...new Set(S.regs.filter((r) => r.componente === "CP" && String(r.data) >= INICIO_CQ).map((r) => r.bolsa).concat((CTX.cpColetas || []).map((x) => x.coleta)))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
+  [...new Set(S.regs.filter((r) => r.componente === "CP" && String(r.data) >= INICIO_CQ && (SO_FALTA || daEsp(r))).map((r) => r.bolsa).concat((CTX.cpColetas || []).map((x) => x.coleta)))].forEach((b) => { const r = regDe(b, "CP"), d = (r && r.dados) || {}, f = [];
     // volume: sem volume informado, sem peso e sem o volume da produção, o CP fica só com a estimativa das plaquetas e sem leucócitos
     const semVol = r ? !volume(r) && d.peso !== "nr" && d.volume !== "nr" : !((CTX.cpColetas || []).find((y) => y.coleta === b && num(y.volume) > 0));
     if (semVol) f.push(["peso", "Peso da bolsa de CP (g)", "peso", "CP"]);
@@ -568,8 +581,8 @@ function telaGeral() {
 }
 const media = (l) => { const v = l.filter((x) => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 function mapa() {
-  const ms = meses().filter((m) => S.periodo === "tudo" || S.regs.some((r) => r.data.slice(0, 7) === m && noPeriodo(r.data))).slice(-8);
-  const linhas = ITENS.map((it) => { const cels = ms.map((m) => { const c = conformidade(S.regs.filter((r) => r.data.slice(0, 7) === m), it.id); if (!c.n) return '<td class="c vz">–</td>';
+  const ms = meses().filter((m) => S.periodo === "tudo" || S.regs.some((r) => daEsp(r) && r.data.slice(0, 7) === m && noPeriodo(r.data))).slice(-8);
+  const linhas = ITENS.map((it) => { const cels = ms.map((m) => { const c = conformidade(S.regs.filter((r) => daEsp(r) && r.data.slice(0, 7) === m), it.id); if (!c.n) return '<td class="c vz">–</td>';
       const ok = c.pct >= S.P.conformidade, a = 0.18 + 0.82 * (c.pct / 100); return `<td class="c" data-a="cel" data-item="${it.id}" data-mes="${m}" style="background:${ok ? "rgba(95,19,15," + a + ")" : "rgba(168,61,61," + (0.25 + 0.75 * (1 - c.pct / 100)) + ")"};color:${ok && a < 0.5 ? "#5F130F" : "#fff"}">${ok ? "" : "▼ "}${fmt(c.pct, 0)}%<small>${c.ok} de ${c.n}</small></td>`; });
     if (cels.every((c) => c.indexOf(" vz") > 0)) return "";
     return `<tr><td class="it"><button data-a="exp" data-item="${it.id}">${["PFC", "PC", "PIC", "CRIO"].includes(it.comp[0]) ? "Plasma" : it.comp[0]} · ${it.nome} <small>ⓘ</small></button></td>${cels.join("")}</tr>`; }).join("");
@@ -580,7 +593,7 @@ function listaAchados(A) { if (!A.length) return '<p class="nota">Nada fora do e
 function amostragem() {
   const ms = meses().slice(-6); if (!ms.length) return "";
   return '<div class="tab-sc"><table class="tab"><tr><th>Mês</th><th>Doações</th><th>CH avaliados</th><th>CP avaliados</th><th>Situação</th></tr>' + ms.map((m) => {
-    const nd = S.doa.filter((d) => (d.data || "").slice(0, 7) === m && !d.naoColetado).length, ch = new Set(S.regs.filter((r) => r.data.slice(0, 7) === m && (r.componente === "CH" || r.componente === "CHD")).map((r) => r.bolsa)).size, cp = new Set(S.regs.filter((r) => r.data.slice(0, 7) === m && r.componente === "CP").map((r) => r.bolsa)).size;
+    const nd = S.doa.filter((d) => (d.data || "").slice(0, 7) === m && !d.naoColetado).length, ch = new Set(S.regs.filter((r) => daEsp(r) && r.data.slice(0, 7) === m && (r.componente === "CH" || r.componente === "CHD")).map((r) => r.bolsa)).size, cp = new Set(S.regs.filter((r) => r.data.slice(0, 7) === m && r.componente === "CP").map((r) => r.bolsa)).size;
     const exig = Math.max(1, Math.ceil(nd * S.P.amostragem / 100)), ok = ch >= exig;
     return `<tr><td>${mesTxt(m)}</td><td>${nd || "–"}</td><td>${ch}</td><td>${cp}</td><td>${ok ? '<span class="st ok">✓ ' + (nd ? fmt(100 * ch / nd, 0) + "%" : "ok") + "</span>" : '<span class="st no">faltam ' + (exig - ch) + "</span>"}</td></tr>`; }).join("") + "</table></div>";
 }
@@ -757,7 +770,7 @@ function mfvEscolher(id) {
   inp.dataset.alvo = id; inp.click();
 }
 function telaSag() {
-  const pares = [...new Set(S.regs.map((r) => r.bolsa))].map((b) => { const st = regDe(b, "ST"), ch = regDe(b, "CH"); return st && ch && hm(st, "VCM") != null && hm(ch, "VCM") != null && hm(st, "HCT") > 25 ? { bolsa: b, a: hm(st, "VCM"), b: hm(ch, "VCM") } : null; }).filter(Boolean);
+  const pares = [...new Set(S.regs.filter(daEsp).map((r) => r.bolsa))].map((b) => { const st = regDe(b, "ST"), ch = regDe(b, "CH"); return st && ch && hm(st, "VCM") != null && hm(ch, "VCM") != null && hm(st, "HCT") > 25 ? { bolsa: b, a: hm(st, "VCM"), b: hm(ch, "VCM") } : null; }).filter(Boolean);
   const dif = pares.map((p) => p.b - p.a), md = media(dif);
   const pm = S.sag.filter((x) => num(x.htFinalMicro) != null && num(x.htFinalProcyte) != null).sort((a, b) => (a.data + a.bolsa).localeCompare(b.data + b.bolsa));
   const bars = pm.map((x) => { const d = num(x.htFinalProcyte) - num(x.htFinalMicro); return { bolsa: x.bolsa, d }; });
@@ -801,7 +814,7 @@ function explicar(id, mes) {
   const it = itemPor(id), x = it || EXTRA[id]; if (!x) return; const e = x.exp, comp = it ? it.comp[0] : x.tipo;
   let h = `<div style="display:flex;gap:14px;align-items:center">${bolsaSvg(comp === "CHD" ? "CH" : ["PFC", "PC", "PIC", "CRIO"].includes(comp) ? "PL" : comp, comp === "CH" ? 0.65 : comp === "CP" ? 0.35 : 0.75, comp === "CH" ? "Ht" : comp === "CP" ? "PLQ" : "")}<div><b style="color:#5F130F">${esc(COMP[comp] ? COMP[comp].n : "")}</b>${it ? '<p class="nota">Critério ' + esc(it.ref({ componente: comp, dados: {} })) + "</p>" : ""}</div></div>`;
   h += "<h3>O que é</h3><p>" + esc(e.oq) + "</p><h3>Por que importa</h3><p>" + esc(e.pq) + "</p><h3>Como é medido</h3><p>" + esc(e.como) + "</p>" + (e.formula ? '<div class="formula"><b>' + esc(e.formula) + "</b></div>" : "") + '<h3>Fonte</h3><p class="nota">' + esc(e.fonte) + "</p>";
-  if (it) { const L = (mes ? S.regs.filter((r) => r.data.slice(0, 7) === mes) : regsP()), c = conformidade(L, id);
+  if (it) { const L = (mes ? S.regs.filter((r) => daEsp(r) && r.data.slice(0, 7) === mes) : regsP()), c = conformidade(L, id);
     h += "<h3>" + (mes ? "Bolsas de " + mesTxt(mes) : "Bolsas do período") + "</h3>" + (c.n ? listaSimples(c.lista) : '<p class="nota">Nenhuma bolsa com este item.</p>'); }
   abrirGaveta(it ? (["PFC", "PC", "PIC", "CRIO"].includes(comp) ? "Plasma" : comp) + " · " + it.nome : x.nome, h);
 }
@@ -832,6 +845,11 @@ function comentariosHtml(b) {
   return L.length ? `<h3>Comentários da diretoria da rede</h3>${lista}` : "";
 }
 function abrirComentarios() { abrirGaveta(RO ? "Comentário geral" : "Comentários da diretoria da rede", RO ? comentariosHtml("") : (comentariosHtml(null) || '<p class="nota">Nenhum comentário da diretoria da rede.</p>')); }
+async function espDefinir(b, e, bt) {
+  if (RO || !b || !["cao", "gato"].includes(e)) return; if (bt) bt.disabled = true;
+  try { for (const r of regsDa(b)) { const n = await qc("qcSalvar", { id: r.id, bolsa: r.bolsa, componente: r.componente, data: r.data, dados: Object.assign({}, r.dados, { especie: e }) }); const j = S.regs.findIndex((x) => x.id === n.id); if (j >= 0) S.regs[j] = n; }
+    toast("Bolsa " + b + " marcada como " + (e === "gato" ? "gato" : "cão") + "."); pintar(); abrirBolsa(b); } catch (x) { toast(x.message, 6000); if (bt) bt.disabled = false; }
+}
 function abrirBolsa(b) {
   const doa = doacaoDe(b), rr = regsDa(b).sort((x, y) => ["DOA", "ST", "CH", "CHD", "PFC", "PC", "PIC", "CP", "CRIO"].indexOf(x.componente) - ["DOA", "ST", "CH", "CHD", "PFC", "PC", "PIC", "CP", "CRIO"].indexOf(y.componente) || x.data.localeCompare(y.data)), R = rendimento(b), s = sagDe(b);
   let h = doa ? `<p>${doa.nome ? "<b>" + esc(doa.nome) + "</b> · " : ""}${doa.raca ? esc(doa.raca) + " · " : ""}coleta em ${br(doa.data)}${doa.volume ? " · " + esc(doa.volume) + " mL" : ""}${doa.tempo && doa.tempo !== "NC" ? " em " + esc(doa.tempo) + " min" : ""}${doa.ht ? " · Ht do doador " + esc(doa.ht) + "%" : ""}</p>${doa.plasma ? '<p class="nota">Plasma descrito na ficha como ' + esc(doa.plasma) + "</p>" : ""}` : '<p class="nota">Doação sem ficha no painel com este número.</p>';
@@ -851,6 +869,8 @@ function abrirBolsa(b) {
   });
   if (!RO) h += `<h3>Adicionar</h3><div class="bts"><button class="btn sec peq" data-a="novo" data-v="${esc(b)}">Lançar outro hemocomponente desta bolsa</button></div>`;
   h += comentariosHtml(b);
+  // espécie da bolsa: a conferir quando não veio do PDF, da ficha ou do estudo; tocar define para todas as análises da bolsa
+  { const eb = espBolsa(b); if (!RO) h = '<div class="esp-linha"><span>Espécie: <b>' + (eb === "gato" ? "gato" : eb === "cao" ? "cão" : "a conferir") + '</b></span><span class="acoes-form" style="grid-template-columns:1fr 1fr;margin:0"><button class="btn ' + (eb === "cao" ? "" : "sec") + ' peq" data-a="espSet" data-b="' + esc(b) + '" data-v="cao">Cão</button><button class="btn ' + (eb === "gato" ? "" : "sec") + ' peq" data-a="espSet" data-b="' + esc(b) + '" data-v="gato">Gato</button></span></div>' + h; }
   abrirGaveta("Bolsa " + b, h);
 }
 // o que já está na ficha de doação, na produção ou no estudo de SAG aparece preenchido (é o mesmo dado; salvar aqui corrige lá também)
@@ -944,6 +964,7 @@ function lerProcyte(linhas, nome) {
   const t = linhas.join("\n"), o = { arquivo: nome, hemo: {}, alerta: [] };
   const cli = t.match(/Cliente:\s*(.+?)(?=\s*\(|\s+Sexo:|\s{2,}|\n|$)/m), pac = t.match(/Nome do paciente:\s*(.+?)(?:\s{2,}|\s+Peso:|\n)/), bol = (pac ? pac[1] : "").match(/(\d{2,5}-\d)/) || String(nome).match(/(\d{2,5}-\d)/) || String(nome).toUpperCase().match(/^(?:CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -]B?(\d{5,8})(?=[_ .-]|$)/);   // número da doação da DEA+ sem hífen (1775618)
   const dt = t.match(/ProCyte[^(]*\((\d{1,2}) de (\S+) de (\d{4})\s+(\d{1,2}:\d{2})\)/i);
+  { const e = t.match(/Esp[ée]cie:?\s*([A-Za-zÀ-ÿ]+)/i); o.especie = e ? (/fel|gat/i.test(e[1]) ? "gato" : /can|c[aã]o/i.test(e[1]) ? "cao" : "") : ""; }
   o.componente = compDe(cli && cli[1], nome); o.bolsa = bol ? bol[1] : ""; o.pacTxt = pac ? pac[1].trim() : ""; o.cliente = cli ? cli[1] : "";
   // hemograma de bolsa: o campo Cliente traz o hemocomponente (CP, CH, ST, PFC…) ou o paciente se chama "BOLSA nº". Hemograma de doador fica de fora.
   o.ehBolsa = !!o.bolsa && (!!compDe(o.cliente, "") || /^BOLSA\b/i.test(o.pacTxt) || /^(CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -]B?\d{5,8}[_ .-]/i.test(String(nome)));
@@ -1061,7 +1082,7 @@ async function salvarLote(bt) {
   bt.disabled = true; const pdfs = $("#lotePdf").checked, st = $("#loteSt"), lista = [];
   for (let k = 0; k < sel.length; k++) {
     const o = sel[k], bolsa = o.bolsa, comp = o.componente, data = o.data || hojeISO(), peso = num(o.peso);
-    const ant = (o.corrige && S.regs.find((r) => r.id === o.corrige)) || S.regs.find((r) => r.bolsa === bolsa && r.componente === comp && r.data === data), dados = Object.assign({}, ant ? ant.dados : {}, { hora: o.hora || "", equip: o.equip, hemo: o.hemo, alerta: o.alerta, arquivo: o.arquivo });
+    const ant = (o.corrige && S.regs.find((r) => r.id === o.corrige)) || S.regs.find((r) => r.bolsa === bolsa && r.componente === comp && r.data === data), dados = Object.assign({}, ant ? ant.dados : {}, { hora: o.hora || "", equip: o.equip, hemo: o.hemo, alerta: o.alerta, arquivo: o.arquivo }, o.especie ? { especie: o.especie } : {});
     if (peso != null) dados.peso = peso;
     if (pdfs && o.file) { st.textContent = "Guardando o PDF " + (k + 1) + " de " + sel.length + "…"; try { dados.pdf = await qc("qcSalvarPdf", o.arquivo, b64De(new Uint8Array(await o.file.arrayBuffer()))); } catch (_) {} }
     lista.push({ id: ant ? ant.id : "", bolsa, componente: comp, data, dados });
@@ -1438,6 +1459,8 @@ document.addEventListener("click", (ev) => {
   // somente leitura: nada que grave ou mexa nos dados do banco
   if (RO && ["novo", "params", "salvarparams", "salvar", "salvarnovo", "salvarlote", "apagar", "pdfs", "pdfsArq", "pdfsRecebidos", "flFoto", "flSalvar", "flOp", "padrao", "nr", "cel", "concluida", "microft", "lotegrupo", "voltalote", "procyte", "plgoogle", "verpdf", "SAG", "mfvEsc", "mfvEscX", "mfvx"].includes(a)) return toast("Controle de qualidade de outro banco: somente leitura.");
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
+  else if (a === "esp") { S.esp = v; try { localStorage.setItem("cvh_cq_esp", v); } catch (_) {} pintar(); }
+  else if (a === "espSet") { espDefinir(b.dataset.b, v, b); }
   if (a === "flSalvar") return salvarFalta(b);
   if (a === "exmTira") { S.ex.multi = (S.ex.multi || []).filter((x) => x !== v); return pintarAba(); }
   if (a === "exmLimpa") { S.ex.multi = []; return pintarAba(); }
