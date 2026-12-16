@@ -873,10 +873,12 @@ function pintarClinico(){const c=!!S.clinico,b=document.getElementById('bClinico
   lab('obsIni','Observações clínicas','Observações iniciais',['Queixa, histórico e achados do exame','Achados na avaliação antes da coleta']);
   lab('obsDemais','Conduta e orientações','Demais observações',['Conduta, orientações e retorno','Orientações, retorno, próxima doação']);
   const od=document.querySelector('[data-wrap="obsDoa"]');if(od)od.hidden=c&&!S.obsDoa;
-  const ac=document.querySelector('[data-wrap="acDoa"]');if(ac&&ac.closest('.grp'))ac.closest('.grp').hidden=c;
+  acVisivel();
   const st=document.getElementById('secDoaT');if(st)st.textContent=c?'Atendimento':'Doação';const ld=document.querySelector('label[for="i_data"]');if(ld)ld.textContent=c?'Data do atendimento':'Data da doação';
   document.querySelectorAll('.sec').forEach(s=>{const h=s.querySelector('h2');if(h&&/Coleta$/.test(h.textContent.trim()))s.hidden=c;});
   const t1=document.querySelector('.tt .t1');if(t1)t1.textContent=c?'Ficha de atendimento clínico':'Ficha de doação';const it=document.getElementById('introT');if(it)it.textContent=c?'Ficha de atendimento clínico':'Ficha de doação de sangue '+(gato()?'felina':'canina');}
+// sem coleta não há autocontrole (ACD) do doador (Plínio, 16/12/2026)
+function acVisivel(){const ac=document.querySelector('[data-wrap="acDoa"]');if(ac&&ac.closest('.grp'))ac.closest('.grp').hidden=!!S.clinico||S.tempo==='NC';}
 function syncAll(){pintarClinico();
   _numBusca=S.numero||'';
   TEXT_KEYS.forEach(syncText);
@@ -892,6 +894,7 @@ function wrapState(k){
   w.classList.toggle('isnc',dnc);
   w.classList.toggle('lido',!!(S.lidos&&S.lidos[k]));
   w.classList.toggle('duv',!!(S.duvidas&&S.duvidas[k]));
+  if(k==='tempo')acVisivel();
   const nt=w.querySelector('.nitext');if(nt)nt.textContent=tnc?'Não coletado':dnc?'Sem coleta':'Não informado';
   const nb=w.querySelector('[data-ni]');if(nb)nb.setAttribute('aria-pressed',S[k]==='NI');
   const nc=w.querySelector('[data-nc]');if(nc)nc.setAttribute('aria-pressed',tnc);
@@ -1291,12 +1294,14 @@ function nvExame(mob){
   const l1=[it('FC',val('fc'),'bpm'),it('FR',fr,fr==='Ofegante'?'':'mpm')].filter(Boolean),pa=val('ps')||val('pd')?`<div class="it pa"><small>Pressão arterial</small><b>${val('ps')?`<span>PS</span>${H(val('ps'))}<i>mmHg</i>`:''}${val('ps')&&val('pd')?'&nbsp;&nbsp;&nbsp;':''}${val('pd')?`<span>PD</span>${H(val('pd'))}<i>mmHg</i>`:''}${fPam()?`&nbsp;&nbsp;&nbsp;<span>PAM</span>${H(fPam())}<i>mmHg</i>`:''}</b></div>`:'';
   const m=S.monitor,onda=ondaOk(m)?`<div class="onda" style="flex:0 1 ${Math.round((mob?70:46)*(m.prop||4))}px"><small>Traçado do monitor</small><div class="cx">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#B43E49','#FFFFFF')}</div></div>`:'';
   const l2=[it('Temperatura',val('temp'),'°C'),tpc?`<div class="it"><small>TPC</small><b>${esc(sv('tpc'))}<i>s</i></b></div>`:'',it('SpO₂',val('spo2'),'%')].filter(Boolean);
-  const pc=(l1.length||pa||l2.length||onda)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:''}${l2.length||onda?`<div class="ln">${l2.join('')}${onda}</div>`:''}</div>`:'';
+  // poucos parâmetros (sem pressão e sem traçado, até 4): tudo numa linha só (Plínio, 16/12/2026)
+  const umaLn=!pa&&!onda&&l1.length+l2.length<=4;
+  const pc=umaLn&&(l1.length||l2.length)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc"><div class="ln">${l1.concat(l2).join('')}</div></div>`:(l1.length||pa||l2.length||onda)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:''}${l2.length||onda?`<div class="ln">${l2.join('')}${onda}</div>`:''}</div>`:'';
   // pressão arterial já aparece nos parâmetros clínicos
   const af2=af?Object.assign({},af,{r:af.r.filter(x=>x.l!=='PS x PD')}):null,a=af2&&af2.r.length?nvKV(af2):'';
   if(!a&&!pc)return '';
   if(mob){
-    const g3=l2.length?`<div class="g3">${l2.join('')}</div>`:'',l1h=l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:'';
+    const g3=umaLn?'':l2.length?`<div class="g3">${l2.join('')}</div>`:'',l1h=umaLn&&(l1.length||l2.length)?`<div class="ln">${l1.concat(l2).join('')}</div>`:l1.length||pa?`<div class="ln">${l1.join('')}${l1.length&&pa?'<span class="sep"></span>':''}${pa}</div>`:'';
     const om=ondaOk(m)?`<div class="om"><small>Traçado do monitor</small><div class="cx" style="max-width:${Math.round(62*(m.prop||4))}px">${ondaSvg({tracado:m.onda,proporcao:m.prop},'#B43E49','#FFFFFF')}</div></div>`:'';
     const pcm=(l1h||g3||om)?`<div class="nv-st">Parâmetros clínicos</div><div class="nv-pc">${l1h}${g3}</div>${om}`:'';
     return `<div class="blk">${barHTML('Exame clínico','')}${a?`<div>${a}</div>`:''}${pcm?`<div style="margin-top:${a?10:0}px">${pcm}</div>`:''}</div>`;
@@ -1304,7 +1309,7 @@ function nvExame(mob){
   return `<div class="blk">${barHTML('Exame clínico','Avaliação do doador antes da coleta')}<div class="nv-2${a&&pc?' nv-ex':''}">${a?`<div>${a}</div>`:''}${pc?`<div>${pc}</div>`:''}</div></div>`;
 }
 function nvTriagem(mob){
-  const hb=nu('hb'),ht=nu('ht'),ppt=nu('ppt'),pl=fPlasma(),ac=S.clinico?'':sv('acDoa');
+  const hb=nu('hb'),ht=nu('ht'),ppt=nu('ppt'),pl=fPlasma(),ac=S.clinico||S.tempo==='NC'?'':sv('acDoa');
   const rows=[hb&&['Hb',dec(sv('hb')),'g/dL'],ht&&['Ht',dec(sv('ht')),'%']].filter(Boolean);
   const c1=rows.length||ppt?`<div class="nv-hc" style="min-width:0">${rows.length?`<div class="nv-st">HemoCX</div>`:''}<div class="nv-kv">${rows.map(([k,v,u])=>`<div class="r"><span class="k">${k}</span><span class="v">${H(v)} <span class="un">${u}</span></span></div>`).join('')}${ppt?`<div class="r" style="border-top:1.2px solid #B8CBC5"><span class="k">PPT</span><span class="v">${H(dec(sv('ppt')))} <span class="un">g/dL</span></span></div>`:''}</div></div>`:'';
   const cel=(img,rot,v)=>(img||v)?`<div class="cel">${img?`<div class="ft"><img src="${img}" alt=""></div>`:''}<div class="tx"><small>${rot}</small><b>${H(v||'não informado')}</b></div></div>`:'';
@@ -1439,7 +1444,7 @@ function ondaSvg(o, cor, fundo) {
 function exameA4(){
   const T=exameTabs(true);if(!T.length)return '';
   const de=n=>T.find(x=>x.t===n),af=de('Avaliação física'),sv=de('Sinais vitais'),tr=de('Triagem laboratorial');
-  const fotos=S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]);
+  const fotos=S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.tempo==='NC'?'':S.gelImg,'Autocontrole']].filter(x=>x[0]);
   const col1=[af,tr].filter(Boolean).map(kvHTML).join('<div style="height:10px"></div>');
   const col2=sv?kvHTML(sv):'';
   const col3=fotos.length?`<div><table class="kv"><thead><tr><th>Plasma e autocontrole</th></tr></thead></table><div class="fxs" style="display:flex;justify-content:center;align-items:flex-end;gap:12px;background:#F7F2EC;border:1px solid #E2E9E5;border-radius:0 0 8px 8px;border-top:0;padding:10px 8px 6px">${fotos.map(([u,c])=>`<figure style="margin:0;text-align:center"><img src="${u}" alt="${c}" style="height:var(--fxh,132px);width:auto;border-radius:5px;display:block;background:#fff;box-shadow:0 1px 3px rgba(60,40,30,.18)"><figcaption style="font-size:7.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#B43E49;margin-top:4px">${c}</figcaption></figure>`).join('')}</div></div>`:'';
@@ -1467,7 +1472,7 @@ function exameTabs(a4){
 function exameTabsBase(){
   return [{t:'Avaliação física',r:[lin('Mucosas',fMuc()),lin('Linfonodos',fLinf()),lin('PS x PD',fPres(),'mmHg'),lin('Ausculta cardíaca',fAusc())].filter(Boolean)},
           {t:'Sinais vitais',r:[lin('FC',nu('fc'),'bpm'),lin('FR',fFr(),'mpm'),lin('Temperatura',nu('temp'),'°C'),lin('TPC',fTpc()),lin('SpO₂',nu('spo2'),'%')].filter(Boolean)},
-          {t:'Triagem laboratorial',imgs:S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]),r:[hemoLin(),lin('PPT',nu('ppt'),'g/dL'),lin('Plasma',fPlasma()),S.clinico?null:lin('Autocontrole do doador',sv('acDoa'))].filter(Boolean)}].filter(t=>t.r.length||(t.imgs&&t.imgs.length));
+          {t:'Triagem laboratorial',imgs:S.clinico?[]:[[S.plasmaImg,'Plasma'],[S.gelImg,'Autocontrole']].filter(x=>x[0]),r:[hemoLin(),lin('PPT',nu('ppt'),'g/dL'),lin('Plasma',fPlasma()),S.clinico||S.tempo==='NC'?null:lin('Autocontrole do doador',sv('acDoa'))].filter(Boolean)}].filter(t=>t.r.length||(t.imgs&&t.imgs.length));
 }
 function fAusc(){const p=[];const a=sv('ausc'),o=sv('auscObs');if(a)p.push(a);if(o)p.push(p.length?o.charAt(0).toLowerCase()+o.slice(1):o);return p.join(', ');}
 function fTriagem(){const a=sv('inicio'),b=sv('fim');return a&&b?`${a} às ${b}`:a?`Início ${a}`:b?`Fim ${b}`:'';}
@@ -3130,7 +3135,8 @@ async function exportar(tipo){
     await baixar(nomeArq('pdf',tipo==='imp'?'impressão':tipo==='mob'?'smartphone':'digital'),new Blob([bytes],{type:'application/pdf'}),tipo);
   }catch(e){busy(false);console.error(e);toast('Não foi possível gerar o arquivo. Verifique a conexão e tente de novo.');}
 }
-function imgsProntas(r){return Promise.all($$('img',r).map(i=>i.complete?0:new Promise(ok=>{i.onload=i.onerror=ok})));}
+// imagem que não carrega não pode travar a geração do PDF (Plínio, 16/12/2026: ficha parada em "Gerando os PDFs"): espera no máximo 8 s
+function imgsProntas(r){return Promise.all($$('img',r).map(i=>{i.removeAttribute('loading');return i.complete?0:new Promise(ok=>{i.onload=i.onerror=ok;setTimeout(ok,8000);});}));}
 
 /* ---- DOCX ---- */
 const xe=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -3448,21 +3454,27 @@ init();
   }
 
   // PDF digital (A4 com timbrado) e smartphone, gerados como no botão Exportar
+  // cada etapa com prazo: se travar, mostra onde parou e manda o registro para o painel (auditoria), em vez de ficar parado
+  const prazo = (p, ms, etapa) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("A geração do PDF parou em: " + etapa + ".")), ms))]);
   async function pdfBytes(tipo) {
-    await document.fonts.ready;
-    await Promise.all([loadScript(LIB.h2c), loadScript(LIB.pdf)]);
+    try { return await pdfBytes0(tipo); }
+    catch (e) { try { ponte("rastro", "pdf " + tipo + " " + (S.numero || "") + ": " + ((e && e.message) || e)).catch(() => {}); } catch (_) {} throw e; }
+  }
+  async function pdfBytes0(tipo) {
+    await prazo(document.fonts.ready, 6000, "fontes").catch(() => {});
+    await prazo(Promise.all([loadScript(LIB.h2c), loadScript(LIB.pdf)]), 30000, "bibliotecas");
     const host = document.createElement("div"); host.style.cssText = "position:fixed;left:0;top:0;z-index:-5;pointer-events:none"; document.body.appendChild(host);
     try {
       const { PDFDocument } = PDFLib; const pdf = await PDFDocument.create();
       pdf.setTitle(S.clinico?`Atendimento clínico ${S.animal}`:`Ficha de doação ${S.numero} ${S.animal}`); pdf.setAuthor(S.ass ? S.ass.nome : "CVH"); pdf.setCreator("Erívia Banco de Sangue Veterinário");
-      const jpgDe = async (cv) => pdf.embedJpg(await (await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.92))).arrayBuffer());
+      const jpgDe = async (cv) => { const bl = await prazo(new Promise((r) => cv.toBlob(r, "image/jpeg", 0.92)), 30000, "imagem da página"); if (!bl) throw new Error("O aparelho não conseguiu montar a imagem da página (" + cv.width + " × " + cv.height + ")."); return pdf.embedJpg(await bl.arrayBuffer()); };
       if (tipo === "mob") {
         host.innerHTML = mobileHTML(); await imgsProntas(host);
-        const cv = await capturar(host.firstElementChild, 3), jpg = await jpgDe(cv);
+        const cv = await prazo(capturar(host.firstElementChild, 3), 60000, "versão celular"), jpg = await jpgDe(cv);
         const w = 430 * 0.75, h = w * cv.height / cv.width; pdf.addPage([w, h]).drawImage(jpg, { x: 0, y: 0, width: w, height: h });
       } else {
         host.innerHTML = paginasHTML(tipo !== "imp").join(""); await imgsProntas(host);
-        for (const pg of $$(".pg", host)) { const jpg = await jpgDe(await capturar(pg, 3)); pdf.addPage([595.28, 841.89]).drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+        let np = 0; for (const pg of $$(".pg", host)) { np++; const jpg = await jpgDe(await prazo(capturar(pg, 3), 60000, "página " + np + " do A4")); pdf.addPage([595.28, 841.89]).drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
       }
       try { const { PDFName, PDFHexString } = PDFLib; const { lidos, duvidas, ...dados } = S; pdf.getInfoDict().set(PDFName.of("CVHFicha"), PDFHexString.fromText(JSON.stringify({ v: 1, dados }))); } catch (e) {}
       return new Uint8Array(await pdf.save());
