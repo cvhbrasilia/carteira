@@ -931,15 +931,19 @@ function compDe(cli, nome) {
   const c = compTexto(cli); if (c) return c;
   const f = String(nome || "").toUpperCase(); if (/^CH-S-SG/.test(f)) return "CHS";
   const m = f.match(/^(PFC|PIC|PC|CP|CRIO|CHD|CH|ST)[^A-Z]/); if (m) return m[1];
+  // nomes da DEA+ (Patrícia, 16/12/2026): PL = PFC; BOLSA = CH; CHF = CH felino (nos antigos pode ser CH filtrado: cão vira CHD)
+  if (/^PL[_ -]/.test(f)) return "PFC";
+  if (/^BOLSA[_ -]/.test(f)) return "CH";
+  if (/^CHF[_ -]/.test(f)) { const b = (f.match(/^CHF[_ -](\d{5,8})/) || [])[1], d = b && typeof doacaoDe === "function" ? doacaoDe(b) : null; return d && d.especie && !/gat|fel/i.test(d.especie) ? "CHD" : "CH"; }
   const w = f.match(/(PLAQUETAS?|PLASMA FRESCO|PLASMA|SANGUE TOTAL|HEM[AÁ]CIAS|CRIO)/); return w ? compTexto(w[1]) : "";
 }
 function lerProcyte(linhas, nome) {
   const t = linhas.join("\n"), o = { arquivo: nome, hemo: {}, alerta: [] };
-  const cli = t.match(/Cliente:\s*(.+?)(?=\s*\(|\s+Sexo:|\s{2,}|\n|$)/m), pac = t.match(/Nome do paciente:\s*(.+?)(?:\s{2,}|\s+Peso:|\n)/), bol = (pac ? pac[1] : "").match(/(\d{2,5}-\d)/) || String(nome).match(/(\d{2,5}-\d)/);
+  const cli = t.match(/Cliente:\s*(.+?)(?=\s*\(|\s+Sexo:|\s{2,}|\n|$)/m), pac = t.match(/Nome do paciente:\s*(.+?)(?:\s{2,}|\s+Peso:|\n)/), bol = (pac ? pac[1] : "").match(/(\d{2,5}-\d)/) || String(nome).match(/(\d{2,5}-\d)/) || String(nome).toUpperCase().match(/^(?:CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -](\d{5,8})(?=[_ .-]|$)/);   // número da doação da DEA+ sem hífen (1775618)
   const dt = t.match(/ProCyte[^(]*\((\d{1,2}) de (\S+) de (\d{4})\s+(\d{1,2}:\d{2})\)/i);
   o.componente = compDe(cli && cli[1], nome); o.bolsa = bol ? bol[1] : ""; o.pacTxt = pac ? pac[1].trim() : ""; o.cliente = cli ? cli[1] : "";
   // hemograma de bolsa: o campo Cliente traz o hemocomponente (CP, CH, ST, PFC…) ou o paciente se chama "BOLSA nº". Hemograma de doador fica de fora.
-  o.ehBolsa = !!o.bolsa && (!!compDe(o.cliente, "") || /^BOLSA\b/i.test(o.pacTxt));
+  o.ehBolsa = !!o.bolsa && (!!compDe(o.cliente, "") || /^BOLSA\b/i.test(o.pacTxt) || /^(CHF|CHD|CH|CP|PL|PFC|PIC|PC|ST|CRIO|BOLSA)[_ -]\d{5,8}[_ .-]/i.test(String(nome)));
   if (dt) { o.data = dt[3] + "-" + String(MES_N[dt[2].toLowerCase()] || 1).padStart(2, "0") + "-" + dt[1].padStart(2, "0"); o.hora = dt[4]; }
   o.equip = /ProCyte One/i.test(t) ? "ProCyte One" : /ProCyte Dx/i.test(t) ? "ProCyte Dx" : "IDEXX";
   linhas.forEach((l) => { const m = l.match(/^(Eritrócitos|HCT|HGB|MCV|MCH|MCHC|RDW|%RETIC|RETIC|Leucócitos|%NEU|%LYM|%MONO|%EOS|%BASO|NEU|LYM|MONO|EOS|BASO|PLQ|VPM|PDW|PCT)\s+([*<>]?)\s*(-?[\d.,]+|--\.--)/);
