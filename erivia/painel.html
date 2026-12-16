@@ -1502,7 +1502,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216160016">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261216162211">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -2914,7 +2914,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261216160016';
+  var VERSAO = '20261216162211';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -13658,7 +13658,9 @@ async function telaFx(id) {
     // embaixo de todas as abas: o que se consulta o tempo todo (cadastro, dados e arquivos)
     (cardAc || '') + cardOS +
     // excluir o atendimento feito errado: sai de tudo, também dos registros de orçamentos (só o administrador)
-    (pode('admin') && !d.excluido ? '<div class="fx-bts" style="grid-template-columns:1fr;margin:12px 0"><button class="btn sec2" data-acao="fx-at-excluir" data-id="' + esc(d.orcamento || '') + '" data-at="' + esc(a.id) + '">Excluir o atendimento</button></div>' : '') + '</div></main>';
+    // concluído e pago: sem Excluir (só com o estorno do pagamento); o administrador encerra sem o termo de entrega (Plínio, 16/12/2026)
+    (pode('admin') && !['concluido', 'cancelado'].includes(a.etapa) && rm && ['transito', 'entregue', 'recebida', 'concluida'].includes(rm.situacao) ? '<div class="fx-bts" style="grid-template-columns:1fr;margin:12px 0"><button class="btn sec2" data-acao="fx-encerrar-adm">Encerrar sem o termo de entrega</button></div>' : '') +
+    (pode('admin') && !d.excluido && !(pagoOk && (entregueOk || a.etapa === 'concluido') && !((pg.estornos || []).length && pg.valorLiquido != null && +pg.valorLiquido <= 0)) ? '<div class="fx-bts" style="grid-template-columns:1fr;margin:12px 0"><button class="btn sec2" data-acao="fx-at-excluir" data-id="' + esc(d.orcamento || '') + '" data-at="' + esc(a.id) + '">Excluir o atendimento</button></div>' : '') + '</div></main>';
   // termos e vistorias da câmara assinados antes de irem sozinhos para os arquivos: a página de cada um abre escondida e guarda o PDF
   if (CR) { const T0 = CR.termo || {}, VV0 = CD.vistorias || {}, F0 = E.fxDocsCam = E.fxDocsCam || {}, abrirOculto = (k, u) => { if (F0[k]) return; F0[k] = 1; const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:-5000px;top:0;width:430px;height:900px;border:0'; f.src = u; document.body.appendChild(f); setTimeout(() => { f.remove(); if (E.fxAt === id && E.modulo === 'fx') telaFx(id); }, 30000); };
     [['vet', 'vet'], ['responsavel', 'resp']].forEach(([k, pp]) => { const x = T0[k]; if (T0.token && x && x.em && !(x.pdf && x.pdf.a4) && !(k === 'vet' && x.contrato)) abrirOculto('t' + CR.id + k, 'termo-camara.html?tc=' + T0.token + '&p=' + pp); });
@@ -18194,6 +18196,8 @@ const ACOES = {
       if (!(tr.volta || {}).paradaId) { const mt = (tr.ida || {}).motoboy; if (!mt) throw new Error('Agende a busca na Fiorino, no quadro da câmara.'); await api('camTransporte', E.sessao, R.id, 'volta', mt); }
       await api('fxAtEtapa', E.sessao, E.fxAt, { acao: 'camAvisarBusca' }); toast('Motorista avisado. A busca está no app da Fiorino.', 5000); telaFx(E.fxAt); }
     catch (e) { toast(e.message, 7000); b.disabled = false; } },
+  'fx-encerrar-adm': async b => { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Encerrar mesmo, sem o termo?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Encerrar sem o termo de entrega'; } }, 5000); return; }
+    b.disabled = true; try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: 'encerrarAdm' }); E.txEst = null; toast('Atendimento encerrado sem o termo de entrega.', 5000); telaFx(E.fxAt); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fx-etapa': async b => { const v = b.dataset.v; if (Date.now() - (E.fxEtapaT || 0) < 900) return; E.fxEtapaT = Date.now();
     if (v === 'entregue' && !confirm('A bolsa chegou à clínica? O atendimento continua aberto e só será encerrado depois de confirmar que a bolsa foi transfundida.')) return;
     if (v === 'concluir' && !confirm('A bolsa foi transfundida? O atendimento será encerrado, sai da lista de atendimentos abertos e continua no módulo Transfusão.')) return; b.disabled = true;
