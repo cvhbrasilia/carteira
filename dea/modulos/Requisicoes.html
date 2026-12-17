@@ -460,6 +460,8 @@ const foraTecsa = (data, aid) => ((estado.tecsa || {})[data] || {})[aid] === "na
 const vaiSemColeta = (lab, data, aid) => { const v = ((estado[lab] || {})[data] || {})[aid]; return !!v && v !== "nao"; };
 const contaNoLab = (d, lab) => !d.nc || vaiSemColeta(lab, d.data, d.animalId);
 const nForaDia = (data) => DOACOES.filter((d) => d.data === data && !d.nc && foraCitopet(data, d.animalId)).length;
+// animal marcado "vai" sem doação no dia (coleta de exames da agenda, Plínio 17/12/2026): entra também na requisição do dia
+const vaiSemDoacao = (lab, data) => Object.keys((estado[lab] || {})[data] || {}).filter((aid) => vaiSemColeta(lab, data, aid) && !DOACOES.some((d) => d.data === data && d.animalId === aid)).map((aid) => animalDe(aid)).filter(Boolean);
 const doacoesDoDia = (data) => DOACOES.filter((d) => d.data === data && contaNoLab(d, "citopet") && !foraCitopet(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
 // ---------- estado ----------
@@ -471,7 +473,8 @@ function novaReq(o) {
 // protocolo do TECSA do dia: todas as coletas do dia (com ou sem Citopet), com a etiqueta e uma observação por coleta
 function tecsaDoDia(data) {
   const salva = estado.lista.find((r) => r.origem === "tecsa:" + data);
-  const animais = DOACOES.filter((d) => d.data === data && contaNoLab(d, "tecsa") && !foraTecsa(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean);
+  const animais = DOACOES.filter((d) => d.data === data && contaNoLab(d, "tecsa") && !foraTecsa(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean)
+    .concat(vaiSemDoacao("tecsa", data).map((an) => Object.assign(cabAnimal(an, data, ""), { etq: "", obs: "" })));
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId));
@@ -482,7 +485,8 @@ function tecsaDoDia(data) {
 }
 function reqDoDia(data) {
   const salva = estado.lista.find((r) => r.origem === "doacao:" + data);
-  const animais = doacoesDoDia(data).map((d) => { const an = animalDe(d.animalId); return an ? cabAnimal(an, data, d.numero) : null; }).filter(Boolean);
+  const animais = doacoesDoDia(data).map((d) => { const an = animalDe(d.animalId); return an ? cabAnimal(an, data, d.numero) : null; }).filter(Boolean)
+    .concat(vaiSemDoacao("citopet", data).map((an) => cabAnimal(an, data, "")));
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
     r.animais = r.animais.filter((a) => !foraCitopet(data, a.animalId));
