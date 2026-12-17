@@ -61,7 +61,7 @@ window.CVH_MARCA = "DEA+";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261217102030';
+  var VERSAO = '20261217102247';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -632,12 +632,13 @@ window.CVH_MARCA = "DEA+";
   const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
   // o que falta responder (no link do responsável tudo é obrigatório)
   function faltam(R, c) {
-    R = R || {}; const L = [];
-    visiveis(c, R).forEach((p) => arvore(p, R, 0, (q, n) => { const t = n ? val(p.t, c) + ' ' + val(q.t, c) : val(q.t, c);
+    R = R || {}; const L = [], ks = [];
+    visiveis(c, R).forEach((p) => arvore(p, R, 0, (q, n) => { const t = n ? val(p.t, c) + ' ' + val(q.t, c) : val(q.t, c), n0 = L.length;
       if (vazio(R[q.k])) L.push(t); else if (q.tipo === 'num' && !(parseFloat(String(R[q.k]).replace(',', '.')) > 0)) L.push(t + ' (só o número)');
       else if (q.tipo === 'data' && (!/^\d{4}-\d{2}-\d{2}$/.test(R[q.k]) || R[q.k] > hojeIso())) L.push(t + ' (confira a data)');
-      else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(t + ' Escolha a foto ou o PDF do exame.'); }));
-    return L;
+      else if (q.arq && R[q.k] === ENVIAR && !arqs(R).length) L.push(t + ' Escolha a foto ou o PDF do exame.');
+      if (L.length > n0) ks.push(q.k); }));
+    L.ks = ks; return L;
   }
   const txt = (q, R) => { const v = R[q.k]; if (vazio(v)) return ''; if (q.tipo === 'snn' || q.tipo === 'sn') return ({ sim: 'Sim', nao: 'Não', ns: NS })[v] || v; if (q.tipo === 'num') return v + (q.un ? ' ' + q.un : ''); if (q.tipo === 'data') return brd(v); if (q.arq && v === ENVIAR) return arqs(R).length + (arqs(R).length === 1 ? ' arquivo enviado' : ' arquivos enviados'); return (Array.isArray(v) ? v.join(', ') : v) + (R[q.k + '_outro'] ? ' (' + R[q.k + '_outro'] + ')' : ''); };
   // para mostrar no painel: seção, pergunta e resposta (com o detalhe junto)
@@ -650,7 +651,7 @@ window.CVH_MARCA = "DEA+";
   function avaliar(R, c) {
     R = R || {}; return visiveis(c, R).filter((p) => p.seguranca && R[p.k] === 'ns').map((p) => val(p.t, c).replace(/\?$/, '') + ': não sabe informar' + (R[p.k + '_motivo'] ? ' (' + R[p.k + '_motivo'] + ')' : ''));
   }
-  const CSS = '.q-cx .q-p{margin:0 0 14px}.q-cx .q-p:last-child{margin-bottom:0}.q-t{font-weight:700;color:#7E287F;font-size:15px;margin:0 0 6px}.q-ex{font-size:13px;color:#6B526A;margin:-2px 0 8px;line-height:1.4}' +
+  const CSS = '.q-falta{outline:2.5px solid #7E287F;outline-offset:5px;border-radius:8px;background:rgba(126,40,127,.05)}.q-falta-msg{margin:0 0 8px !important;font-size:15px}.q-cx .q-p{margin:0 0 14px}.q-cx .q-p:last-child{margin-bottom:0}.q-t{font-weight:700;color:#7E287F;font-size:15px;margin:0 0 6px}.q-ex{font-size:13px;color:#6B526A;margin:-2px 0 8px;line-height:1.4}' +
     '.q-sub{margin:-4px 0 14px 12px;padding-left:10px;border-left:2px solid #BFB6AD}.q-sub .q-t{font-size:14px;color:#6B526A}' +
     '.q-op{display:grid;gap:8px}.q-op.q3{grid-template-columns:repeat(3,minmax(0,1fr))}.q-op.q2{grid-template-columns:repeat(2,minmax(0,1fr))}.q-op.q2>button:last-child:nth-child(odd){grid-column:1/-1}' +
     '.q-op button{border:1.5px solid #BFB6AD;background:#F3F0EC;color:#7E287F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
@@ -672,7 +673,17 @@ window.CVH_MARCA = "DEA+";
     raiz.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-qx]'); if (!b) return; const r = R(); const L = arqs(r).slice(); L.splice(+b.dataset.qx, 1); r.exames_arqs = L; depois(); });
   }
   function estilo() { if (document.getElementById('q-css')) return; const s = document.createElement('style'); s.id = 'q-css'; s.textContent = CSS; document.head.appendChild(s); }
-  window.CVH_QUEST = { html, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
+  // quando falta algo, a tela vai direto para o lugar (Plínio, 17/12/2026): destaca o campo e escreve o que falta logo acima
+  function levar(alvo, msg) {
+    document.querySelectorAll('.q-falta').forEach((e) => e.classList.remove('q-falta')); document.querySelectorAll('.q-falta-msg').forEach((e) => e.remove());
+    let el = typeof alvo === 'string' ? document.querySelector(alvo) : alvo; if (!el) return false;
+    const bloco = el.closest('.q-p') || el.closest('.opc') || el; bloco.classList.add('q-falta');
+    if (msg) { const m = document.createElement('p'); m.className = 'erro q-falta-msg'; m.textContent = msg; bloco.parentNode.insertBefore(m, bloco); }
+    (bloco.previousElementSibling && bloco.previousElementSibling.tagName === 'LABEL' ? bloco.previousElementSibling : bloco).scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { try { el.focus({ preventScroll: true }); } catch (_) {} }
+    return true;
+  }
+  window.CVH_QUEST = { levar, html, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
@@ -1951,7 +1962,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de responsabilidade · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261217102030">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de responsabilidade · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261217102247">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo de responsabilidade · DEA+</title>
 <style>
