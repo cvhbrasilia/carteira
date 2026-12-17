@@ -1919,7 +1919,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261217210314">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261217210946">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3339,7 +3339,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261217210314';
+  var VERSAO = '20261217210946';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -8923,13 +8923,15 @@ function finPdfItens(tx) {
   }
   return out;
 }
+const FIN_SIS = Object.fromEntries([['CH100', 'Concentrado de hemácias canino (bolsa menor)'], ['CH250', 'Concentrado de hemácias canino (bolsa maior)'], ['CHF', 'Concentrado de hemácias felino'], ['CP', 'Concentrado de plaquetas'], ['PFC', 'Plasma fresco congelado canino'], ['PFCF', 'Plasma fresco congelado felino'], ['CRIO', 'Crioprecipitado'], ['TIP', 'Tipagem sanguínea'], ['PROVA', 'Prova de compatibilidade'], ['COOMBS', 'Teste de Coombs canino'], ['EQUIPO', 'Equipo de transfusão'], ['ALIQ', 'Taxa de aliquotagem'], ['LEUCO', 'Taxa de leucorredução']].map(([k, n]) => [k, { nome: n, valor: 0, sis: true }]));
 function finPdfLigar(nome, T) {
   const sa = x => semAc(String(x || '')).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), PAL = x => sa(x).split(' ').filter(w => w.length > 1 && !['de', 'da', 'do', 'das', 'dos', 'com', 'sem', 'por', 'para', 'ate', 'ml', 'e', 'a', 'o', 'taxa'].includes(w));
   const a = PAL(nome), na = sa(nome), num = x => (sa(x).match(/\d+/g) || []).join(' '), fel = x => /felin|gat/.test(sa(x));
   let best = null, bs = 0;
   for (const [cod, it] of Object.entries(T || {})) { const b = PAL(it.nome); if (!a.length || !b.length) continue;
-    const comum = a.filter(w => b.includes(w) || b.some(z => z.length > 4 && w.length > 4 && (z.startsWith(w.slice(0, 5)) || w.startsWith(z.slice(0, 5))))).length;
-    let sc = comum / Math.max(a.length, b.length); if (fel(nome) !== fel(it.nome)) sc -= 0.4; if (num(nome) && num(it.nome) && num(nome) !== num(it.nome)) sc -= 0.3; if (na === sa(it.nome)) sc = 2;
+    const comum = a.filter(w => b.includes(w) || b.some(z => z.length > 5 && w.length > 5 && (z.startsWith(w.slice(0, 6)) || w.startsWith(z.slice(0, 6))))).length;
+    // metade pelo quanto do nome do sistema aparece no PDF, metade pelo quanto do nome do PDF aparece no sistema (nome do PDF costuma ser mais longo)
+    let sc = comum ? comum / b.length * 0.5 + comum / a.length * 0.5 : 0; if (fel(nome) !== fel(it.nome)) sc -= 0.4; if (num(nome) && num(it.nome) && num(nome) !== num(it.nome)) sc -= 0.3; if (na === sa(it.nome)) sc = 2;
     if (sc > bs) { bs = sc; best = cod; } }
   return bs >= 0.5 ? best : '';
 }
@@ -8959,7 +8961,9 @@ async function finImportarPdf(f) {
     if (img) tx = await textoDaImagem([f], st); else if (tx.trim().length < 40) { if (st) st.textContent = 'O PDF é uma imagem. Lendo o texto da figura…'; tx = await textoDaImagem(await paginasComoImagem(u8, 6), st); }
   } catch (e) { if (st) st.textContent = 'Não consegui ler o arquivo (' + (e.message || e) + ').'; return; }
   const I = finPdfItens(tx); if (!I.length) { if (st) st.textContent = 'Não achei itens com valor em reais neste arquivo. Se for foto, tire com a tabela reta, bem iluminada e sem cortar as bordas, ou digite os valores em Montar a tabela.'; return; }
-  const V = finTabelaVigente(finHoje()) || { itens: {} }, T = V.itens || {}, usados = new Set();
+  // os itens que o orçamento procura pelo código (bolsas, tipagem, prova, Coombs, equipo...) entram na lista para ligar, mesmo sem tabela anterior
+  // (DEA+, 17/12/2026: sem isso, a tabela importada ficava com códigos tirados do nome e o orçamento saía zerado)
+  const V = finTabelaVigente(finHoje()) || { itens: {} }, T = Object.assign({}, FIN_SIS, V.itens || {}), usados = new Set();
   E.ftp = { vig, nome: f.name || 'tabela.pdf', linhas: I.map(x => { let cod = finPdfLigar(x.nome, T); if (cod && usados.has(cod)) cod = ''; if (cod) usados.add(cod); return Object.assign({}, x, { cod, usar: true }); }), base: T };
   finPdfTela();
 }
@@ -8968,7 +8972,7 @@ document.addEventListener('change', e => { if (e.target && e.target.id === 'ftpA
 document.addEventListener('dragover', e => { const d = e.target.closest && e.target.closest('.ftp-drop'); if (d) { e.preventDefault(); d.classList.add('on'); } });
 document.addEventListener('drop', e => { const d = e.target.closest && e.target.closest('.ftp-drop'); if (d) { e.preventDefault(); d.classList.remove('on'); finImportarPdf((e.dataTransfer.files || [])[0]); } });
 function finPdfTela() {
-  const X = E.ftp, T = X.base, cods = Object.entries(T).sort((a, b) => String(a[1].nome).localeCompare(String(b[1].nome), 'pt-BR')), usados = new Set(X.linhas.filter(l => l.usar && l.cod).map(l => l.cod)), fora = cods.filter(([k]) => !usados.has(k));
+  const X = E.ftp, T = X.base, cods = Object.entries(T).sort((a, b) => String(a[1].nome).localeCompare(String(b[1].nome), 'pt-BR')), usados = new Set(X.linhas.filter(l => l.usar && l.cod).map(l => l.cod)), fora = cods.filter(([k, x]) => !usados.has(k) && !x.sis);
   X.manter = X.manter || {};
   const opc = l => '<option value="">Item novo</option>' + cods.map(([k, it]) => '<option value="' + esc(k) + '"' + (l.cod === k ? ' selected' : '') + '>' + esc(it.nome) + '</option>').join('');
   raiz.innerHTML = '<main class="tela tela-media"><div class="tela-c"><div class="barra" style="padding:0"><button class="pill" data-acao="fin-aba" data-v="tabela">‹ Tabela de preços</button></div>' +
@@ -8983,7 +8987,9 @@ function finPdfTela() {
   $('#ftpSalvar').onclick = ev => salvando(ev.currentTarget, async () => { ler();
     const it = {}, dup = {}, cod0 = n => { let c = semAc(n).toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 16) || 'ITEM', k = c, j = 2; while (it[k] || T[k]) k = c.slice(0, 14) + j++; return k; };
     for (const l of X.linhas) { if (!l.usar || !(l.valor >= 0) || !l.nome) continue; if (l.cod) { if (dup[l.cod]) throw new Error('"' + T[l.cod].nome + '" está ligado a dois itens do PDF. Escolha Item novo num deles.'); dup[l.cod] = 1; it[l.cod] = { nome: l.nome, valor: l.valor, grupo: T[l.cod].grupo || l.grupo || 'Outros' }; } else it[cod0(l.nome)] = { nome: l.nome, valor: l.valor, grupo: l.grupo || 'Outros' }; }
-    for (const [k, x] of Object.entries(T)) if (!it[k] && X.manter[k] !== false) it[k] = { nome: x.nome, valor: x.valor, grupo: x.grupo || 'Outros' };
+    for (const [k, x] of Object.entries(T)) if (!it[k] && !x.sis && X.manter[k] !== false) it[k] = { nome: x.nome, valor: x.valor, grupo: x.grupo || 'Outros' };
+    // um preço só de concentrado de hemácias canino vale para a bolsa menor e a maior
+    for (const [a, b] of [['CH250', 'CH100'], ['CH100', 'CH250']]) if (it[a] && !it[b]) it[b] = Object.assign({}, it[a]);
     if (!Object.keys(it).length) throw new Error('Nenhum item marcado.');
     await api('finTabelaSalvar', E.sessao, { vigencia: X.vig, itens: it }); E.ftp = null; toast('Tabela salva. Vale a partir de ' + br(X.vig) + '.', 6000); await telaFin('tabela'); });
 }
