@@ -889,7 +889,10 @@ function fwApagarRascunho() { try { localStorage.removeItem("cvh_fw"); } catch (
 function fwAbrir(maeId, at) {
   const r = fwRascunho();
   if (r && (!maeId || r.mae === maeId)) { S.fw = { passo: r.passo || 2, mae: r.mae, transf: r.transf || null, at: (at && at.atendimento ? at : r.at) || null, aliq: r.aliq || null, campos: r.campos || {}, retomado: true }; return fwPintar(); }
-  S.fw = { passo: maeId ? 2 : 1, mae: maeId || null, transf: null, at: at && at.atendimento ? at : null, campos: {} }; fwAliqRetomar(S.fw); fwPintar(); }
+  S.fw = { passo: maeId ? 2 : 1, mae: maeId || null, transf: null, at: at && at.atendimento ? at : null, campos: {} }; fwAliqRetomar(S.fw);
+  // orçamento com alicotagem (taxa de aliquotagem ou suspeita de AHIM): o fracionamento já começa nas alíquotas, pela leitura do kit (Plínio, 17/12/2026)
+  if (maeId && !S.fw.aliq && S.fw.at && S.fw.at.aliq && +S.fw.at.aliq.n >= 2) { S.fw.aliq = { n: Math.round(+S.fw.at.aliq.n), ids: [] }; S.fw.passo = 3; }
+  fwPintar(); if (S.fw.passo === 3 && !(S.fw.transf && S.fw.transf.codigo) && matchMedia("(pointer: coarse)").matches) fwAcao("fwLer", "transf"); }
 function fwPintar() {
   const F = S.fw; if (!F) return; const u = F.mae ? S.uni.find((x) => x.id === F.mae) : null;
   const cab = u ? '<div class="lin" style="margin-bottom:10px"><div class="t"><b>' + esc(u.id) + seloTipo(doadorDe(u)) + "</b><small>" + esc([(doadorDe(u) || {}).nome, seloTipo(doadorDe(u)) ? "" : tipoTxt(doadorDe(u)), u.volume_ml != null ? fmt(u.volume_ml) + " mL" : "", "validade " + br(String(u.validade || "").slice(0, 10))].filter(Boolean).join(" · ")) + "</small></div></div>" : "";
@@ -902,6 +905,9 @@ function fwPintar() {
   else if (F.passo === 4 && F.aliq) h += cab + (F.transf ? '<p class="nota">Bolsa de transferência <b>' + esc(F.transf.codigo) + "</b> · segmento <b>" + esc(F.transf.segmento) + "</b></p>" : "") + fwAliqHtml(u);
   else if (F.passo === 4) { const c = u.componente;
     h += cab + (F.transf ? '<p class="nota">Bolsa de transferência <b>' + esc(F.transf.codigo) + "</b> · segmento <b>" + esc(F.transf.segmento) + "</b></p>" : "") +
+      // alicotagem também daqui (Plínio, 17/12/2026: "cadê as opções de fazer as alíquotas"), sem voltar ao começo; o kit lido vale para todas as bolsinhas
+      '<div class="cx" style="margin:0 0 12px"><h3>Fazer em alíquotas</h3><p class="nota">Dividir esta bolsa em várias bolsinhas para o mesmo paciente' + (F.at ? ", todas reservadas para o atendimento" : "") + '. O que sobrar na bolsa mãe volta ao estoque.</p>' + (F.at && F.at.aliq ? '<p class="nota"><b>HemoCalculadora (suspeita de AHIM): ' + F.at.aliq.n + " alíquotas de " + F.at.aliq.ml + " mL.</b></p>" : "") +
+      '<label>Quantas bolsinhas</label><input type="text" inputmode="numeric" id="fwAliqN" value="' + (F.at && F.at.aliq ? F.at.aliq.n : 2) + '"><div class="acoes-form" style="margin-top:8px"><button class="btn sec" data-a="fwAliqAqui">Fazer as alíquotas</button></div></div>' +
       // pesagem em passos numerados, uma coisa de cada vez (Plínio, 09/12/2026)
       '<div class="fw-p"><h3><span>1</span> Pese a bolsa mãe</h3><label>Modelo da bolsa mãe</label><select id="fwTM">' + optBolsas(c, c === "CH" ? "ch-final" : "satelite") + "</select>" + campoPeso("fwPI", "Peso da bolsa mãe agora (g)", u.peso_g != null ? "último registro " + fmt(u.peso_g, 1) + " g" : "g") + '<p class="fw-res" id="fwPIv"></p></div>' +
       (F.aliq ? '<div class="fw-p"><h3><span>2</span> Quanto vai na bolsinha ' + (F.aliq.ids.length + 1) + " de " + F.aliq.n + '</h3><label>Volume desta bolsinha (mL)</label><input type="text" inputmode="decimal" id="fwA" value=""><p class="fw-res" id="fwQuem"></p></div>'
@@ -1027,6 +1033,7 @@ async function fwAcao(a, v) {
   // bolsa de transferência: no celular a câmera abre sozinha para ler o código de barras; depois só o segmento é digitado
   if (a === "fwTransf") { if (v === "sim") { F.passo = 3; fwPintar(); if (!(F.transf && F.transf.codigo) && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; } F.transf = null; F.passo = 4; return fwPintar(); }
   if (a === "fwAliq") { const n = Math.round(num(($("#fwAliqN") || {}).value)); if (!(n >= 2 && n <= 12)) return toast("Escreva quantas bolsinhas (de 2 a 12)."); F.aliq = { n, ids: [] }; F.passo = 3; fwPintar(); if (!(F.transf && F.transf.codigo) && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; }
+  if (a === "fwAliqAqui") { const n = Math.round(num(($("#fwAliqN") || {}).value)); if (!(n >= 2 && n <= 12)) return toast("Escreva quantas bolsinhas (de 2 a 12)."); F.aliq = { n, ids: [] }; F.passo = F.transf && F.transf.codigo ? 4 : 3; fwPintar(); if (F.passo === 3 && matchMedia("(pointer: coarse)").matches) return fwAcao("fwLer", "transf"); return; }
   if (a === "fwAliqSair") { F.aliq = null; fwAliqGuardar(F); F.passo = 2; return fwPintar(); }
   if (a === "fwTOk") { const cod = fwTransfCod(($("#fwTCod") || {}).value), seg = fwSegValor();
     if (!cod) return toast("Leia o código de barras da bolsa de transferência."); if (!seg) return toast("Digite o número do segmento.");
