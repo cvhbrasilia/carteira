@@ -2155,9 +2155,13 @@ function avisoHtEtq(ids) {
 }
 // abas das etiquetas da bolsa liberada: reserva e rotulagem (e a da bolsa mãe ou da fração, quando fracionada), para reimprimir sem procurar no estoque (Plínio, 09/12/2026)
 function etqAbasHtml(u) {
-  if (!u || !["reservada", "retirada", "utilizada", "transito"].includes(u.situacao)) return "";
-  const rel = [u.mae_id ? S.uni.find((x) => x.id === u.mae_id) : null].concat(S.uni.filter((x) => x.mae_id && (x.mae_id === u.id || (u.mae_id && x.mae_id === u.mae_id)) && x.id !== u.id)).filter(Boolean);
-  const abas = [["res", "Reserva"], [u.id, "Rotulagem " + u.id]].concat(rel.map((x) => [x.id, "Rotulagem " + x.id]));
+  if (!u) return "";
+  // a mãe e todas as frações e alíquotas da mesma bolsa, em qualquer situação (Plínio, 17/12/2026: depois de atualizar o app só aparecia a bolsa mãe)
+  let raiz = u; for (let k = 0; k < 4 && raiz.mae_id; k++) { const m = S.uni.find((x) => x.id === raiz.mae_id); if (!m) break; raiz = m; }
+  const fam = [raiz].concat(S.uni.filter((x) => x.id !== raiz.id && (x.mae_id === raiz.id || S.uni.some((y) => y.id === x.mae_id && y.mae_id === raiz.id)))).sort((a, b) => a === raiz ? -1 : b === raiz ? 1 : a.id.localeCompare(b.id, "pt", { numeric: true }));
+  const comRes = ["reservada", "retirada", "utilizada", "transito"].includes(u.situacao);
+  if (fam.length < 2 && !comRes) return "";
+  const abas = (comRes ? [["res", "Reserva"]] : []).concat(fam.map((x) => [x.id, x === raiz ? (fam.length > 1 ? "Bolsa mãe " + x.id : "Rotulagem " + x.id) : x.id]));
   return '<div class="etq-abas">' + abas.map(([k, t]) => '<button type="button" class="etq-aba' + (S.etqAbaOn === k ? " on" : "") + '" data-a="etqAba" data-v="' + esc(k) + '">' + esc(t) + "</button>").join("") + "</div>";
 }
 // fixo: formato único, sem os botões de formato (Plínio, 11/12/2026: no fracionamento a etiqueta da bolsa só sai na Zebra grande)
