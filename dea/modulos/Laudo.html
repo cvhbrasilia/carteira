@@ -5282,6 +5282,40 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
     });
     return h + (sec ? '</div>' : '');
   }
+  // vários doadores juntos (Plínio, 17/12/2026): cada pergunta uma vez só, com a resposta para todos e, embaixo, o nome de cada animal
+  // para mudar só a dele; as continuações (data, qual) aparecem só para quem respondeu Sim, com o nome do animal
+  // A: [{ id, R, c, nome }]; abertos: { chave: id } do animal com a resposta própria aberta
+  const visTem = (a, p) => visiveis(a.c, a.R).some((x) => x.k === p.k);
+  function opsHtml(q, c, on, an, m) {
+    if (q.tipo === 'sn' || q.tipo === 'snn') return '<div class="q-op ' + (q.tipo === 'sn' ? 'q2' : 'q3') + '">' + (q.tipo === 'sn' ? SN : SNN).map(([k, t]) => '<button type="button" data-an="' + an + '" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (on(k) ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    return '<div class="q-op q2">' + ops(q, c).map((o) => '<button type="button" data-an="' + an + '" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + (on(o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + '<span>' + esc(o) + '</span></button>').join('') + '</div>';
+  }
+  function htmlMulti(A, abertos) {
+    abertos = abertos || {}; let h = '', sec = '';
+    P.forEach((p) => {
+      const V = A.filter((a) => visTem(a, p)); if (!V.length) return;
+      if (p.s !== sec) { h += (sec ? '</div>' : '') + '<div class="cx q-cx"><h2>' + esc(p.s) + '</h2>'; sec = p.s; }
+      const c0 = V[0].c, ex = val(p.ex, c0), m = p.tipo === 'multi', tem = (a, v) => m ? (Array.isArray(a.R[p.k]) && a.R[p.k].includes(v)) : a.R[p.k] === v;
+      h += '<div class="q-p q-multi" data-q="' + p.k + '" data-qtop="' + p.k + '"><div class="q-t">' + esc(val(p.t, c0)) + '</div>' + (ex ? '<div class="q-ex">' + esc(ex) + '</div>' : '') +
+        (V.length > 1 ? '<div class="q-todos">Para todos</div>' : '') + opsHtml(p, c0, (v) => V.every((a) => tem(a, v)), 'todos', m);
+      if (V.length > 1) {
+        const ab = V.find((a) => String(a.id) === String(abertos[p.k]));
+        h += '<div class="q-chips-t">Algum é diferente? Toque no nome para mudar só a resposta dele.</div><div class="q-chips">' + V.map((a) => { const r = txt(p, a.R), dif = V.some((b) => JSON.stringify(b.R[p.k] || '') !== JSON.stringify(a.R[p.k] || ''));
+          return '<button type="button" class="q-chip' + (ab === a ? ' on' : '') + (dif ? ' dif' : '') + '" data-qchip="' + p.k + '" data-anid="' + a.id + '"><b>' + esc(a.nome) + '</b><span>' + esc(r || 'Sem resposta') + '</span></button>'; }).join('') + '</div>';
+        if (ab) h += '<div class="q-uma" data-an="' + ab.id + '"><div class="q-an-nome">Só para ' + esc(ab.nome) + '</div>' + opsHtml(p, ab.c, (v) => tem(ab, v), ab.id, m) + '</div>';
+      }
+      V.forEach((a) => { const S = subs(p, a.R); if (!S.length) return; let x = ''; S.forEach((q) => arvore(q, a.R, 1, (qq) => { x += bloco(qq, a.c, a.R, true); }));
+        h += '<div class="q-sub-an" data-an="' + a.id + '">' + (V.length > 1 ? '<div class="q-an-nome">' + esc(a.nome) + '</div>' : '') + x.replace(/data-qk="/g, 'data-an="' + a.id + '" data-qk="') + '</div>'; });
+      h += '</div>';
+    });
+    return h + (sec ? '</div>' : '');
+  }
+  // resposta para todos: um toque vale para todos os animais em que a pergunta aparece (de novo no que todos já têm, desmarca de todos)
+  function tocarTodos(A, k, v, multi) {
+    const p = P.find((x) => x.k === k); if (!p) return; const V = A.filter((a) => visTem(a, p)); if (!V.length) return;
+    const tem = (a) => multi ? (Array.isArray(a.R[k]) && a.R[k].includes(v)) : a.R[k] === v, todos = V.every(tem);
+    V.forEach((a) => { if (todos ? tem(a) : !tem(a)) tocar(a.R, k, v, multi, a.c); });
+  }
   // toque: grava a resposta (multi: "Não sei informar" e as negativas desmarcam as outras e são desmarcadas por elas)
   function tocar(R, k, v, multi, c) {
     if (!multi) { R[k] = R[k] === v ? '' : v; limpar(R, c); return; }
@@ -5324,6 +5358,9 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
     '.q-op button{border:1.5px solid #BFB6AD;background:#F3F0EC;color:#7E287F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #BFB6AD;border-radius:4px;background:#fff}.q-op button.on{background:#7E287F;border-color:#7E287F;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #7E287F}' +
     '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-num{display:flex;align-items:center;gap:8px}.q-num input{max-width:140px}.q-num span{font-weight:700;color:#7E287F}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #BFB6AD;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#7E287F;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-todos{font-size:12.5px;font-weight:700;color:#6B526A;margin:2px 0 6px;text-transform:uppercase;letter-spacing:.04em}.q-chips-t{font-size:13.5px;color:#6B526A;margin:12px 0 6px}.q-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.q-chips>.q-chip:last-child:nth-child(odd){grid-column:1/-1}' +
+    '.q-chip{border:1.5px solid #DFD6CB;background:#fff;border-radius:12px;padding:8px 10px;font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0}.q-chip b{font-size:14px;color:#7E287F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-chip span{font-size:12.5px;color:#6B526A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-chip.dif{border-color:#BFB6AD;background:#F5F2EE}.q-chip.on{border-color:#7E287F;box-shadow:0 0 0 2px rgba(126,40,127,.2)}' +
+    '.q-uma{margin:10px 0 0;padding:10px;border:1.5px solid #7E287F;border-radius:12px;background:#FBFAF8}.q-an-nome{font-weight:800;color:#7E287F;font-size:14.5px;margin:0 0 8px}.q-sub-an{margin:12px 0 0 6px;padding:8px 0 0 10px;border-left:3px solid #BFB6AD}.q-sub-an .q-sub{margin-left:0;padding-left:0;border-left:0}' +
     '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #BFB6AD;border-radius:12px;padding:12px;font-weight:700;color:#7E287F;background:#fff;cursor:pointer;text-align:center}';
   // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
   function lerArq(f) {
@@ -5350,7 +5387,7 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { try { el.focus({ preventScroll: true }); } catch (_) {} }
     return true;
   }
-  window.CVH_QUEST = { levar, html, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
+  window.CVH_QUEST = { levar, html, htmlMulti, tocarTodos, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
