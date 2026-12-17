@@ -60,7 +60,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261217185151';
+  var VERSAO = '20261217185908';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -623,6 +623,40 @@
     });
     return h + (sec ? '</div>' : '');
   }
+  // vários doadores juntos (Plínio, 17/12/2026): cada pergunta uma vez só, com a resposta para todos e, embaixo, o nome de cada animal
+  // para mudar só a dele; as continuações (data, qual) aparecem só para quem respondeu Sim, com o nome do animal
+  // A: [{ id, R, c, nome }]; abertos: { chave: id } do animal com a resposta própria aberta
+  const visTem = (a, p) => visiveis(a.c, a.R).some((x) => x.k === p.k);
+  function opsHtml(q, c, on, an, m) {
+    if (q.tipo === 'sn' || q.tipo === 'snn') return '<div class="q-op ' + (q.tipo === 'sn' ? 'q2' : 'q3') + '">' + (q.tipo === 'sn' ? SN : SNN).map(([k, t]) => '<button type="button" data-an="' + an + '" data-qk="' + q.k + '" data-qv="' + k + '" class="' + (on(k) ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    return '<div class="q-op q2">' + ops(q, c).map((o) => '<button type="button" data-an="' + an + '" data-qk="' + q.k + '" data-qv="' + esc(o) + '"' + (m ? ' data-qm="1"' : '') + ' class="' + (on(o) ? 'on' : '') + '">' + (m ? '<i></i>' : '') + '<span>' + esc(o) + '</span></button>').join('') + '</div>';
+  }
+  function htmlMulti(A, abertos) {
+    abertos = abertos || {}; let h = '', sec = '';
+    P.forEach((p) => {
+      const V = A.filter((a) => visTem(a, p)); if (!V.length) return;
+      if (p.s !== sec) { h += (sec ? '</div>' : '') + '<div class="cx q-cx"><h2>' + esc(p.s) + '</h2>'; sec = p.s; }
+      const c0 = V[0].c, ex = val(p.ex, c0), m = p.tipo === 'multi', tem = (a, v) => m ? (Array.isArray(a.R[p.k]) && a.R[p.k].includes(v)) : a.R[p.k] === v;
+      h += '<div class="q-p q-multi" data-q="' + p.k + '" data-qtop="' + p.k + '"><div class="q-t">' + esc(val(p.t, c0)) + '</div>' + (ex ? '<div class="q-ex">' + esc(ex) + '</div>' : '') +
+        (V.length > 1 ? '<div class="q-todos">Para todos</div>' : '') + opsHtml(p, c0, (v) => V.every((a) => tem(a, v)), 'todos', m);
+      if (V.length > 1) {
+        const ab = V.find((a) => String(a.id) === String(abertos[p.k]));
+        h += '<div class="q-chips-t">Algum é diferente? Toque no nome para mudar só a resposta dele.</div><div class="q-chips">' + V.map((a) => { const r = txt(p, a.R), dif = V.some((b) => JSON.stringify(b.R[p.k] || '') !== JSON.stringify(a.R[p.k] || ''));
+          return '<button type="button" class="q-chip' + (ab === a ? ' on' : '') + (dif ? ' dif' : '') + '" data-qchip="' + p.k + '" data-anid="' + a.id + '"><b>' + esc(a.nome) + '</b><span>' + esc(r || 'Sem resposta') + '</span></button>'; }).join('') + '</div>';
+        if (ab) h += '<div class="q-uma" data-an="' + ab.id + '"><div class="q-an-nome">Só para ' + esc(ab.nome) + '</div>' + opsHtml(p, ab.c, (v) => tem(ab, v), ab.id, m) + '</div>';
+      }
+      V.forEach((a) => { const S = subs(p, a.R); if (!S.length) return; let x = ''; S.forEach((q) => arvore(q, a.R, 1, (qq) => { x += bloco(qq, a.c, a.R, true); }));
+        h += '<div class="q-sub-an" data-an="' + a.id + '">' + (V.length > 1 ? '<div class="q-an-nome">' + esc(a.nome) + '</div>' : '') + x.replace(/data-qk="/g, 'data-an="' + a.id + '" data-qk="') + '</div>'; });
+      h += '</div>';
+    });
+    return h + (sec ? '</div>' : '');
+  }
+  // resposta para todos: um toque vale para todos os animais em que a pergunta aparece (de novo no que todos já têm, desmarca de todos)
+  function tocarTodos(A, k, v, multi) {
+    const p = P.find((x) => x.k === k); if (!p) return; const V = A.filter((a) => visTem(a, p)); if (!V.length) return;
+    const tem = (a) => multi ? (Array.isArray(a.R[k]) && a.R[k].includes(v)) : a.R[k] === v, todos = V.every(tem);
+    V.forEach((a) => { if (todos ? tem(a) : !tem(a)) tocar(a.R, k, v, multi, a.c); });
+  }
   // toque: grava a resposta (multi: "Não sei informar" e as negativas desmarcam as outras e são desmarcadas por elas)
   function tocar(R, k, v, multi, c) {
     if (!multi) { R[k] = R[k] === v ? '' : v; limpar(R, c); return; }
@@ -665,6 +699,9 @@
     '.q-op button{border:1.5px solid #C6B098;background:#EEE5DB;color:#5F130F;border-radius:12px;padding:12px 8px;font:inherit;font-size:14.5px;font-weight:700;line-height:1.25;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}' +
     '.q-op button i{flex:none;width:16px;height:16px;border:2px solid #C49A6C;border-radius:4px;background:#fff}.q-op button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}.q-op button.on i{background:#fff;border-color:#fff;box-shadow:inset 0 0 0 3px #A83D3D}' +
     '.q-op button[data-qm]{justify-content:flex-start;text-align:left;padding:12px 10px 12px 12px;gap:10px}.q-op button[data-qm] i{align-self:center}.q-num{display:flex;align-items:center;gap:8px}.q-num input{max-width:140px}.q-num span{font-weight:700;color:#5F130F}.q-outro{margin-top:8px}.q-arqs{margin-top:8px;display:flex;flex-direction:column;gap:6px}.q-arq{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #C6B098;border-radius:10px;padding:8px 10px;font-size:14px}.q-arq span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-arq button{border:0;background:none;color:#A83D3D;font-size:22px;line-height:1;padding:0 4px}' +
+    '.q-todos{font-size:12.5px;font-weight:700;color:#6b5a52;margin:2px 0 6px;text-transform:uppercase;letter-spacing:.04em}.q-chips-t{font-size:13.5px;color:#6b5a52;margin:12px 0 6px}.q-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.q-chips>.q-chip:last-child:nth-child(odd){grid-column:1/-1}' +
+    '.q-chip{border:1.5px solid #E2D6C8;background:#fff;border-radius:12px;padding:8px 10px;font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0}.q-chip b{font-size:14px;color:#5F130F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-chip span{font-size:12.5px;color:#6b5a52;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.q-chip.dif{border-color:#C49A6C;background:#FBF3E8}.q-chip.on{border-color:#A83D3D;box-shadow:0 0 0 2px rgba(168,61,61,.2)}' +
+    '.q-uma{margin:10px 0 0;padding:10px;border:1.5px solid #A83D3D;border-radius:12px;background:#FDF8F6}.q-an-nome{font-weight:800;color:#5F130F;font-size:14.5px;margin:0 0 8px}.q-sub-an{margin:12px 0 0 6px;padding:8px 0 0 10px;border-left:3px solid #C49A6C}.q-sub-an .q-sub{margin-left:0;padding-left:0;border-left:0}' +
     '.q-arqbt{display:flex;align-items:center;justify-content:center;border:1.5px dashed #C49A6C;border-radius:12px;padding:12px;font-weight:700;color:#5F130F;background:#fff;cursor:pointer;text-align:center}';
   // fotos e PDFs dos exames: foto reduzida para até 1600 px (JPEG), PDF até 8 MB; ficam na resposta até o envio
   function lerArq(f) {
@@ -691,7 +728,7 @@
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { try { el.focus({ preventScroll: true }); } catch (_) {} }
     return true;
   }
-  window.CVH_QUEST = { levar, html, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
+  window.CVH_QUEST = { levar, html, htmlMulti, tocarTodos, tocar, faltam, resumo, avaliar, inaptidao, estilo, ligar, NS, P, brd };
 })();
 
 // texto do termo de responsabilidade para envio de bolsa sem testes pré-transfusionais (texto do Plínio, 02/12/2026)
@@ -1970,7 +2007,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cadastro do doador · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261217185151">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cadastro do doador · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261217185908">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cadastro do doador · CVH</title>
 <style>
@@ -1999,6 +2036,8 @@ input[type=date]{min-height:48px}
 .ok{color:var(--ok)}.cpfok{font-size:13px;margin-top:4px;font-weight:600}.cpfok.s{color:var(--ok)}.cpfok.n{color:var(--verm)}
 .boas{font-size:17px;line-height:1.5;color:var(--vinho);font-weight:600}
 .peso-ref{background:#FBF7F2;border:1px solid #EEE5DB;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14.5px;line-height:1.45}.peso-ref p{margin:0 0 6px}.peso-ref p:last-child{margin:0}.peso-ref img{display:block;width:100%;border-radius:10px;margin:0 0 8px}
+.an-lista{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 0}.an-lista>.an-chip:last-child:nth-child(odd){grid-column:1/-1}.an-chip{border:1.5px solid #C6B098;background:#EEE5DB;color:#5F130F;border-radius:12px;padding:10px;font:inherit;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.an-chip.on{background:#A83D3D;border-color:#A83D3D;color:#fff}.an-mais{margin-top:18px;padding-top:14px;border-top:1px dashed #E2D6C8}
+.r-an{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid #EEE5DB}.r-an:last-child{border-bottom:0}.r-an b{color:#5F130F}.r-ok{color:#2F6B45;font-weight:700;font-size:14.5px}.r-t{color:#8a5a12;font-weight:700;font-size:14.5px}.r-n{color:#A83D3D;font-weight:700;font-size:14.5px}
 .nt{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-weight:400;text-transform:none;letter-spacing:0}.nt input{appearance:auto;-webkit-appearance:checkbox;width:20px;height:20px;margin:0;padding:0;flex:none;accent-color:#A83D3D}input:disabled{opacity:.5}.dica{margin:0 0 6px;font-size:14px;color:var(--tinta2,#6b5a52);line-height:1.45}</style></head><body><div class="wrap" id="app"><p>Abrindo o cadastro…</p></div>
 <script>
 // cadastro do novo doador pelo link (Plínio, 08/12/2026): o responsável preenche os dados dele e do doador e tudo entra no cadastro do CVH
@@ -2019,11 +2058,27 @@ const ehSrd = (r) => /^(srd|vira ?lata|sem raca|mesti[cç]o)/.test(semAcR(r));
 const porteRaca = (r) => { const pr = pesoRaca(r); if (!pr) return ""; const [a, b] = D.sexo === "Fêmea" ? pr.p.slice(2) : pr.p.slice(0, 2); return b < 25 ? "abaixo" : a < 25 ? "medio" : "grande"; };
 const RACAS_GATO = ["SRD (sem raça definida)","Abissínio","Angorá","Azul Russo","Bengal","British Shorthair","Devon Rex","Exótico","Himalaio","Maine Coon","Norueguês da Floresta","Persa","Ragdoll","Sagrado da Birmânia","Scottish Fold","Siamês","Siberiano","Sphynx"];
 const D = { especie: "", sexo: "", q: {} }; let erro = "", enviado = null, RESP = null, TCLE = "", VIG = [], TCLE_OK = false, NAOEF = false, TEMP = [];
+// vários doadores juntos (Plínio, 17/12/2026): os dados de cada um, depois o questionário uma vez só para todos, com a resposta
+// própria de cada animal quando for diferente. D.lista guarda os animais; os campos do animal em edição ficam também em D (o resto do código usa D)
+const AN_CAMPOS = ["animal", "nascimento", "especie", "sexo", "raca", "petInsta", "instaAnimal"];
+const pegaAn = () => { const o = { q: JSON.parse(JSON.stringify(D.q || {})) }; AN_CAMPOS.forEach((k) => { o[k] = D[k] || ""; }); return o; };
+const carregaAn = (o) => { AN_CAMPOS.forEach((k) => { D[k] = (o && o[k]) || ""; }); D.q = (o && o.q) || {}; };
+const multi = () => Array.isArray(D.lista) && D.lista.length > 1;
+const salvaAtual = () => { if (Array.isArray(D.lista) && D.passo === "doador" && D.lista[D.ed || 0]) D.lista[D.ed || 0] = pegaAn(); };
+// mexe nos campos de D como se fosse o animal a, e volta ao que estava
+function comAn(a, fn) { const s0 = pegaAn(); carregaAn(a); try { return fn(); } finally { carregaAn(s0); } }
+const nomeAn = (a, i) => String((a && a.animal) || "").trim().toLocaleUpperCase("pt-BR") || "Doador " + (i + 1);
+// quem segue para o questionário: sem impedimento definitivo pelos dados (raça pequena, idade, peso)
+const elegiveis = () => (D.lista || []).map((a, i) => ({ a, i })).filter((x) => !comAn(x.a, () => inapDados().def.length));
+const ctxDe = (a) => comAn(a, () => Object.assign(ctxQ(), { pular: ["peso_sabe", "peso_certeza", "porte_srd", "peso_estima"] }));
+const listaQ = () => elegiveis().map((x) => ({ id: x.i, R: x.a.q = x.a.q || {}, c: ctxDe(x.a), nome: nomeAn(x.a, x.i) }));
+let ABERTOS = {}, CUR_AN = null, RES = null;
 const topo = () => '<h1>Cadastro do doador</h1><div class="sub">CVH - Centro Veterinário de Hemoterapia</div>';
 // cadastro em etapas, com Voltar e Seguinte e a barra do andamento (Plínio, 16/12/2026): a pessoa sabe o que ainda vem, até o termo
 const PASSOS = () => (RESP ? [] : [["resp", "Seus dados"]]).concat([["local", "Localização da sua casa"], ["doador", "Dados do doador"], ["saude", "Saúde e rotina"], ["termo", "Termo de consentimento"]]);
 function barra(i) { const P = PASSOS(); return '<div class="etapas"><div class="et-t">Etapa ' + (i + 1) + ' de ' + P.length + ' · <b>' + P[i][1] + '</b></div><div class="et-b">' + P.map((_, k) => '<i class="' + (k < i ? 'ok' : k === i ? 'at' : '') + '"></i>').join('') + '</div>' + (P[i + 1] ? '<div class="et-p">Depois: ' + P[i + 1][1] + '</div>' : '') + '</div>'; }
 function pintar() {
+  if (RES) return pintarRes();
   // no fim já vai o termo de consentimento (TCLE) para assinar; quem tinha termo vigente com outro doador fica sabendo da atualização (Plínio, 09/12/2026)
   // inapto definitivo pelas respostas (Plínio, 16/12/2026): mensagem carinhosa, sem termo, com o convite para divulgar o programa
   if (enviado && NAOEF) { const nm = esc(enviado);
@@ -2060,19 +2115,46 @@ function pintar() {
   H.local = '<div class="cx"><h2>Localização da sua casa</h2><p class="dica">Ajuda o motorista do CVH a chegar quando formos buscar o doador. No Google Maps, toque no ponto da sua casa (ou numa loja ou lugar conhecido em frente ou bem perto), toque em <b>Compartilhar</b> e cole o link aqui.</p>' +
     f("mapsLink", "Link do Google Maps (opcional)", 'inputmode="url" autocapitalize="none" placeholder="https://maps.app.goo.gl/..."') +
     f("referencia", "Ponto de referência (opcional)", 'placeholder="Ex.: moro em cima da Casa da Pecuária"') + "</div>";
-  H.doador = '<div class="cx"><h2>Dados do doador</h2>' + f("animal", "Nome") + '<label for="c_nascimento">Data de nascimento</label><input type="date" id="c_nascimento" value="' + v("nascimento") + '">' +
+  const L0 = D.lista || [], ed = D.ed || 0;
+  const chipsAn = multi() ? '<div class="an-lista">' + L0.map((a, k) => '<button type="button" class="an-chip' + (k === ed ? ' on' : '') + '" data-ansel="' + k + '">' + esc(k === ed ? nomeAn(pegaAn(), k) : nomeAn(a, k)) + '</button>').join("") + '</div>' : "";
+  const maisAn = '<div class="an-mais"><p class="dica" style="margin:0 0 8px">' + (multi() ? 'Doadores neste cadastro: <b>' + L0.length + '</b>. Toque no nome, lá em cima, para ver ou corrigir.' : '<b>Tem mais de um cão ou gato?</b> Acrescente todos aqui. As perguntas de saúde vêm uma vez só para todos.') + '</p>' +
+    '<div class="nav' + (multi() ? '' : ' um') + '" style="margin:0">' + (multi() ? '<button type="button" class="btn sec" id="tirarAn" style="margin:0">Tirar este doador</button>' : '') + '<button type="button" class="btn sec" id="maisAn" style="margin:0">+ Acrescentar outro doador</button></div></div>';
+  H.doador = chipsAn + '<div class="cx"><h2>' + (multi() ? 'Dados do doador ' + (ed + 1) + ' de ' + L0.length : 'Dados do doador') + '</h2>' + f("animal", "Nome") + '<label for="c_nascimento">Data de nascimento</label><input type="date" id="c_nascimento" value="' + v("nascimento") + '">' +
     "<label>Espécie</label>" + op("especie", "Canina", "Felina") + "<label>Sexo</label>" + op("sexo", "Macho", "Fêmea") +
-    f("raca", "Raça", 'list="racas" autocomplete="off"') + '<datalist id="racas">' + racas.map((r) => '<option value="' + esc(r) + '">').join("") + '</datalist>' + (D.especie && String(D.raca || "").trim() && !racaPequena(D.raca) ? '<div class="q-cx" style="margin-top:14px">' + infoPeso() + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { so: ["peso_sabe"], semSecao: true })) + fotoPeso() + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { so: ["peso_certeza", "porte_srd", "peso_estima"], semSecao: true })) + '</div>' : '') + '<label>Seu pet tem Instagram?</label>' + op("petInsta", "Sim", "Não") + (D.petInsta === "Sim" ? f("instaAnimal", "Instagram do seu pet", 'placeholder="@perfildopet" autocapitalize="none"') : '') + '</div>';
+    f("raca", "Raça", 'list="racas" autocomplete="off"') + '<datalist id="racas">' + racas.map((r) => '<option value="' + esc(r) + '">').join("") + '</datalist>' + (D.especie && String(D.raca || "").trim() && !racaPequena(D.raca) ? '<div class="q-cx" style="margin-top:14px">' + infoPeso() + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { so: ["peso_sabe"], semSecao: true })) + fotoPeso() + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { so: ["peso_certeza", "porte_srd", "peso_estima"], semSecao: true })) + '</div>' : '') + '<label>Seu pet tem Instagram?</label>' + op("petInsta", "Sim", "Não") + (D.petInsta === "Sim" ? f("instaAnimal", "Instagram do seu pet", 'placeholder="@perfildopet" autocapitalize="none"') : '') + maisAn + '</div>';
     // questionário de saúde e hábitos (Plínio, 16/12/2026): só toques
-  H.saude = (D.especie && D.sexo ? '<p class="dica" style="margin:18px 2px 0">Agora umas perguntas rápidas sobre a saúde e a rotina de <b>' + esc(D.animal ? String(D.animal).toLocaleUpperCase("pt-BR") : "seu doador") + '</b>. É só tocar nas respostas.</p>' + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { pular: ["peso_sabe", "peso_certeza", "porte_srd", "peso_estima"] })) : '<div class="cx"><p class="dica" style="margin:0">Volte e escolha a espécie e o sexo do doador.</p></div>');
-  const ID = pk === "doador" ? inapDados() : { def: [], temp: [] }, ultimo = pk === "saude" || ID.def.length > 0, inap = juntaInap(D.especie && D.sexo ? CVH_QUEST.inaptidao(D.q, ctxQ()) : { def: [], temp: [] }, ID);
+  if (multi() && pk === "saude") { const A = listaQ();
+    H.saude = '<p class="dica" style="margin:18px 2px 0">Agora umas perguntas rápidas sobre a saúde e a rotina de <b>' + esc(A.map((x) => x.nome).join(", ").replace(/, ([^,]*)$/, " e $1")) + '</b>. Responda uma vez para todos. Se algum for diferente, toque no nome dele e mude só a resposta dele.</p>' + CVH_QUEST.htmlMulti(A, ABERTOS) + resumoMulti(); }
+  else H.saude = (D.especie && D.sexo ? '<p class="dica" style="margin:18px 2px 0">Agora umas perguntas rápidas sobre a saúde e a rotina de <b>' + esc(D.animal ? String(D.animal).toLocaleUpperCase("pt-BR") : "seu doador") + '</b>. É só tocar nas respostas.</p>' + CVH_QUEST.html(D.q, Object.assign(ctxQ(), { pular: ["peso_sabe", "peso_certeza", "porte_srd", "peso_estima"] })) : '<div class="cx"><p class="dica" style="margin:0">Volte e escolha a espécie e o sexo do doador.</p></div>');
+  const ID = pk === "doador" && !multi() ? inapDados() : { def: [], temp: [] }, ultimo = pk === "saude" || ID.def.length > 0, inap = multi() ? { def: [] } : juntaInap(D.especie && D.sexo ? CVH_QUEST.inaptidao(D.q, ctxQ()) : { def: [], temp: [] }, ID);
   // inapto definitivo: sem aviso na etapa (Plínio, 17/12/2026); o botão vira Enviar e a mensagem carinhosa vem na página seguinte
   $("#app").innerHTML = topo() + barra(i) + (RESP && i === 0 ? '<div class="cx"><p class="boas" style="margin:0">Olá, ' + esc(RESP.primeiroNome) + '!</p><p style="margin:6px 0 0">Os seus dados já estão no cadastro do CVH. Preencha só os dados do novo doador.</p></div>' : '') + H[pk] +
     (erro ? '<p class="erro">' + esc(erro) + "</p>" : "") +
     '<div class="nav' + (i ? '' : ' um') + '">' + (i ? '<button type="button" class="btn sec" id="voltar">Voltar</button>' : '') + '<button type="button" class="btn" id="' + (ultimo ? 'enviar' : 'seguinte') + '">' + (ultimo ? (inap.def.length ? 'Enviar' : 'Enviar e ir para o termo') : 'Seguinte') + '</button></div>';
-  if (ultimo) $("#enviar").onclick = enviar; else $("#seguinte").onclick = () => { ler(); erro = checaPasso(pk); if (erro) { pintar(); irErro(); return; } if (pk === "doador" && inapDados().def.length) { pintar(); const x = $(".naoef-av"); if (x) x.scrollIntoView({ block: "center" }); return; } D.passo = P[i + 1][0]; guardar(); pintar(); window.scrollTo(0, 0); };
+  if (ultimo) $("#enviar").onclick = multi() ? enviarMulti : enviar; else $("#seguinte").onclick = () => { ler(); if (pk === "doador" && multi()) { if (!checaTodos()) return; if (!elegiveis().length) return enviarMulti(); }
+    erro = pk === "doador" && multi() ? "" : checaPasso(pk); if (erro) { pintar(); irErro(); return; }
+    if (pk === "doador" && multi()) { D.passo = "saude"; guardar(); pintar(); window.scrollTo(0, 0); return; } if (pk === "doador" && inapDados().def.length) { pintar(); const x = $(".naoef-av"); if (x) x.scrollIntoView({ block: "center" }); return; } D.passo = P[i + 1][0]; guardar(); pintar(); window.scrollTo(0, 0); };
   if (i) $("#voltar").onclick = () => { ler(); erro = ""; D.passo = P[i - 1][0]; guardar(); pintar(); window.scrollTo(0, 0); };
   cpfMsgPinta();
+  if ($("#maisAn")) $("#maisAn").onclick = () => { ler(); erro = checaPasso("doador"); if (erro && !inapDados().def.length) { pintar(); irErro(); return; } erro = "";
+    if (!Array.isArray(D.lista) || !D.lista.length) D.lista = [pegaAn()]; else D.lista[D.ed || 0] = pegaAn();
+    const esp = D.especie; D.lista.push({ q: {}, especie: esp }); D.ed = D.lista.length - 1; carregaAn(D.lista[D.ed]); guardar(); pintar(); window.scrollTo(0, 0); const n = $("#c_animal"); if (n) n.focus(); };
+  if ($("#tirarAn")) $("#tirarAn").onclick = () => { const k = D.ed || 0; if (!confirm("Tirar " + nomeAn(pegaAn(), k) + " deste cadastro?")) return; D.lista.splice(k, 1); D.ed = Math.max(0, k - 1); carregaAn(D.lista[D.ed]); if (D.lista.length < 2) { D.lista = null; D.ed = 0; } guardar(); pintar(); window.scrollTo(0, 0); };
+  document.querySelectorAll("[data-ansel]").forEach((b) => { b.onclick = () => { ler(); D.lista[D.ed || 0] = pegaAn(); D.ed = +b.dataset.ansel; carregaAn(D.lista[D.ed]); erro = ""; guardar(); pintar(); window.scrollTo(0, 0); }; });
+}
+// confere os dados de todos os doadores; o primeiro com algo faltando abre na tela
+function checaTodos() {
+  D.lista[D.ed || 0] = pegaAn();
+  for (let k = 0; k < D.lista.length; k++) { const e = comAn(D.lista[k], () => checaPasso("doador"));
+    if (e) { D.ed = k; carregaAn(D.lista[k]); erro = nomeAn(D.lista[k], k) + ": " + e; guardar(); pintar(); irErro(); return false; } }
+  return true;
+}
+// resumo por animal no fim do questionário: quem segue, quem ainda não pode e quem não pode
+function resumoMulti() {
+  const L = (D.lista || []).map((a, k) => { const st = comAn(a, () => juntaInap(CVH_QUEST.inaptidao(a.q || {}, ctxQ()), inapDados()));
+    const t = st.def.length ? '<span class="r-n">Não poderá doar: ' + esc(st.def.join(", ")) + '</span>' : st.temp.length ? '<span class="r-t">Ainda não pode doar: ' + esc(st.temp.map((x) => x.motivo + (x.ate ? " (a partir de " + CVH_QUEST.brd(x.ate) + ")" : "")).join(", ")) + '</span>' : '<span class="r-ok">Segue para o cadastro</span>';
+    return '<div class="r-an"><b>' + esc(nomeAn(a, k)) + '</b>' + t + '</div>'; }).join("");
+  return '<div class="cx"><h2>Resumo de cada doador</h2>' + L + '</div>';
 }
 // o padrão de peso da raça, logo depois da raça: raça que não chega a 25 kg ou que nem sempre chega pede a confirmação do peso;
 // SRD compara com a foto de um cão de cerca de 25 kg
@@ -2110,12 +2192,17 @@ const limparQ = () => { const c = ctxQ(); if (!c.confirmaPeso) delete D.q.peso_c
 const ctxQ = () => { const c = D.especie === "Canina" && D.raca, srd = !!D.especie && !!D.raca && ehSrd(D.raca), pt = c && !srd ? porteRaca(D.raca) : "";
   return { especie: D.especie, sexo: D.sexo, srd, foto: !!D.especie, confirmaPeso: !!D.especie && !!D.raca && (srd || (c && (pt === "abaixo" || pt === "medio" || !pesoRaca(D.raca)))) }; };
 // progresso salvo no aparelho: fechar e abrir o link de novo continua de onde parou
-const CHAVE = "cvh_cad_" + K, guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {} };
+const CHAVE = "cvh_cad_" + K, guardar = () => { salvaAtual(); try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {} };
 try { const g = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (g && typeof g === "object") Object.assign(D, g, { q: g.q || {} }); } catch (_) {}
-const ler = () => { document.querySelectorAll("#app input").forEach((i) => { if (i.id) D[i.id.slice(2)] = i.value; if (i.dataset.qo) D.q[i.dataset.qo] = i.value.trim().slice(0, 120); }); guardar(); };
-document.addEventListener("focusout", () => { if (!enviado) ler(); });
+const ler = () => { document.querySelectorAll("#app input").forEach((i) => { if (i.id) D[i.id.slice(2)] = i.value; if (i.dataset.qo) { const w = i.closest("[data-an]"), an = w && w.dataset.an !== "todos" && D.lista ? D.lista[+w.dataset.an] : null; (an ? (an.q = an.q || {}) : D.q)[i.dataset.qo] = i.value.trim().slice(0, 120); } }); guardar(); };
+// o redesenho da tela também dispara o focusout (antes de tirar os campos): lê depois, só se o campo ainda está na página (senão o doador anterior volta para o novo)
+document.addEventListener("focusout", (e) => { const t = e.target; setTimeout(() => { if (!enviado && !RES && t && document.body.contains(t)) ler(); }, 0); });
 document.addEventListener("change", (e) => { const t = e.target; if (t && t.id === "c_raca") { ler(); limparQ(); pintar(); return; } if (t && (t.id === "c_nascimento" || t.dataset.qo === "peso_kg") && D.passo === "doador") { ler(); pintar(); return; } if (!t || !t.dataset || !t.dataset.nt) return; ler(); D[t.dataset.nt] = t.checked; const c = { semComplemento: "complemento", semInstagram: "instagram", semInstaAnimal: "instaAnimal" }[t.dataset.nt]; if (t.checked) D[c] = ""; pintar(); });
-document.addEventListener("click", (e) => { const q = e.target.closest("[data-qk]"); if (q) { ler(); CVH_QUEST.tocar(D.q, q.dataset.qk, q.dataset.qv, !!q.dataset.qm, ctxQ()); guardar(); pintar(); return; } const b = e.target.closest("[data-k]"); if (!b) return; ler(); D[b.dataset.k] = b.dataset.v; guardar(); pintar(); });
+document.addEventListener("click", (e) => { const ch = e.target.closest("[data-qchip]"); if (ch) { ler(); ABERTOS[ch.dataset.qchip] = String(ABERTOS[ch.dataset.qchip]) === ch.dataset.anid ? null : ch.dataset.anid; const y = window.scrollY; pintar(); window.scrollTo(0, y); return; }
+  const q = e.target.closest("[data-qk]"); if (q && q.dataset.an && D.lista && D.passo === "saude" && multi()) { ler(); const y = window.scrollY;
+    if (q.dataset.an === "todos") CVH_QUEST.tocarTodos(listaQ(), q.dataset.qk, q.dataset.qv, !!q.dataset.qm); else { const a = D.lista[+q.dataset.an]; if (a) { a.q = a.q || {}; CVH_QUEST.tocar(a.q, q.dataset.qk, q.dataset.qv, !!q.dataset.qm, ctxDe(a)); } }
+    try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {} pintar(); window.scrollTo(0, y); return; }
+  if (q) { ler(); CVH_QUEST.tocar(D.q, q.dataset.qk, q.dataset.qv, !!q.dataset.qm, ctxQ()); guardar(); pintar(); return; } const b = e.target.closest("[data-k]"); if (!b) return; ler(); D[b.dataset.k] = b.dataset.v; guardar(); pintar(); });
 // CPF ou CNPJ conferido pelos dígitos, com o ✓ verde (Plínio, 15/12/2026)
 const cpfOk = (c) => { c = String(c || "").replace(/\D/g, ""); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +c[9] && dv(10) === +c[10]; };
 // CNPJ (14 números) também vale para o responsável
@@ -2186,6 +2273,42 @@ async function divulgar() {
   try { if (navigator.share) { await navigator.share({ text: txt, url }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
   location.href = "https://wa.me/?text=" + encodeURIComponent(txt + "\n\n" + url);
 }
+// envio dos vários doadores: um de cada vez, no mesmo responsável; o termo sai um só com todos (o mesmo caminho do "+ Cadastrar outro doador").
+// O que já foi enviado fica guardado: se a internet cair no meio, tocar de novo continua de onde parou
+async function enviarMulti() {
+  ler(); const b = $("#enviar") || $("#seguinte"); if (b) b.disabled = true; erro = "";
+  if (D.passo === "doador" && !checaTodos()) return;
+  if (!RESP && !docOk(D.cpf || "")) { erro = "Este CPF ou CNPJ não confere. Confira os números."; D.passo = "resp"; guardar(); pintar(); irErro(); return; }
+  for (const x of elegiveis()) { const a = x.a, st = comAn(a, () => juntaInap(CVH_QUEST.inaptidao(a.q || {}, ctxQ()), inapDados())); if (st.def.length) continue;
+    const fq = CVH_QUEST.faltam(a.q || {}, ctxDe(a)); if (!fq.length) continue;
+    const k0 = fq.ks[0], top = CVH_QUEST.P.some((p) => p.k === k0); erro = nomeAn(a, x.i) + ": falta responder " + fq[0] + (fq.length > 1 ? " (e mais " + (fq.length - 1) + ")" : "");
+    if (top) ABERTOS[k0] = String(x.i); FOCO = top ? '[data-qtop="' + k0 + '"]' : '[data-an="' + x.i + '"] [data-q="' + k0 + '"]'; if (b) b.disabled = false; pintar(); irErro(); return; }
+  D.env = D.env || {}; const R0 = {}; ["nome", "cpf", "cep", "logradouro", "numero", "complemento", "semComplemento", "bairro", "cidade", "uf", "email", "telefone", "instagram", "semInstagram", "mapsLink", "referencia", "semCep"].forEach((k) => { R0[k] = D[k]; });
+  let tokAnt = null;
+  for (let i = 0; i < D.lista.length; i++) { const a = D.lista[i];
+    if (D.env[i] && D.env[i].ok) { tokAnt = D.env[i].token; continue; }
+    if (b) b.textContent = "Enviando " + (i + 1) + " de " + D.lista.length + "…";
+    try { const tok = i === 0 ? K : (D.env[i] && D.env[i].token) || (await srv("cadDoadorMais", tokAnt)).token; D.env[i] = { token: tok }; try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {}
+      const inap = comAn(a, () => juntaInap(CVH_QUEST.inaptidao(a.q || {}, ctxQ()), inapDados()));
+      const r = await srv("cadDoadorEnviar", tok, Object.assign({}, R0, a, { inapto: inap, semInstaAnimal: a.petInsta === "Não", instaAnimal: a.petInsta === "Sim" ? a.instaAnimal : "" }));
+      D.env[i] = { token: tok, ok: true, r: { animal: r.animal || a.animal, tcle: r.tcle || "", vigente: r.vigente || [], naoEf: !!r.naoEfetivada, temp: r.temp || [] } }; tokAnt = tok;
+      try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {}
+    } catch (e) { erro = (/já foi enviado/i.test(e.message || "") ? "" : nomeAn(a, i) + ": ") + (e.message || String(e)); if (b) { b.disabled = false; b.textContent = "Enviar de novo"; } pintar(); const x = $(".erro"); if (x) x.scrollIntoView({ block: "center" }); return; } }
+  RES = D.lista.map((a, i) => Object.assign({ nome: nomeAn(a, i) }, D.env[i].r)); TCLE = RES.map((x) => x.tcle).filter(Boolean).pop() || "";
+  try { localStorage.setItem(CHAVE + "_multi", JSON.stringify({ RES, TCLE })); localStorage.removeItem(CHAVE); } catch (_) {}
+  window.scrollTo(0, 0); pintar();
+}
+// fim dos vários doadores: a situação de cada um, o termo (um só, com todos) e o convite para divulgar quando algum não pode doar
+function pintarRes() {
+  const ok = RES.filter((x) => !x.naoEf && !(x.temp || []).length), temp = RES.filter((x) => !x.naoEf && (x.temp || []).length), nao = RES.filter((x) => x.naoEf);
+  const lin = (x) => '<div class="r-an"><b>' + esc(x.nome) + '</b>' + (x.naoEf ? '<span class="r-n">Infelizmente não poderá doar</span>' : (x.temp || []).length ? '<span class="r-t">Ainda não pode doar: ' + esc(x.temp.map((t) => t.motivo + (t.ate ? " (a partir de " + CVH_QUEST.brd(t.ate) + ")" : "")).join(", ")) + '</span>' : '<span class="r-ok">Cadastro recebido</span>') + '</div>';
+  $("#app").innerHTML = topo() + '<div class="cx"><p class="boas" style="margin:0 0 8px">Que bom ter você aqui!</p><p style="margin:0 0 8px">Recebemos o cadastro de ' + RES.length + ' doadores:</p>' + RES.map(lin).join("") + '</div>' +
+    (TCLE && (ok.length || temp.length) ? '<div class="cx"><h2>Termo de consentimento</h2><p style="margin:0">Para entrar no Clube de Doadores, falta assinar o termo de consentimento. Ele é um só, com todos os doadores. Os seus dados e os dos doadores já estão preenchidos. É só conferir e assinar.</p><a class="btn" style="text-align:center;text-decoration:none" href="' + esc(TCLE) + '">Assinar o termo de consentimento</a></div>' : '') +
+    (nao.length || temp.length ? '<div class="cx naoef"><p class="naoef-t">' + (nao.length ? 'Poxa, que pena… 💔' : 'Quase lá… 💛') + '</p><p>A segurança e o bem-estar de cada candidato são sempre nossa prioridade. Agradecemos de coração pelo carinho e pela vontade de salvar vidas.</p><p class="naoef-s">Vocês ainda podem fazer a diferença! 💜</p><p>Se conhecer alguém que tenha um cão ou gato, compartilhe nosso programa de doação.</p><button type="button" class="btn" id="divulgar">Quero ajudar a divulgar</button></div>' : '') +
+    '<div class="cx">' + maisBox(!!TCLE) + '</div>';
+  if ($("#divulgar")) $("#divulgar").onclick = () => (window.CVH_DIVULGAR ? window.CVH_DIVULGAR(nao.length ? "naoPode" : "ainda", nao.length === 1 ? { nome: nao[0].nome } : {}) : divulgar());
+  ligarMais();
+}
 async function enviar() {
   ler(); const b = $("#enviar"); b.disabled = true; erro = "";
   const inap = juntaInap(D.especie && D.sexo ? CVH_QUEST.inaptidao(D.q, ctxQ()) : { def: [], temp: [] }, inapDados());
@@ -2202,9 +2325,11 @@ async function enviar() {
   try { const r = await srv("cadDoadorVer", K); RESP = r.resp || null; if (r.usado) { enviado = r.nome || "doador"; TCLE = r.tcle || ""; VIG = r.vigente || []; TCLE_OK = !!r.tcleAssinado; NAOEF = !!r.naoEfetivada; TEMP = r.temp || [];
     // termo já assinado: o link continua aberto e leva ao termo inteiro, com a situação da triagem (Plínio, 17/12/2026)
     if (TCLE_OK && !NAOEF && r.tcleUrl) { location.replace(r.tcleUrl); return; } } } catch (e) { $("#app").innerHTML = topo() + '<div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
+  try { const m = JSON.parse(localStorage.getItem(CHAVE + "_multi") || "null"); if (m && m.RES) { RES = m.RES; TCLE = m.TCLE || ""; } } catch (_) {}
   CVH_QUEST.estilo(); pintar();
 })();
 
 // exames mandados no questionário (foto ou PDF)
-CVH_QUEST.ligar(document, () => D.q, () => { ler(); guardar(); pintar(); }, (m) => { erro = m; pintar(); });
+["click", "change"].forEach((ev) => document.addEventListener(ev, (e) => { const w = e.target && e.target.closest && e.target.closest("[data-an]"); CUR_AN = w && w.dataset.an !== "todos" ? +w.dataset.an : null; }, true));
+CVH_QUEST.ligar(document, () => (CUR_AN != null && D.lista && D.lista[CUR_AN] ? (D.lista[CUR_AN].q = D.lista[CUR_AN].q || {}) : D.q), () => { ler(); if (multi() && D.passo === "saude") { try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (_) {} } else guardar(); pintar(); }, (m) => { erro = m; pintar(); });
 </script></body></html>
