@@ -1921,6 +1921,11 @@ async function avisarCaixaEtq() {
 }
 // embalagem de um atendimento (vindo do preparo): etiqueta nova da bolsa e etiqueta (QR) da caixa de isopor
 // bolsa que está fora da DEA+ (estoque da Intensivet): sai de lá direto para o destino, sem caixa da DEA+ (Plínio, 17/12/2026, ROGER)
+// já saiu: em trânsito, dá para pôr ou trocar o link do Uber (vai para o acompanhamento e para a Mini Estação do destino)
+function jaSaiuHtml(r, at) {
+  const sd = (r.dados || {}).saidaDireta, tit = sd ? "Saiu da " + esc(sd.de) + " direto para " + esc(r.destino) : "<b>Caixa " + esc(r.id) + "</b> já saiu";
+  return "<p>" + tit + " (" + esc(r.situacao === "transito" ? "em trânsito" : r.situacao) + ").</p>" + (r.situacao === "transito" ? '<label class="nota" style="display:block;margin:6px 0 4px">Link da corrida do Uber</label><input id="jsLink" type="url" placeholder="https://" value="' + esc(r.link_uber || "") + '" style="width:100%;box-sizing:border-box"><div class="bts" style="margin-top:10px"><button class="btn" data-a="jsLinkOk" data-v="' + esc(r.id) + '" data-at="' + esc((at || {}).id || "") + '">' + (r.link_uber ? "Trocar o link do Uber" : "Salvar o link do Uber") + "</button></div>" : "");
+}
 function saidaDiretaHtml(u, at) {
   return "<p>A bolsa está na <b>" + esc(u.local) + "</b>. Se ela saiu de lá direto para " + esc(at.destino || "o destino") + ", registre a saída aqui (não precisa da caixa da DEA+).</p>" +
     '<label class="nota" style="display:block;margin:6px 0 4px">Link da corrida do Uber (opcional)</label><input id="sdLink" type="url" placeholder="https://" style="width:100%;box-sizing:border-box">' +
@@ -1934,14 +1939,14 @@ async function embalagem(E0) {
     const el = $("#soEmb"); el.hidden = false; S.uniAberta = u.id;
     // adiantada (emergência, antes da prova): só a caixa e a etiqueta de entrega para o motoboy; a etiqueta de reserva e a saída esperam a liberação
     const adi = !!E0.adiantar && !(r && r.situacao !== "preparo");
-    const passos = r && r.situacao !== "preparo" ? "<p><b>Caixa " + esc(r.id) + "</b> já saiu (" + esc(r.situacao) + ").</p>" : adi ? (r ? "<p><b>Caixa " + esc(r.id) + "</b> criada para este atendimento. A etiqueta de entrega e o código de barras da caixa estão abaixo.</p>" : "<p>Crie a caixa agora para imprimir a etiqueta de entrega do motoboy.</p>" + '<div class="bts"><button class="btn" data-a="embCaixa" data-adi="1" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>') + '<p class="nota">A etiqueta de reserva e a saída da bolsa ficam para depois da prova de compatibilidade e da liberação.</p>' : r ? passosEmb(u, r, at) : (u.local && u.local !== "DEA+" && at.id ? saidaDiretaHtml(u, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>');
+    const passos = r && r.situacao !== "preparo" ? jaSaiuHtml(r, at) : adi ? (r ? "<p><b>Caixa " + esc(r.id) + "</b> criada para este atendimento. A etiqueta de entrega e o código de barras da caixa estão abaixo.</p>" : "<p>Crie a caixa agora para imprimir a etiqueta de entrega do motoboy.</p>" + '<div class="bts"><button class="btn" data-a="embCaixa" data-adi="1" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>') + '<p class="nota">A etiqueta de reserva e a saída da bolsa ficam para depois da prova de compatibilidade e da liberação.</p>' : r ? passosEmb(u, r, at) : (u.local && u.local !== "DEA+" && at.id ? saidaDiretaHtml(u, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>');
     const comRes = !adi || !!E0.etqRes, gelo = adi ? '<p class="nota" style="background:#F6F3F0;color:#7E287F;border-radius:10px;padding:8px 10px"><b>Gelo na caixa.</b> A caixa precisa estar fria há pelo menos 15 minutos antes de receber a bolsa (o gelo vale até 20 minutos).</p>' : "";
     el.innerHTML = gelo + (comRes ? formEtqRes(u, dadosReserva(u)) : "") + '<div class="cx" style="margin-top:12px"><h2>Caixa de isopor' + (adi ? "" : " e saída") + " · bolsa " + esc(u.id) + "</h2>" + passos + "</div>" + (r ? escolherQr("caixa", r.id) + blocoEntrega(r) : "");
     if (comRes) previaRes(); if (r) previaEntrega(r); return;
   }
   abrirUnidade(u.id);
   $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px;border-color:var(--verm-bt,#7E287F)"><h2>Embalagem · atendimento ' + esc(at.id || E0.atendimento) + (at.paciente ? " · " + esc(at.paciente) : "") + '</h2><p class="nota">1. Imprima a etiqueta nova da bolsa (abaixo). 2. Imprima a etiqueta da caixa de isopor, com o QR que a Intensivet lê ao receber.</p>' +
-    (r && r.situacao !== "preparo" ? "<p><b>Caixa " + esc(r.id) + "</b> já saiu (" + esc(r.situacao) + ").</p>" : r ? passosEmb(u, r, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>') + "</div>" + escolherEtiqueta([u.id]) + (r ? escolherQr("caixa", r.id) + blocoEntrega(r) : "");
+    (r && r.situacao !== "preparo" ? jaSaiuHtml(r, at) : r ? passosEmb(u, r, at) : '<div class="bts"><button class="btn" data-a="embCaixa" data-v="' + esc(u.id) + '" data-at="' + esc(at.id || "") + '">Criar a caixa de isopor</button></div>') + "</div>" + escolherEtiqueta([u.id]) + (r ? escolherQr("caixa", r.id) + blocoEntrega(r) : "");
   previaEtiqueta(u.id); if (r) previaEntrega(r);
 }
 /* ── impressão direta na Zebra (ZPL): letras, números e códigos de barras com as fontes da própria impressora; logo, selo e manguito em bitmap 1 bit ── */
@@ -2437,6 +2442,8 @@ document.addEventListener("click", async (ev) => {
       S.emb = null; await recarregar(); toast("Saída registrada. A caixa está em trânsito e a Intensivet foi avisada.", 7000); if (document.body.classList.contains("so-emb")) return ponte("fechar").catch(() => null); return fecharGaveta ? fecharGaveta() : null; }
     catch (e) { b.disabled = false; return toast(e.message, 8000); } }
   if (a === "embCaixaImp") { const r = S.rem.find((x) => x.id === v); if (r) return imprimirQRRem(r); return; }
+  if (a === "jsLinkOk") { const t = ($("#jsLink") || {}).value.trim(); if (!/^https?:\/\//i.test(t)) return toast("Cole o link da corrida (começa com https://).", 5000); b.disabled = true;
+    try { await est("estRemessaAcao", b.dataset.v, "uber", { link: t }); if (b.dataset.at) await est("estAtendimentoEtapa", b.dataset.at, "uber", { link: t }).catch(() => null); toast("Link do Uber salvo. Vai para o acompanhamento.", 5000); await recarregar(); } catch (e) { toast(e.message, 7000); } finally { b.disabled = false; } return; }
   if (a === "saidaDireta") { b.disabled = true; try { await est("estSaidaDireta", b.dataset.at, { link: ($("#sdLink") || {}).value || "" }); toast("Saída registrada. A bolsa está a caminho.", 5000); await recarregar(); embalagem({ unidade: b.dataset.v, atendimento: b.dataset.at }); } catch (e) { toast(e.message, 7000); } finally { b.disabled = false; } return; }
   if (a === "embCaixa") { b.disabled = true; try { const at = S.at.find((x) => x.id === b.dataset.at) || {};
       const r = await est("estRemessaCriar", { unidades: [v], destino: at.destino || "Intensivet", finalidade: at.id ? "Atendimento " + at.id + (at.paciente ? " · " + at.paciente : "") : "Transfusão", modalidade: at.modalidade || "" });
