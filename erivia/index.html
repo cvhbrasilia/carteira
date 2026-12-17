@@ -1880,7 +1880,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261217180505">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261217181311">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3301,7 +3301,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261217180505';
+  var VERSAO = '20261217181311';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -11947,6 +11947,11 @@ function exHojeFicha(aid) { const h = hoje();
   const reg = ((E.d && E.d.registros) || []).find(r => r.tipo === 'doacao' && r.animalId === aid && r.data === h && r.excluido !== '1' && ((r.dados || {}).clinico || ((r.dados || {}).ficha || {}).clinico));
   const rasc = andamentoDe().find(f => f.animalId === aid && f.data === h && (f.ficha || {}).clinico);
   return { reg, rasc }; }
+// etiqueta do tubo da coleta de exames (Zebra pequena, Plínio 17/12/2026): nome do animal, responsável, laboratórios marcados e a data
+function exEtqDados(aid) { const an = animalDe(aid) || {}, rp = respDe(an) || {}, h = hoje();
+  const labs = LABS_HJ.filter(([k]) => ((E.ph[k] || {})[h] || {})[aid] === 'sim').map(([, n]) => String(n).toUpperCase());
+  E.exEtqQuando = E.exEtqQuando && E.exEtqQuando.aid === aid ? E.exEtqQuando : { aid, d: new Date() };
+  return { r: { numero: '', nome: an.nome || '', responsavel: rp.nome || '', clinica: '' }, testes: labs.length ? labs : ['AMOSTRA'], quando: E.exEtqQuando.d }; }
 function abrirExameHoje(aid) {
   const an = animalDe(aid); if (!an) return; const F = exHojeFicha(aid);
   const labs = LABS_HJ.map(([k, n]) => { const st = hojeLab(aid, k), v = ((E.ph[k] || {})[hoje()] || {})[aid];
@@ -11954,7 +11959,9 @@ function abrirExameHoje(aid) {
       (v === 'sim' ? '<div class="acoes-form" style="margin-top:8px">' + (pode('requisicoes') ? '<button class="btn" data-acao="hj-req" data-lab="' + k + '">' + (st === 'feito' ? 'Abrir requisição (reimprimir)' : 'Abrir requisição') + '</button>' : '') + (st === 'pend' ? '<button class="btn sec2" data-acao="hj-ok" data-id="' + aid + '" data-lab="' + k + '">Já foi enviada</button>' : '') + '</div>' : ''); }).join('');
   const fichaSt = F.reg ? 'Ficha de atendimento salva.' : F.rasc ? 'Ficha de atendimento em andamento.' : 'Ficha de atendimento ainda não iniciada.';
   const fichaBt = F.reg ? '<button class="btn" data-acao="ver-ficha" data-id="' + esc(F.reg.id) + '">Ver a ficha</button>' : '<button class="btn" data-acao="ex-ficha" data-id="' + aid + '">' + (F.rasc ? 'Continuar a ficha' : 'Fazer a ficha de atendimento') + '</button>';
-  abrirFolha('Atendimento de ' + an.nome, '<div class="hj-s"><h3>Envio de exames</h3><p class="nota">Quem vai entra sozinho na requisição do dia do laboratório.</p>' + labs + '</div>' +
+  const etq = '<div class="hj-s"><h3>Etiqueta da amostra</h3><div id="exEtqPrev"></div><div class="acoes-form"><button class="btn" data-acao="ex-etq" data-id="' + aid + '">Imprimir · Zebra pequena</button></div></div>';
+  setTimeout(async () => { const b = document.getElementById('exEtqPrev'); if (!b) return; const D = exEtqDados(aid); try { b.innerHTML = await previaTubo(D.r, D.testes, D.quando); } catch (_) {} }, 0);
+  abrirFolha('Atendimento de ' + an.nome, '<div class="hj-s"><h3>Envio de exames</h3><p class="nota">Quem vai entra sozinho na requisição do dia do laboratório.</p>' + labs + '</div>' + etq +
     '<div class="hj-s"><h3>Ficha de atendimento</h3><p class="nota">' + fichaSt + '</p><div class="acoes-form">' + fichaBt + '<button class="btn sec2" data-acao="abrir-animal" data-id="' + aid + '">Cadastro do animal</button></div></div>');
 }
 function agendaHojeLista() { const h = hoje(); return ((E.d && E.d.agenda) || []).filter(a => a.data === h && !a.particular && a.tipo !== 'doacao' && !['cancelado', 'faltou'].includes(a.status)).sort((a, b) => String(a.hora || '99').localeCompare(String(b.hora || '99'))); }
@@ -18274,22 +18281,23 @@ async function desenharTubo(r, testes, quando, k, tela) {
   const cabe = (t, f0, maxw, min) => { let f = f0; c.font = fonte(f); while (f > (min || 14) && c.measureText(t).width > maxw) { f -= 1; c.font = fonte(f); } return f; };
   // margem da direita maior: na Zebra pequena o fim do número saía cortado (Plínio, 12/12/2026)
   const XD = 368;
-  let f = cabe(r.numero, 40, XD - (24 + lw + 16)); c.fillText(r.numero, XD - c.measureText(r.numero).width, 14 + f * 0.82);
+  let f = r.numero ? cabe(r.numero, 40, XD - (24 + lw + 16)) : 40; if (r.numero) c.fillText(r.numero, XD - c.measureText(r.numero).width, 14 + f * 0.82);
   const pac = String(r.nome || '').toUpperCase(); f = cabe(pac, 44, XD - 24); c.fillText(pac, 24, 52 + f * 0.82);
   const resp = r.responsavel || ''; f = cabe(resp, 24, XD - 24); c.fillText(resp, 24, 102 + f * 0.82);
   const lin = [r.clinica || '', testes.join(' · ')].filter(Boolean).join('   '); f = cabe(lin, 22, XD - 24); c.fillText(lin, 24, 132 + f * 0.82);
   const d = quando || new Date(), dt = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   // número mais comprido (tubo do doador, 955-5/2): a data diminui para caber até a borda
-  const xb = 24 + c128Mod(r.numero) * 2 + 12; f = cabe(dt, 22, XD - xb, 12); c.fillText(dt, xb, 176 + 18); c.font = fonte(Math.min(16, f)); c.fillText('coleta', xb, 166);
+  const xb = r.numero ? 24 + c128Mod(r.numero) * 2 + 12 : 24; f = cabe(dt, 22, XD - xb, 12); c.fillText(dt, xb, 176 + 18); c.font = fonte(Math.min(16, f)); c.fillText('coleta', xb, 166);
   if (!tela) { const px = c.getImageData(0, 0, W, H).data; for (let o = 0; o < px.length; o += 4) { const v = px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11 < 175 ? 0 : 255; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; } c.putImageData(new ImageData(px, W, H), 0, 0); }
   return { cv, c, W, H };
 }
 async function zplTubo(r, testes, quando, n) {
   const { c, W, H } = await desenharTubo(r, testes, quando), px = c.getImageData(0, 0, W, H).data, bpr = W / 8; let hex = '';
   for (let y = 0; y < H; y++) for (let b = 0; b < bpr; b++) { let v = 0; for (let k = 0; k < 8; k++) if (px[(y * W + b * 8 + k) * 4] < 128) v |= 128 >> k; hex += (v < 16 ? '0' : '') + v.toString(16).toUpperCase(); }
-  return '^XA~SD05^CI28^PW400^LL240^LH0,0^FO0,0^GFA,' + bpr * H + ',' + bpr * H + ',' + bpr + ',' + hex + '^FS^BY2,3,50^FO24,162^BCN,50,N,N,N^FD' + String(r.numero).replace(/[\^~\\]/g, '') + '^FS^CI0^PQ' + (n || 1) + '^XZ';
+  return '^XA~SD05^CI28^PW400^LL240^LH0,0^FO0,0^GFA,' + bpr * H + ',' + bpr * H + ',' + bpr + ',' + hex + '^FS' + (r.numero ? '^BY2,3,50^FO24,162^BCN,50,N,N,N^FD' + String(r.numero).replace(/[\^~\\]/g, '') + '^FS' : '') + '^CI0^PQ' + (n || 1) + '^XZ';
 }
 async function previaTubo(r, testes, quando) {
+  if (!r.numero) { const { cv } = await desenharTubo(r, testes, quando, 3, true); return '<div style="width:100%;max-width:378px;aspect-ratio:400/240;position:relative;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);margin:8px auto"><img src="' + cv.toDataURL() + '" alt="" style="position:absolute;left:0;top:0;width:100%"></div>'; }
   const { cv } = await desenharTubo(r, testes, quando, 3, true), k = 378 / 400, mods = c128Mod(r.numero);
   let x = 0, d = ''; const v = [104]; for (const ch of String(r.numero)) v.push(ch.charCodeAt(0) - 32); v.push(v.reduce((s2, q, i) => s2 + q * (i || 1), 0) % 103); v.push(106);
   v.map(q => C128_[q]).join('').split('').forEach((w, i) => { if (i % 2 === 0) d += 'M' + x + ' 0h' + w + 'v1h-' + w + 'z'; x += +w; });
@@ -19369,6 +19377,9 @@ const ACOES = {
   'hj-historico': b => { const a = animalDe(b.dataset.id); if (!a) return; fecharFolha(); E.animal = a.id; E.modSujo = false; E.ponte = null; E.modAberto = null; E.modulo = 'historico'; abrirModulo('historico', a.id); },
   'hj-carteira': b => { const a = animalDe(b.dataset.id); if (!a) return; fecharFolha(); E.previa = false; E.resp = a.responsavelId; E.modulo = 'carteiras'; E.voltarHoje = a.id; abrirCarteira(a.id, 0); },
   'ex-hoje': b => abrirExameHoje(b.dataset.id),
+  'ex-etq': async b => { const D = exEtqDados(b.dataset.id); b.disabled = true;
+    try { await api('estZebraImprimir', E.sessao, { impressora: 'pequena', zpl: await zplTubo(D.r, D.testes, D.quando, 1), copias: 1, rotulo: 'Amostra ' + D.r.nome }); toast('Etiqueta enviada para a Zebra pequena.', 4000); }
+    catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } },
   'ex-lab': async b => { if (await hojeLabResp(b.dataset.id, b.dataset.lab, b.dataset.v)) abrirExameHoje(b.dataset.id); },
   'ex-ficha': b => { const aid = b.dataset.id, F = exHojeFicha(aid); fecharFolha(); E.modulo = 'fichas';
     E.fichaAbrir = F.rasc ? { id: F.rasc.id, ficha: F.rasc.ficha } : { id: '', ficha: { clinico: true, tempo: 'NC', data: hoje() } }; abrirModulo('fichas', aid); },
