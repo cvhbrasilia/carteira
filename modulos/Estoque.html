@@ -454,6 +454,9 @@ async function concluirProd(coleta) {
 // dados da reserva: os novos ficam na bolsa; as antigas (antes de 21/11) vêm do histórico de eventos
 // bolsa no estoque da Intensivet fica reservada até a retirada na Mini Estação: a liberação do HemoPlusVet não vale lá
 const liberada = (u) => { const D = u.dados || {}, lb = D.liberadaTx || ((D.reservaInfo || {}).liberadoEm ? { em: D.reservaInfo.liberadoEm, por: "HemoPlusVet" } : null); return lb && u.local === "Intensivet" && u.situacao === "reservada" && lb.por === "HemoPlusVet" ? null : lb; };
+// reserva parcial (Plínio, 17/12/2026): bolsa reservada para um atendimento que vai levar só uma fração continua no estoque como disponível, com o volume que sobra, até o fracionamento
+const parcial = (u) => { const R = (u.dados || {}).reservaInfo || {}; if (u.situacao !== "reservada" || (u.local || "CVH") !== "CVH" || !R.parcial || liberada(u)) return null; const ml = Math.round(+R.parcial.ml || 0), tot = Math.round(+u.volume_ml || +R.parcial.maeVol || 0); return ml > 0 ? { ml, sobra: Math.max(0, tot - ml), para: String(R.para || "").replace(/^Atendimento \S+ · /, "") } : null; };
+const naSit = (u, k) => k === "ativas" ? !["utilizada", "descartada"].includes(u.situacao) : u.situacao === k || (k === "disponivel" && !!parcial(u));
 function infoReserva(u) {
   const D = u.dados || {}; if (D.reservaInfo) return D.reservaInfo;
   const e = S.ev.find((x) => x.unidade_id === u.id && x.tipo === "unidade:reservar");
@@ -512,7 +515,7 @@ function linhaSeg(u, a) {
 function linhaUnidade(u, fr) {
   const a = doadorDe(u), al = alertaValidade(u);
   return '<button class="unid' + (fr ? " fr" : "") + '" data-a="uni" data-v="' + esc(u.id) + '"><span class="co ' + esc(u.componente) + '">' + esc(u.componente) + '</span><span class="t"><b>' + esc(u.id) + seloTipo(a) + "</b><small>" + linhaSeg(u, a) + "</small>" +
-    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + ((u.dados || {}).lavagem ? '<small><span class="chip">lavada</span></small>' : "") + (baixoVolume(u) ? '<small><span class="chip av">baixo volume</span></small>' : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && liberada(u) ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? (liberada(u) ? "Liberada" : "Reservada") : saidaTxt(u) || ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
+    (al ? '<small><span class="chip ' + al.c + '">' + al.t + "</span></small>" : "") + (congPendente(u) ? '<small><span class="chip av">Verificar congelamento</span></small>' : "") + ((u.dados || {}).qcPendente ? '<small><span class="chip al">Qualidade: aguarda decisão</span></small>' : "") + ((u.dados || {}).desleucocitacao ? '<small><span class="chip">desleucocitada</span></small>' : "") + ((u.dados || {}).lavagem ? '<small><span class="chip">lavada</span></small>' : "") + (baixoVolume(u) ? '<small><span class="chip av">baixo volume</span></small>' : "") + (parcial(u) ? '<small><span class="chip av">Reserva parcial: ' + parcial(u).ml + " mL para " + esc(parcial(u).para || "o atendimento") + " · sobram ±" + parcial(u).sobra + " mL (falta fracionar)</span></small>" : "") + '</span><span class="d"><span class="chip ' + (u.situacao === "reservada" && liberada(u) ? "ok" : COR_SIT[u.situacao] || "") + '">' + esc(u.situacao === "reservada" ? (liberada(u) ? "Liberada" : "Reservada") : saidaTxt(u) || ROT_SIT[u.situacao] || u.situacao) + "</span><small>" + esc(u.local || "") + (u.validade ? " · até " + esc(br(String(u.validade).slice(0, 10))) : "") + "</small></span></button>";
 }
 // frações logo abaixo da bolsa mãe (sub-linha em outra cor); se a mãe não está na lista, a fração aparece sozinha
 function listaAninhada(L) {
@@ -531,7 +534,7 @@ function kpisProd() {
 }
 function kpis() {
   if (PROD) return kpisProd();
-  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && !["utilizada", "descartada"].includes(u.situacao)), disp = cvh.filter((u) => u.situacao === "disponivel"), noInt = S.uni.filter((u) => u.local === "Intensivet" && ["disponivel", "reservada", "quarentena"].includes(u.situacao)).length;
+  const cvh = S.uni.filter((u) => (u.local || "CVH") === "CVH" && !["utilizada", "descartada"].includes(u.situacao)), disp = cvh.filter((u) => u.situacao === "disponivel" || parcial(u)), noInt = S.uni.filter((u) => u.local === "Intensivet" && ["disponivel", "reservada", "quarentena"].includes(u.situacao)).length;
   const k = (n, t, a, v, c) => '<button class="kpi" data-a="' + a + '" data-v="' + (v || "") + '">' + (c ? '<span class="co kco ' + c + '">' + c + "</span>" : "") + "<b>" + n + "</b><span>" + t + "</span></button>";
   return '<div class="kpis">' + k(disp.filter((u) => u.componente === "CH").length, "CH disponíveis no CVH", "filtro", "CH", "CH") + k(disp.filter((u) => u.componente === "PFC").length, "PFC disponíveis no CVH", "filtro", "PFC", "PFC") + k(disp.filter((u) => u.componente === "CRIO").length, "CRIO disponíveis no CVH", "filtro", "CRIO", "CRIO") + k(disp.filter((u) => u.componente === "CP").length, "CP disponíveis no CVH", "filtro", "CP", "CP") +
     k(cvh.filter((u) => u.situacao === "reservada").length, "Reservadas", "filtro", "reservada") + k(cvh.filter((u) => u.situacao === "quarentena").length, "Aguardando liberação", "filtro", "quarentena") + (SEM_INT ? "" : k(noInt, "Na Intensivet", "aba", "int")) + "</div>" + liberadasRecentes();
@@ -554,11 +557,25 @@ function resumoPaciente(u) {
   return L.length ? '<dl class="dl" style="margin:0 0 10px">' + L.map((x) => "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd>").join("") + "</dl>" : '<p class="nota">Ainda sem os dados do paciente. Eles chegam quando a bolsa é reservada ou liberada no HemoPlusVet.</p>';
 }
 // seções da ficha da bolsa: cada uma abre as opções com uma linha dizendo para que serve
+const ETAPA_AT = { aberto: "aberto", possivel: "aberto", autorizado: "aberto", pago: "pago", testes: "testes", fracionamento: "fracionamento", preparo: "preparo", pronta: "pronta", retirada: "saiu", entregue: "finalizado (entregue)", concluido: "encerrado (transfundida)", cancelado: "cancelado" };
+function destinoHtml(r) {
+  const B = r.bolsas || [], dh = (x) => { if (!x) return ""; const d = new Date(x); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) + " " + d.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }); };
+  const mae = B[0], fr = B.slice(1), soma = fr.reduce((t, x) => t + (+x.volume || 0), 0);
+  const linha = (x) => { const fim = x.transfundida ? "transfundida " + dh(x.transfundida) : x.entregue ? "entregue " + dh(x.entregue) : x.liberada ? "liberada " + dh(x.liberada) : "";
+    return '<div class="item" style="padding:10px 0;border-top:1px solid #EEE5DB' + (x.nivel ? ";margin-left:" + Math.min(x.nivel, 3) * 14 + "px" : "") + '"><div class="t"><b>' + esc(x.id) + "</b> · " + (x.volume != null ? fmt(x.volume) + " mL" : "") + ' <span class="chip ' + (COR_SIT[x.situacao] || "") + '">' + esc(x.esvaziada ? "esvaziada" : ROT_SIT[x.situacao] || x.situacao) + "</span>" +
+      (x.paciente ? "<br><small>Paciente <b>" + esc(String(x.paciente).toUpperCase()) + "</b>" + (x.clinica ? " · " + esc(x.clinica) : "") + "</small>" : "") +
+      (x.atendimento ? '<br><small>Atendimento ' + esc(x.atendimento) + (x.etapa ? " · " + esc(ETAPA_AT[x.etapa] || x.etapa) : "") + (fim ? " · " + esc(fim) : "") + "</small>" : fim ? "<br><small>" + esc(fim) + "</small>" : "") +
+      "<br><small>" + (x.mae ? "Fração de " + esc(x.mae) + " · feita " : "Bolsa mãe · ") + esc(dh(x.criado)) + " · " + esc(x.local || "CVH") + "</small></div>" +
+      (x.atendimento ? '<div class="acoes-form" style="margin-top:6px"><button class="btn peq sec" data-a="voltarAt" data-v="' + esc(x.atendimento) + '">Abrir o atendimento</button><button class="btn peq sec" data-a="uni" data-v="' + esc(x.id) + '">Abrir a bolsa</button></div>' : '<div class="acoes-form" style="margin-top:6px"><button class="btn peq sec" data-a="uni" data-v="' + esc(x.id) + '">Abrir a bolsa</button></div>') + "</div>"; };
+  return '<div class="cx" style="margin-top:12px"><h2>Destino da bolsa</h2><p class="nota">' + (fr.length ? fr.length + (fr.length === 1 ? " fração" : " frações e alíquotas") + " somando " + fmt(soma) + " mL" + (mae && mae.volume != null ? " · ficaram " + fmt(mae.volume) + " mL na bolsa mãe" : "") : "Esta bolsa não foi fracionada.") + "</p>" + B.map(linha).join("") + "</div>";
+}
 function gruposUnidade(u) {
   const D = u.dados || {}, fim = ["utilizada", "descartada"].includes(u.situacao), cvh = (u.local || "CVH") === "CVH", G = [];
   const R = D.reservaInfo || {}, temPac = !!(R.hp || (D.uso && (D.uso.paciente || {}).nome) || R.atendimento || ["reservada", "retirada", "utilizada", "transito"].includes(u.situacao));
   if (temPac) G.push({ k: "exames", t: "Paciente e exames", d: "Dados do receptor, prova de compatibilidade e tipagem; laudos", o: [["laudoCompat", "Laudo da prova de compatibilidade", "Abre o laudo com paciente, solicitante, bolsa e resultado já preenchidos. Falta conferir e pôr as fotos."], ["laudoTip", "Laudo da tipagem do paciente", "Abre o laudo de tipagem do receptor com o resultado já marcado. Falta conferir e pôr as fotos."]] });
   if (u.situacao === "descartada" && S.admin) G.push({ k: "desc", t: "Descarte", d: ((D.descarte || {}).motivo || "Descartada") + (D.descarte && D.descarte.automatico ? " · automático" : ""), o: [["voltarDescarte", "Voltar ao estoque", "Devolve a bolsa ao estoque, com o motivo. Se ela estiver vencida, informe a validade correta."]] });
+  // Destino da bolsa (Plínio, 17/12/2026): frações, alíquotas e para quem foi cada uma
+  G.push({ k: "destino", t: "Destino da bolsa", d: "Frações, alíquotas e para quem foi cada uma", o: [] });
   const E = []; if (u.situacao !== "descartada") E.push(["etq", "Etiqueta da bolsa", "A etiqueta do hemocomponente (Zebra ou Brother), com os dados da doação."]);
   if (["reservada", "retirada", "utilizada", "transito"].includes(u.situacao)) E.push(["etqRes", "Etiqueta de reserva e liberação", "Paciente, tipagens, prova de compatibilidade e quem liberou."]);
   if (["reservada", "retirada", "transito", "utilizada"].includes(u.situacao)) E.push(["etqEnt", "Etiqueta de entrega para o motoboy", "Brother 62 mm: clínica, endereço, paciente, médico veterinário e o que vai na caixa."]);
@@ -1234,14 +1251,14 @@ function telaEstoque() {
   const mes = f.sit === "mes";
   if (mes && !S.mesB) { carregarMes(mesAtual()); }
   const base = mes ? (S.mesL || []) : S.uni;
-  let L = base.filter((u) => mes ? true : f.sit === "ativas" ? !["utilizada", "descartada"].includes(u.situacao) : u.situacao === f.sit);
+  let L = base.filter((u) => mes ? true : naSit(u, f.sit));
   if (f.comp) L = L.filter((u) => u.componente === f.comp);
   // DEA 1 e Dal se combinam (ex.: DEA 1 − com DAL +); tocar de novo no mesmo desmarca
   if (f.dea) L = L.filter((u) => (f.dea === "DEA1-" ? /DEA 1 −/ : /DEA 1 \+/).test(tipoDe(u)));
   if (f.dal) L = L.filter((u) => (f.dal === "DAL-" ? /DAL −/ : /DAL \+/).test(tipoDe(u)));
   L.sort((a, b) => mes ? dataBolsa(b).localeCompare(dataBolsa(a)) || a.id.localeCompare(b.id, "pt", { numeric: true }) : String(a.validade || "9").localeCompare(String(b.validade || "9")));
   const fb = (campo, v, t) => '<button class="' + (f[campo] === v ? "on" : "") + '" data-a="f" data-c="' + campo + '" data-v="' + v + '">' + t + "</button>";
-  const nSit = (k) => k === "mes" ? "" : S.uni.filter((u) => k === "ativas" ? !["utilizada", "descartada"].includes(u.situacao) : u.situacao === k).length;
+  const nSit = (k) => k === "mes" ? "" : S.uni.filter((u) => naSit(u, k)).length;
   const abasSit = '<nav class="abas abas-sit">' + SIT_ABAS.map(([k, t]) => { const n = nSit(k); return '<button class="' + (f.sit === k ? "on" : "") + '" data-a="f" data-c="sit" data-v="' + k + '">' + t + (n !== "" ? ' <span class="n">' + n + "</span>" : "") + "</button>"; }).join("") + "</nav>";
   const [ay, am] = (S.mesB || mesAtual()).split("-").map(Number), mesNav = mes ? '<div class="mes-nav"><button class="btn sec peq" data-a="mesB" data-v="-1" aria-label="Mês anterior">‹</button><b>' + MESES[am - 1].replace(/^./, (c) => c.toUpperCase()) + " de " + ay + '</b><button class="btn sec peq" data-a="mesB" data-v="1" aria-label="Próximo mês"' + ((S.mesB || mesAtual()) >= mesAtual() ? " disabled" : "") + ">›</button></div>" : "";
   // lista do mês: por data da coleta, com o que aconteceu com cada bolsa
@@ -2379,6 +2396,8 @@ document.addEventListener("click", async (ev) => {
   if (a === "uSec") { const u = S.uni.find((x) => x.id === S.uniAberta); if (!u) return; const g = gruposUnidade(u).find((x) => x.k === v); if (!g) return;
     document.querySelectorAll(".sec-u").forEach((x) => x.classList.toggle("on", x === b));
     const btn = (o) => '<div class="o"><button class="btn peq ' + (o[3] || "sec") + '" data-a="uAcao" data-v="' + o[0] + '">' + esc(o[1]) + "</button><small>" + esc(o[2]) + "</small></div>";
+    if (v === "destino") { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>Destino da bolsa</h2><p class="nota">Carregando…</p></div>';
+      try { const r = await est("estDestinoBolsa", u.id); if (S.uniAberta === u.id) $("#uForm").innerHTML = destinoHtml(r); } catch (e) { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><p class="nota">' + esc(e.message) + "</p></div>"; } return; }
     $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>' + esc(g.t) + "</h2>" + (v === "exames" ? resumoPaciente(u) : "") + '<div class="opc">' + g.o.map(btn).join("") + "</div></div>"; return; }
   if (a === "tfConf") { const sem = ($("#tfSem") || {}).checked, txt = (($("#tfRec") || {}).value || "").trim(), r = recEscolhido();
     if (!sem && !txt) return toast(v === "receptorUso" ? "Informe o receptor." : "Informe o receptor ou marque para informar depois.");
