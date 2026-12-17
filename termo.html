@@ -61,7 +61,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261217103519';
+  var VERSAO = '20261217104425';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -1229,10 +1229,12 @@ async function fillSend(btn){const err=$('#rErr');const d=cleanDraft();const img
   if(m.length){err.textContent='Falta '+m.join(', ')+'.';return;}err.textContent='';
   const rsp={img,sig:respPad.toSig(),opened:S.opened,dev:deviceInfo()};
   try{await busy(btn,()=>API.fill(S.token,d,rsp));}catch(e){err.textContent=e.message;return;}
+  try{const g=await API.getPublic(S.token);S.fillTerm=g.term||null;S.sit=g.situacao||[];}catch(_){}
   S.fillNome=d.resp.nome;S.fillEmail=d.resp.email;S.view='filldone';render();window.scrollTo(0,0);}
 function fillDoneHTML(){return`<main class="reader ${S.mob?'':'desk'}"><div class="done-hero"><div class="seal"><img src="${AS.A.selo}" alt="Selo CVH"></div>
   <h1>Termo enviado</h1><p>Obrigado${S.fillNome?', '+esc(firstName(S.fillNome)):''}! O CVH recebeu os seus dados e a sua assinatura. Assim que o CVH assinar, o PDF com as duas assinaturas chega no seu e-mail${S.fillEmail?' ('+esc(S.fillEmail)+')':''}.</p></div>
-  <div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="${esc(waLink(CVH_WHATS,'Olá, CVH! Preenchi e assinei o Termo do Clube de Doadores.'))}">Falar com o CVH pelo WhatsApp</a></div></main>`;}
+  ${statusTermoHTML()}${S.fillTerm?naoEfHTML(S.fillTerm):''}<div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="${esc(waLink(CVH_WHATS,'Olá, CVH! Preenchi e assinei o Termo do Clube de Doadores.'))}">Falar com o CVH pelo WhatsApp</a></div>
+  ${S.fillTerm?'<div class="paper">'+renderDoc(S.fillTerm,{mob:S.mob})+'</div>':''}</main>`;}
 // adesão ao Clube e vigência do termo no alto da página do responsável (Plínio, 16/12/2026); o PDF final só depois da decisão da equipe
 const AD_TC={pendente:['#E2B53C','Adesão pendente','Aguardando conclusão da triagem inicial.'],efetivada:['#2E7D32','Adesão efetivada','Animal aprovado para integrar o Clube do Doador.'],suspensa:['#D9822B','Adesão suspensa','Impedimento temporário identificado. Aguardando reavaliação.'],nao_efetivada:['#A83D3D','Adesão não efetivada','Processo de admissão encerrado por inaptidão definitiva.']};
 const sitTermo=()=>S.sit||[],adFinal=()=>sitTermo().every(x=>!x.adesao||x.adesao==='efetivada'||x.adesao==='nao_efetivada'),chaveFinal=()=>sitTermo().map(x=>x.nome+':'+x.adesao).join('|');
@@ -1240,7 +1242,7 @@ const sitTermo=()=>S.sit||[],adFinal=()=>sitTermo().every(x=>!x.adesao||x.adesao
 function passosAd(x){const P=[['Triagem e primeira coleta',x.coleta],['Exames da primeira coleta',x.exames],['Avaliação final do CVH',false]];return'<ul class="ad-ps">'+P.map(([t,ok])=>'<li class="'+(ok?'ok':'')+'"><i>'+(ok?'✓':'')+'</i>'+t+(ok?'':'<em> · falta</em>')+'</li>').join('')+'</ul>';}
 function statusTermoHTML(){const L=sitTermo();if(!L.length)return'';const br=v=>v?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'';
   return'<div class="ad-tc">'+L.map(x=>{const a=AD_TC[x.adesao];return'<div class="ad-tc-l"><b class="ad-tc-n">'+esc(x.nome)+'</b>'+(a?'<div class="ad-tc-s"><i style="background:'+a[0]+'"></i><div><b>'+a[1]+'</b><span>'+a[2]+(x.adesao==='suspensa'&&x.reavaliar?' Reavaliação prevista para '+br(x.reavaliar)+'.':'')+'</span>'+(x.adesao==='pendente'?passosAd(x):'')+'</div></div>':'')+
-    '<div class="ad-tc-s"><i style="background:'+(x.substituido?'#fff;border:2px solid #BDB3A8':'#2E7D32')+'"></i><div><b>'+(x.substituido?'Termo substituído por versão posterior':'Termo vigente')+'</b>'+(x.substituido?'<span>Substituído pelo termo '+esc(x.substituido.por)+' em '+dataHora(x.substituido.em)+'.</span>':'')+'</div></div></div>';}).join('')+
+    '<div class="ad-tc-s"><i style="background:'+(x.substituido?'#fff;border:2px solid #BDB3A8':x.aguardaCvh?'#E2B53C':'#2E7D32')+'"></i><div><b>'+(x.substituido?'Termo substituído por versão posterior':x.aguardaCvh?'Termo aguardando a assinatura do CVH':'Termo vigente')+'</b>'+(x.substituido?'<span>Substituído pelo termo '+esc(x.substituido.por)+' em '+dataHora(x.substituido.em)+'.</span>':'')+'</div></div></div>';}).join('')+
     (adFinal()?'':'<p class="ad-tc-o">O PDF final será disponibilizado após a conclusão da triagem inicial. O termo completo está aqui embaixo para ler quando quiser.</p>')+'</div>';}
 function naoEfHTML(f){const L=sitTermo().filter(x=>x.adesao==='nao_efetivada').map(x=>x.nome);
   // impedimento temporário (pendente com reavaliação ou suspensa): a mesma mensagem carinhosa, com "ainda" (Plínio, 16/12/2026)
@@ -1366,7 +1368,7 @@ window.CVH_TCLE_MODELO=(esp)=>model(termoContingencia(esp));
 (async function init(){if(CONTING)return;render();
   const t=await tokenFromURL();
   if(t){S.token=t.toUpperCase();try{const res=await API.getPublic(S.token);S.opened=new Date().toISOString();if(res.status==='preencher'){const b=blankDraft(),d=res.draft||{};S.draft={resp:Object.assign(b.resp,d.resp||{}),animais:(d.animais||[]).length?d.animais.map(a=>Object.assign(blankAnimal(),a)):[blankAnimal()],ajustes:Object.assign(b.ajustes,d.ajustes||{})};S.view='fill';}
-    else if(res.status==='preenchido'){S.fillNome=res.nome||'';S.view='filldone';}
+    else if(res.status==='preenchido'){S.fillNome=res.nome||'';S.fillTerm=res.term||null;S.sit=res.situacao||[];S.view='filldone';}
     else if(res.status==='assinado'){S.full=res.term;S.sit=res.situacao||[];S.pdfFinal=res.pdfFinal||'';S.view='respdone';setTimeout(pdfFinalSeFor,600);}else{S.term=res.term;S.sit=res.situacao||[];S.view='resp';}}catch(e){S.err=e.message;S.view='error';}render();return;}
   if(PAINEL){
     S.pin='painel';
