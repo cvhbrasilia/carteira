@@ -793,18 +793,31 @@ async function salvarMicro() {
 
 /* ── desleucocitação (5.2): filtros Fresenius; o estoque fica com o volume depois do filtro ── */
 const FILTROS = [["BioR 01 plus/max", 33], ["BioR 02 plus", 50]];
+// desleucocitação pelos pesos (Plínio, 17/12/2026): o mesmo caminho do fracionamento, com a balança (peso digitado ou pela foto do visor), o modelo da bolsa e o volume calculado; nada de escrever o volume
 function formDesleuco(u) {
-  return '<div class="cx" style="margin-top:12px"><h2>Desleucocitar ' + esc(u.id) + '</h2><label>Filtro</label><select id="dlF">' + FILTROS.map(([n, v]) => '<option value="' + n + '">' + n + " · retém ±" + v + " mL</option>").join("") + "</select>" +
-    '<label>Volume antes (mL)</label><input type="text" inputmode="decimal" id="dlA" value="' + (u.volume_ml != null ? fmt(u.volume_ml) : "") + '"><label>Volume depois (mL)</label><input type="text" inputmode="decimal" id="dlD"><p id="dlR"></p>' +
-    '<div class="bts"><button class="btn peq" data-a="dlConf">Registrar</button><button class="btn sec peq" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button></div></div>';
+  const c = u.componente;
+  return '<div class="cx" style="margin-top:12px"><h2>Desleucocitar ' + esc(u.id) + '</h2>' +
+    '<div class="fw-p"><h3><span>1</span> Filtro</h3><label>Filtro</label><select id="dlF">' + FILTROS.map(([n, v]) => '<option value="' + n + '">' + n + " · retém ±" + v + " mL</option>").join("") + '</select><label>Lote do filtro <small>opcional</small></label><input type="text" id="dlLote" maxlength="60"></div>' +
+    '<div class="fw-p"><h3><span>2</span> Pese a bolsa antes de filtrar</h3><label>Modelo da bolsa</label><select id="dlTA">' + optBolsas(c, "ch-final") + "</select>" + campoPeso("dlPA", "Peso da bolsa antes (g)", u.peso_g != null ? "último registro " + fmt(u.peso_g, 1) + " g" : "g") + '<p class="fw-res" id="dlVA"></p></div>' +
+    '<div class="fw-p"><h3><span>3</span> Pese a bolsa depois do filtro</h3><label>Modelo da bolsa que recebeu o sangue filtrado</label><select id="dlTD">' + optBolsas(c, "ch-final") + "</select>" + campoPeso("dlPD", "Peso da bolsa depois (g)") + '<p class="fw-res" id="dlVD"></p></div>' +
+    '<p id="dlR"></p><label>Observação <small>opcional</small></label><input type="text" id="dlObs" maxlength="300">' +
+    '<div class="bts igual" style="margin-top:12px"><button class="btn sec" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button><button class="btn" data-a="dlConf">Registrar</button></div></div>';
+}
+function dlValores() {
+  const u = S.uni.find((x) => x.id === S.uniAberta); if (!u || !$("#dlPA")) return null;
+  const d = densDe(u.componente), tA = +$("#dlTA").value, tD = +$("#dlTD").value, pA = num($("#dlPA").value), pD = num($("#dlPD").value);
+  const vA = pA != null && pA > tA ? (pA - tA) / d : null, vD = pD != null && pD > tD ? (pD - tD) / d : null;
+  return { tA, tD, pA, pD, vA, vD, f: FILTROS.find((x) => x[0] === $("#dlF").value) || FILTROS[0] };
 }
 function calcDesleuco() {
-  const a = num(($("#dlA") || {}).value), d = num(($("#dlD") || {}).value), f = FILTROS.find((x) => x[0] === ($("#dlF") || {}).value) || FILTROS[0], r = $("#dlR"); if (!r) return;
-  if (a == null || d == null) { r.innerHTML = "<small>O filtro retém cerca de " + f[1] + " mL. O estoque fica com o volume depois.</small>"; return; }
-  const dif = a - d, div = dif - f[1];
-  r.innerHTML = "Diferença observada <b>" + fmt(dif) + " mL</b> · esperada " + f[1] + ' mL · divergência <span class="chip ' + (Math.abs(div) > 10 ? "al" : "ok") + '">' + (div > 0 ? "+" : "") + fmt(div) + " mL</span>";
+  const V = dlValores(), r = $("#dlR"); if (!V || !r) return;
+  $("#dlVA").textContent = V.pA == null ? "" : V.vA == null ? "Peso menor que a tara: confira o modelo." : "A bolsa tem " + fmt(V.vA, 1) + " mL antes do filtro.";
+  $("#dlVD").textContent = V.pD == null ? "" : V.vD == null ? "Peso menor que a tara: confira o modelo." : "Ficaram " + fmt(V.vD, 1) + " mL depois do filtro.";
+  if (V.vA == null || V.vD == null) { r.innerHTML = "<small>O filtro retém cerca de " + V.f[1] + " mL. O estoque fica com o volume depois, calculado pelo peso.</small>"; return; }
+  const dif = V.vA - V.vD, div = dif - V.f[1];
+  r.innerHTML = V.vD > V.vA ? '<span class="chip al">O volume depois está maior que o de antes. Confira os pesos e os modelos.</span>' : "Retido no filtro <b>" + fmt(dif, 1) + " mL</b> · esperado " + V.f[1] + ' mL · divergência <span class="chip ' + (Math.abs(div) > 10 ? "al" : "ok") + '">' + (div > 0 ? "+" : "") + fmt(div, 1) + " mL</span>";
 }
-document.addEventListener("input", (ev) => { if (["dlA", "dlD", "dlF"].includes(ev.target.id)) calcDesleuco(); if (["lvA", "lvD"].includes(ev.target.id)) calcLavar(); });
+document.addEventListener("input", (ev) => { if (["dlPA", "dlPD", "dlF", "dlTA", "dlTD"].includes(ev.target.id)) calcDesleuco(); if (["lvA", "lvD"].includes(ev.target.id)) calcLavar(); });
 // lavagem do CH (padronização de 10/12/2026): igual à desleucocitação, sem filtro; o estoque fica com o volume depois
 function formLavar(u) {
   return '<div class="cx" style="margin-top:12px"><h2>Lavar ' + esc(u.id) + '</h2><div class="grade"><div><label>Volume antes (mL)</label><input type="text" inputmode="decimal" id="lvA" value="' + (u.volume_ml != null ? fmt(u.volume_ml) : "") + '"></div><div><label>Volume depois (mL)</label><input type="text" inputmode="decimal" id="lvD"></div></div><label>Observação <small>opcional</small></label><input type="text" id="lvO" maxlength="300"><p id="lvR"></p>' +
@@ -815,7 +828,7 @@ function calcLavar() {
   r.innerHTML = a == null || d == null ? "<small>O estoque fica com o volume depois da lavagem.</small>" : d > a ? '<span class="chip al">O volume depois está maior que o de antes. Confira.</span>' : "Diferença <b>" + fmt(a - d) + " mL</b>";
 }
 document.addEventListener("change", (ev) => { if (ev.target.id !== "etqForcaPcr") return; const ids = String(ev.target.dataset.v || "").split("|").filter(Boolean); ids.forEach((i) => ev.target.checked ? FORCA_PCR.add(i) : FORCA_PCR.delete(i)); const pv = $("#etqPrev"), f = ($(".esc-etq .filtros button.on") || {}).dataset; if (pv) previaEtiqueta(pv.dataset.id, f ? f.v : undefined); });
-document.addEventListener("change", (ev) => { if (ev.target.id === "dlF") calcDesleuco(); if (ev.target.id === "corArq") avaliarCor(ev.target.files[0]); });
+document.addEventListener("change", (ev) => { if (["dlF", "dlTA", "dlTD"].includes(ev.target.id)) calcDesleuco(); if (ev.target.id === "corArq") avaliarCor(ev.target.files[0]); });
 // coloração (5.6): cor média do centro da foto; plasma esperado amarelo (sem tom vermelho nem verde)
 let COR_AV = null;
 async function avaliarCor(file) {
@@ -2553,7 +2566,11 @@ document.addEventListener("click", async (ev) => {
   if (a === "microAbrir") { const u = S.uni.find((x) => x.id === S.uniAberta); if (u) { $("#uForm").innerHTML = formMicro(u); $("#miCom").focus(); } return; }
   if (a === "miConf") return salvarMicro();
   if (a === "lvConf") { const a1 = num($("#lvA").value), d1 = num($("#lvD").value); if (a1 == null || d1 == null) return toast("Informe os volumes antes e depois."); if (d1 > a1) return toast("O volume depois está maior que o de antes. Confira."); return acaoUnidade("lavar", { volAntes: a1, volDepois: d1, obs: $("#lvO").value }); }
-  if (a === "dlConf") { const u = S.uni.find((x) => x.id === S.uniAberta); return acaoUnidade("desleucocitar", { filtro: $("#dlF").value, volAntes: num($("#dlA").value), volDepois: num($("#dlD").value) }); }
+  if (a === "dlConf") { const V = dlValores(); if (!V) return;
+    if (V.pA == null || V.pD == null) return toast("Pese a bolsa antes e depois do filtro (digite o peso ou use a foto do visor).");
+    if (V.vA == null || V.vD == null) return toast("Peso menor que a tara: confira o modelo da bolsa.");
+    if (V.vD > V.vA) return toast("O volume depois está maior que o de antes. Confira os pesos e os modelos.");
+    return acaoUnidade("desleucocitar", { filtro: $("#dlF").value, lote: ($("#dlLote").value || "").trim(), obs: ($("#dlObs").value || "").trim(), volAntes: Math.round(V.vA * 10) / 10, volDepois: Math.round(V.vD * 10) / 10, pesoAntes: V.pA, pesoDepois: V.pD, taraAntes: V.tA, taraDepois: V.tD }); }
   if (a === "corFoto") { const f = $("#corArq"); if (f) { f.value = ""; f.click(); } return; }
   if (a === "corSalvar") { if (!COR_AV) return; const o = { foto: COR_AV.b64, resultado: COR_AV.resultado, motivo: COR_AV.motivo, cor: COR_AV.cor }; COR_AV = null; return acaoUnidade("coloracao", o); }
   if (a === "qcDec") { if (v === "descartar" && !confirm("Determinar o descarte desta bolsa?")) return; return acaoUnidade("decisaoQC", { decisao: v, nota: ($("#qcNota") || {}).value || "" }); }
@@ -2602,7 +2619,7 @@ async function lerPesoFoto(file) {
     const r = await ponte("iaRapida", "balanca", "image/jpeg", b64);
     // a foto fica guardada 30 dias na aba Fotos da balança da Produção, com o peso lido (Plínio, 16/12/2026)
     try { const lb = campo.closest("div") && campo.closest("div").previousElementSibling, rotulo = lb && lb.tagName === "LABEL" ? lb.textContent : ALVO_FOTO;
-      est("estBalancaFoto", { b64, campo: rotulo, ref: (S.fw && S.fw.mae) || S.prodAberta || "", peso: r && r.peso != null ? +String(r.peso).replace(",", ".") * (/kg/i.test(r.unidade || "") ? 1000 : 1) : null }).catch(() => {}); } catch (_) {}
+      est("estBalancaFoto", { b64, campo: rotulo, ref: (S.fw && S.fw.mae) || S.prodAberta || S.uniAberta || "", peso: r && r.peso != null ? +String(r.peso).replace(",", ".") * (/kg/i.test(r.unidade || "") ? 1000 : 1) : null }).catch(() => {}); } catch (_) {}
     let g = num(r && r.peso); if (g != null && /kg/i.test(r.unidade || "")) g = g * 1000;
     if (!r || !r.legivel || g == null) throw new Error("Não deu para ler o visor. Tire outra foto, de frente e sem reflexo, ou digite o peso.");
     campo.value = Math.round(g * 10) / 10; campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
