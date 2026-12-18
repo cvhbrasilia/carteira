@@ -1918,16 +1918,35 @@ document.addEventListener("change", async (e) => { const i = e.target; if (!i ||
     else { embGuardar({ foto: M.foto.split(",")[1] }); toast("Foto da bolsa guardada.", 2500); }
     embalagem({ unidade: M.uni, atendimento: M.at }); } catch (err) { toast(err.message, 6000); } finally { i.value = ""; } });
 // sequência da embalagem: ler a bolsa, foto da bolsa, ler a caixa e dar a saída (Uber ou motoboy)
+// cada passo lido fica também no aparelho até o servidor confirmar: se a tela recarrega ou a rede falha no meio, nada precisa ser lido de novo (Plínio, 17/12/2026)
+const embLocal = (rem) => { try { const x = JSON.parse(localStorage.getItem("cvh_emb_" + rem) || "null"); return x && Date.now() - x.em < 24 * 36e5 ? x : null; } catch (e) { return null; } };
+function embLocalPor(rem, o) { if (o.foto) return; try { const x = embLocal(rem) || { lidas: [] }; if (o.bolsa) x.bolsa = true; if (o.caixa) x.caixa = true; if (o.bolsaId != null && !x.lidas.includes(String(o.bolsaId))) x.lidas.push(String(o.bolsaId)); if (o.via) x.via = o.via; if (o.link != null) x.link = o.link; x.em = Date.now(); localStorage.setItem("cvh_emb_" + rem, JSON.stringify(x)); } catch (e) {} }
+// tira do aparelho só o que o servidor já tem
+function embLocalConfere(r) { try { const x = embLocal(r.id); if (!x) return; const G = (r.dados || {}).emb || {}; if (r.situacao !== "preparo" || ((!x.bolsa || G.bolsa) && (!x.caixa || G.caixa) && (x.lidas || []).every((i) => (G.lidas || []).includes(i)) && (!x.link || !!G.link) && (!x.via || G.via === x.via))) localStorage.removeItem("cvh_emb_" + r.id); } catch (e) {} }
 async function embGuardar(o) {
   const M = S.emb; if (!M) return;
-  try { const r = await est("estRemessaAcao", M.rem, "conferir", o); const i = S.rem.findIndex((x) => x.id === r.id); if (i >= 0) S.rem[i] = r; if (o.foto && S.emb === M) M.foto = "salva"; }
-  catch (e) { toast("Não consegui guardar este passo: " + e.message, 6000); }
+  embLocalPor(M.rem, o);
+  for (let t = 0; t < 2; t++) {
+    try { const r = await est("estRemessaAcao", M.rem, "conferir", o); const i = S.rem.findIndex((x) => x.id === r.id); if (i >= 0) S.rem[i] = r; if (o.foto && S.emb === M) M.foto = "salva"; embLocalConfere(r); return; }
+    catch (e) { if (t) toast("Não consegui guardar este passo: " + e.message + (o.foto ? "" : " Ficou guardado neste aparelho e vai de novo sozinho."), 7000); else await new Promise((ok) => setTimeout(ok, 1200)); }
+  }
+}
+// o que ficou só no aparelho volta para a tela e é mandado de novo ao servidor
+function embRetomar(M, r) {
+  const x = embLocal(r.id); if (!x) return; const G = (r.dados || {}).emb || {}, U = (r.unidades || []).map(String), falta = [];
+  if (x.bolsa && !G.bolsa && !M.multi) { M.bolsa = true; falta.push({ bolsa: true }); }
+  if (x.caixa && !G.caixa) { M.caixa = true; falta.push({ caixa: true }); }
+  for (const i of x.lidas || []) if (U.includes(i) && !(G.lidas || []).includes(i)) { if (!M.lidas.includes(i)) M.lidas.push(i); falta.push({ bolsaId: i }); }
+  if (x.link && !G.link) { M.link = x.link; if (x.via) M.via = x.via; falta.push({ via: M.via, link: x.link }); }
+  if (!falta.length) return embLocalConfere(r);
+  (async () => { for (const o of falta) { try { const r2 = await est("estRemessaAcao", r.id, "conferir", o); const i = S.rem.findIndex((y) => y.id === r2.id); if (i >= 0) S.rem[i] = r2; embLocalConfere(r2); } catch (e) { break; } } })();
 }
 function passosEmb(u, r, at) {
   // o que já foi feito fica guardado na caixa (servidor): ao voltar, em qualquer aparelho, continua de onde parou
   const G = (r.dados || {}).emb || {};
   const M = S.emb = S.emb && S.emb.rem === r.id ? S.emb : { rem: r.id, uni: u.id, at: at.id || "", bolsa: !!G.bolsa, caixa: !!G.caixa, foto: G.foto ? "salva" : "", via: G.via || (at.modalidade === "uber" ? "uber" : "motoboy"), link: G.link || "", lidas: (G.lidas || []).slice(), fotos: Object.keys(G.fotos || {}) };
   M.multi = embMulti(r);
+  if (!M.retomado) { M.retomado = 1; embRetomar(M, r); }
   const ok = (x) => x ? ' <b style="color:#2E7D32">✓</b>' : "", dig = '<input type="text" class="embDig" placeholder="digite o código" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">', digCx = '<input type="text" class="embDig" placeholder="ou digite só ' + esc(r.id) + '" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">';
   const passo = (t, feito, acoes, nota, um) => '<div class="emb-p"><b>' + t + ok(feito) + "</b>" + (acoes ? '<div class="emb-a"' + (um ? ' style="grid-template-columns:1fr"' : "") + ">" + acoes + "</div>" : "<span></span>") + (nota ? "<small>" + nota + "</small>" : "") + "</div>";
   // sem tela de leitor: câmera ou código digitado; o leitor de código de barras funciona em qualquer momento
