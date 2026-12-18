@@ -61,7 +61,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261218025610';
+  var VERSAO = '20261218123331';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2010,7 +2010,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261218025610">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy-dea.webmanifest?v=20261218123331">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy DEA+</title>
 <style>
@@ -3417,6 +3417,17 @@ const hoje = () => { const d = new Date(); return d.getFullYear() + "-" + p2(d.g
 let tT = null;
 function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 4000); }
 // Fiorino (Plínio, 15/12/2026): doador buscado hoje; com o carro pego e sem deslocamento em curso, pergunta se vai levar de volta ao mesmo endereço
+// Fiorino (Plínio, 18/12/2026): depois de buscar o último doador da fila, a volta para a base começa sozinha, com a quilometragem da chegada,
+// sem tocar em "Voltar para a base". Uma tentativa por busca; se o servidor recusar (foto do hodômetro obrigatória, por exemplo), abre a folha de sempre.
+let BASE_AUTO = false;
+async function baseAuto() {
+  if (BASE_AUTO || !D || !fio() || !D.base || $("#modal").classList.contains("on")) return false; const e = expAberto(), ul = ultima(); if (!e || !ul || ativa() || fila().length || estadoExp(e) !== "parado") return false;
+  const L = minhas().filter((p) => p.status === "concluido" && p.concluido_em && Date.parse(p.concluido_em) >= Date.parse(e.inicio_em || 0)).sort((x, y) => Date.parse(y.concluido_em) - Date.parse(x.concluido_em)), u = L[0];
+  if (!u || !(u.servicos || []).some((x) => x.tipo === "doador_buscar") || Date.now() - Date.parse(u.concluido_em) > 30 * 6e4) return false;
+  const ch = "cvh_base_auto_" + e.id + "_" + u.id; if (lsGet(ch, false)) return false; lsSet(ch, true); BASE_AUTO = true;
+  try { await srv("motoParada", null, "base", { km: +ul.km }); BASE_AUTO = false; toast("Rota de volta para o " + (D.base.nome || "CVH") + " iniciada.", 6000); await carregar(true); return true; }
+  catch (er) { BASE_AUTO = false; A.base(); return false; }
+}
 function voltaPerguntar() {
   if (!D || !fio() || $("#modal").classList.contains("on")) return; const e = expAberto(); if (!e || ativa()) return;
   const hj = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10), todas = D.paradas || [];
@@ -3892,7 +3903,7 @@ async function carregar(silencio) {
     if (novos.length) { ULT = novos[novos.length - 1].id; lsSet("cvh_moto_ult", ULT); if (antes) { const c = novos.filter((x) => x.nivel === "critico"); if (c.length) alarme(c[c.length - 1].titulo, c[c.length - 1].corpo); else { somAviso(); toast(novos[novos.length - 1].titulo + " · " + novos[novos.length - 1].corpo, 8000); } } }
     if (antes) for (const r of D.remessas || []) { const r0 = (antes.remessas || []).find((x) => x.id === r.id) || {}; if (r.recebida_em && !r0.recebida_em) { somOk(); toast("Código de barras lido pela Intensivet · caixa " + r.id, 8000); } }
     if (!$("#modal").classList.contains("on")) pintar();
-    trajSync(); trajPerguntar(); posSync(); voltaPerguntar();
+    trajSync(); trajPerguntar(); posSync(); if (!(await baseAuto())) voltaPerguntar();
   } catch (e) {
     if (/APARELHO/.test(e.message)) { try { localStorage.removeItem("cvh_moto_k"); } catch (_) {} K = ""; return carregar(); }
     if (!silencio) toast(e.message || String(e), 6000);
