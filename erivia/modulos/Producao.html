@@ -1959,7 +1959,7 @@ function passosEmb(u, r, at) {
     '<div class="emb-p"><b>' + (M.multi ? "3" : "4") + '. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
     (etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" :
-    '<button class="btn" data-a="embSaida" style="width:100%"' + (embProntas(M) && M.caixa ? "" : " disabled") + ">Dar a saída · " + (M.multi ? "bolsas" : "bolsa") + " em trânsito</button>" + (embProntas(M) && M.caixa ? "" : '<small style="display:block;margin-top:4px">' + (M.multi ? "Leia e fotografe cada bolsa e leia a caixa para liberar a saída." : "Leia a bolsa e a caixa para liberar a saída.") + "</small>")) + "</div></div>";
+    '<div style="display:grid;grid-template-columns:' + (S.admin && !(embProntas(M) && M.caixa) ? "1fr 1fr" : "1fr") + ';gap:8px"><button class="btn" data-a="embSaida" style="width:100%"' + (embProntas(M) && M.caixa ? "" : " disabled") + ">Dar a saída · " + (M.multi ? "bolsas" : "bolsa") + " em trânsito</button>" + (S.admin && !(embProntas(M) && M.caixa) ? '<button class="btn sec" data-a="embSemLer" style="width:100%">Dar a saída sem ler</button>' : "") + "</div>" + (embProntas(M) && M.caixa ? "" : '<small style="display:block;margin-top:4px">' + (M.multi ? "Leia e fotografe cada bolsa e leia a caixa para liberar a saída." : "Leia a bolsa e a caixa para liberar a saída.") + (S.admin ? " O administrador pode dar a saída sem ler (fica registrado)." : "") + "</small>")) + "</div></div>";
 }
 // caixa com mais de uma bolsa (alíquotas), criada a partir de 12/12/2026 18h45: cada bolsa é lida pelo próprio código, na ordem, e fotografada (Plínio, 12/12/2026)
 const embMulti = (r) => (r.unidades || []).length > 1 && !!r.criado && new Date(r.criado) >= new Date(ETQ_DESDE);
@@ -2503,13 +2503,16 @@ document.addEventListener("click", async (ev) => {
   if (a === "rem") return abrirRem(v);
   if (a === "embVia") { if (S.emb) { S.emb.link = ($("#embUber") || {}).value || S.emb.link || ""; S.emb.via = v; embGuardar({ via: v, link: S.emb.link }); } return embalagem({ unidade: S.emb.uni, atendimento: S.emb.at }); }
   if (a === "embFoto") { const de = v || ($("#embFotoDe") || {}).value || ""; if (S.emb) S.emb.fotoAlvo = de; return tirarFoto($("#embFotoIn"), de && S.emb && S.emb.multi ? "Enquadre a bolsa " + de + " com a etiqueta e toque em Tirar a foto" : "Enquadre a embalagem e toque em Tirar a foto"); }
+  // saída sem a leitura da bolsa e da caixa: só o administrador, fica registrado na bolsa como "sem leitura" (Plínio, 17/12/2026)
+  if (a === "embSemLer") { const M = S.emb; if (!M || !S.admin) return; if (!confirm("Dar a saída da caixa " + M.rem + " sem ler a bolsa e a caixa? Fica registrado que a saída foi sem leitura.")) return;
+    M.semLeitura = true; const bs = document.querySelector('[data-a="embSaida"]'); if (bs) { bs.disabled = false; bs.click(); } return; }
   if (a === "embSaida") { const M = S.emb; if (!M) return;
     // caixa de isopor: precisa estar fria há 15 min
     { const at0 = (S.at || []).find((x) => x.remessa_id === M.rem || x.id === M.at) || {}, g = ((at0.dados || {}).envio || {}).geloEm, min = g ? Math.floor((Date.now() - Date.parse(g)) / 6e4) : null;
       if (min == null ? !confirm("A caixa de isopor ficou com gelo pelo menos 15 minutos antes de receber a bolsa?") : min < 15 && !confirm("A caixa está com gelo há só " + min + " min (o certo é 15). Dar a saída mesmo assim?")) return; }
     b.disabled = true;
     try { const lk0 = ($("#embUber") || {}).value || "", link = ((/https?:\/\/\S+/.exec(lk0) || [])[0] || lk0).trim();
-      await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link, foto: /^data:/.test(M.foto || "") ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa } });
+      await est("estRemessaAcao", M.rem, "saida", { modalidade: M.via, linkUber: link, foto: /^data:/.test(M.foto || "") ? M.foto.split(",")[1] : "", conferida: { bolsa: M.bolsa, caixa: M.caixa }, semLeitura: !!M.semLeitura });
       if (M.at) { const at = S.at.find((x) => x.id === M.at) || {};
         if (["testes", "fracionamento", "preparo"].includes(at.etapa)) await est("estAtendimentoEtapa", M.at, "pronta", {}).catch(() => null);
         if (M.via === "uber" && link) await est("estAtendimentoEtapa", M.at, "uber", { link }).catch(() => null);
