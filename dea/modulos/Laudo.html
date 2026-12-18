@@ -2050,6 +2050,7 @@ const TIPOS = {
   tipagem: { nome: "Tipagem sanguínea", sub: "DEA 1 e DAL nos cães, grupos A, B e AB nos gatos" },
   tecsa: { nome: "PCR e sorologia da TECSA", sub: "Lê o PDF da TECSA pelo número da doação, com Ct, OD e cut-off" },
   fiv: { nome: "Teste rápido FIV e FeLV", sub: "Resultado com a foto do teste", so: "gato" },
+  citopet: { nome: "Outros exames do Citopet", sub: "Citologia, mielograma e qualquer outro laudo do Citopet, com o texto e as imagens originais e os créditos ao laboratório" },
   ultrassom: { nome: "Ultrassonografia", sub: "Lê o PDF do laudo de ultrassom, com o texto e as imagens originais e os créditos ao médico veterinário" },
   coombs: { nome: "Teste de Coombs", sub: "Teste de antiglobulina direta" },
   compat: { nome: "Prova de compatibilidade", sub: "Em gel ou imunocromatográfica" },
@@ -2141,6 +2142,7 @@ function tituloPadrao() {
   if (t === "tipagem") return "Tipagem sanguínea" + (estado.papel ? " do " + estado.papel : "");
   if (t === "fiv") return "Teste rápido FIV e FeLV";
   if (t === "ultrassom") return "Ultrassonografia";
+  if (t === "citopet") return (estado.t && estado.t.titulo) || "Exame do Citopet";
   if (t === "coombs") return "Teste de Coombs";
   if (t === "compat") return "Prova de compatibilidade";
   if (t === "tecsa") { const ex = (estado.t.exames || []).filter((e) => e.on), p = ex.some((e) => e.tipo === "pcr"), s = ex.some((e) => e.tipo === "sorologia"); return p && s ? "PCR e sorologia" : s ? "Sorologia" : "PCR em tempo real"; }
@@ -2172,6 +2174,7 @@ function iniciarTipo(k) {
   if (k === "compat") estado.t = novaCompat();
   if (k === "requisicao") estado.t = { linhas: [], solicitante: null };
   if (k === "ultrassom") estado.t = novaUsg();
+  if (k === "citopet") { estado.t = novaCito(); estado.lido = false; estado.linhas = []; estado.notas = ""; estado.interp = ""; estado.avisos = []; estado.arquivos = []; GRAF = {}; LIDOS = []; }
   if (k === "tecsa") estado.t = { lido: false, exames: [], protocolo: "", liberado: "", rt: "Maria Cecilia C. Ferreira Martins, CRMV-MG 14208", arquivo: "", avisos: [] };
   if (k === "idexx") { estado.lido = false; estado.linhas = []; estado.notas = ""; estado.interp = ""; estado.avisos = []; estado.arquivos = []; GRAF = {}; LIDOS = []; }
   estado.exame.titulo = tituloPadrao(); ajustarNota(); kitsNoLaudo();
@@ -2315,6 +2318,7 @@ function aplicarLeitura(lidos) {
   // valor muito fora da referência (10 vezes, por exemplo): quase sempre é ponto ou vírgula lido errado no PDF
   linhas.forEach((l) => { if (l.v == null || l.rmax == null || !(l.rmax > 0)) return; if (l.v > l.rmax * 6 || (l.rmin > 0 && l.v < l.rmin / 6)) av.push(`Confira o valor de ${l.nome}: ${String(l.v).replace(".", ",")} ${l.un || ""} está muito fora da referência (${String(l.rmin).replace(".", ",")} a ${String(l.rmax).replace(".", ",")}). Pode ser ponto ou vírgula lido errado no PDF.`); });
   estado.avisos = av; estado.lido = true;
+  if (estado.tipo === "citopet") estado.exame.titulo = tituloPadrao();
 }
 function aplicarTecsa(r, nomeArq) {
   const t = estado.t, c = r.cab, av = [];
@@ -2397,7 +2401,7 @@ function dataRealizado() {
   return X.data;
 }
 function segundaVia() {
-  if (estado.tipo === "tecsa" || estado.tipo === "requisicao" || (estado.tipo === "idexx" && estado.exame.labNome) || libLab()) return false;
+  if (estado.tipo === "tecsa" || estado.tipo === "requisicao" || ((estado.tipo === "idexx" || estado.tipo === "citopet") && estado.exame.labNome) || libLab()) return false;
   const d = dataRealizado(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;
   const q = (typeof salvo !== "undefined" && salvo && salvo.assinadoEm) || null, m = q && String(q.data || "").match(/^(\d\d)\/(\d\d)\/(\d{4})/);
   const lib = m ? m[3] + "-" + m[2] + "-" + m[1] : hojeISO();
@@ -2515,7 +2519,7 @@ function solicitanteTxt() {
 function libLab() {
   const X = estado.exame || {}, T0 = estado.t || {};
   if (estado.tipo === "tecsa") return /^\d{4}-\d{2}-\d{2}$/.test(T0.liberado || "") ? { iso: T0.liberado, hora: "" } : null;
-  return estado.tipo === "idexx" && !estado.misto && X.labNome && /^\d{4}-\d{2}-\d{2}$/.test(X.labLiberado || "") ? { iso: X.labLiberado, hora: X.labHora || "" } : null;
+  return (estado.tipo === "idexx" || estado.tipo === "citopet") && !estado.misto && X.labNome && /^\d{4}-\d{2}-\d{2}$/.test(X.labLiberado || "") ? { iso: X.labLiberado, hora: X.labHora || "" } : null;
 }
 const diaLaudo = () => { const l = libLab(); return l ? l.iso : hojeISO(); };
 function liberacaoTxt() {
@@ -2991,6 +2995,7 @@ function blocosCorpo(x, w, cel) {
   else if (t === "compat") B = [...(estado.tip ? [...comTip(() => blocosTipagem(x, w, cel)), ESP(10), { h: 0, quebra: true, el: () => [] }] : []), ...blocosCompat(x, w, cel)];
   else if (t === "tecsa") B = blocosTecsa(x, w, cel);
   else if (t === "ultrassom") B = blocosUsg(x, w, cel);
+  else if (t === "citopet") B = blocosCito(x, w, cel);
   else if (t === "requisicao") B = blocosRequisicao(x, w, cel);
   const R = [...B, ...blocoTexto("OBSERVAÇÕES", estado.obs, x, w, cel ? 9.2 : 9.6)]; R.umaFolha = !!B.umaFolha; return R;
 }
@@ -3009,6 +3014,7 @@ function notaMetodo() {
   const t = estado.tipo, x = estado.t;
   if (t === "requisicao") return "Requisição feita pelo médico veterinário solicitante e registrada na DEA+. Os resultados dos testes saem em laudos próprios.";
   if (t === "idexx" && estado.misto) { const X = estado.exame; return "Resultados do analisador " + ((q, f) => q.endsWith(f) ? q.slice(0, -f.length) : q)(String(X.equip || "IDEXX"), " e " + (X.labNome || "Citopet")) + ", na DEA+, e do laboratório " + (X.labNome || "Citopet") + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + ". Cada resultado traz a referência do seu método. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
+  if (t === "citopet") { const X = estado.exame; return "Exame realizado pelo laboratório " + (X.labNome || "Citopet") + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Texto e imagens reproduzidos do laudo original, sem alterações. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx" && estado.exame.labNome) { const X = estado.exame; return "Exame realizado pelo laboratório " + X.labNome + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Intervalos de referência do laboratório. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx") return "Exame realizado na DEA+, no analisador " + (estado.exame.equip || "IDEXX") + ". Intervalos de referência do fabricante para a espécie. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
   if (t === "tecsa") { const rg = registroTecsa(); return "Exames realizados pelo laboratório TECSA" + (rg ? " sob o registro " + rg : x.protocolo ? " (protocolo " + x.protocolo + ")" : "") + (x.liberado ? ", liberados em " + br(x.liberado) : "") + "." + (x.rt ? " Responsável técnica do laboratório " + x.rt + "." : "") + " O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
@@ -3222,7 +3228,7 @@ function sincronizarImagens() {
   if (tp && !felino() && tp.dea1 && tp.dea1.on && estado.fotos.dea) IMG_DIN.fotoDea = estado.fotos.dea;
   if (tp && felino() && estado.fotos.gato) IMG_DIN.fotoGato = estado.fotos.gato;
   if (estado.tipo === "fiv" && estado.fotos.fiv) IMG_DIN.fotoFiv = estado.fotos.fiv;
-  if (estado.tipo === "ultrassom") (estado.t.fotos || []).forEach((k) => { if (estado.fotos[k]) IMG_DIN[k] = estado.fotos[k]; });
+  if (estado.tipo === "ultrassom" || estado.tipo === "citopet") (estado.t.fotos || []).forEach((k) => { if (estado.fotos[k]) IMG_DIN[k] = estado.fotos[k]; });
   // fita do Coombs e fitas da prova imunocromatográfica: foto original recortada (sem reconstruir)
   if (estado.tipo === "coombs" && estado.fotos.coombs) IMG_DIN.fotoCoombs = estado.fotos.coombs;
   if (estado.tipo === "compat" && estado.t.metodo !== "gel") (estado.t.provas || []).forEach((_, i) => { if (estado.fotos["xm" + i]) IMG_DIN["fotoXm" + i] = estado.fotos["xm" + i]; });
@@ -3881,7 +3887,7 @@ function caixaPaciente() {
   return `<div class="cx"><h3>Paciente</h3><div class="grade g4">${modoRec}${recentes}${escolher}${campo("Nome", inp('data-pa="nome"', P.nome, estado.receptor ? 'list="lRcpNomes" autocomplete="off"' : ""), "larga")}${estado.receptor ? `<datalist id="lRcpNomes">${[...new Set(RECEPTORES.filter((r) => r.cadastro && r.paciente && r.paciente.nome).map((r) => r.paciente.nome))].map((n) => `<option value="${esc(n)}">`).join("")}</datalist><div class="larga" id="rcpSug"></div>` : ""}${campo("Espécie", esp)}${campo("Raça", inp('data-pa="raca"', P.raca, 'autocomplete="off" placeholder="comece a digitar"'))}<label>Sexo${segm('data-a="sexo"', /^m/i.test(P.sexo) ? "M" : /^f/i.test(P.sexo) ? "F" : "", ["M", "F"])}</label>${campo("Idade", campoIdade(P.idade))}${estado.tipo === "idexx" || estado.receptor ? campo("Peso (kg)", inp('data-pa="peso" inputmode="decimal"', P.peso)) : ""}${campo("Microchip", inp('data-pa="microchip" inputmode="numeric"', P.microchip))}${estado.tipo === "tipagem" || estado.tip ? "" : campo("Tipo sanguíneo", campoTipo())}${campo("Responsável", inp('data-r="nome"', estado.resp.nome), "larga")}</div></div>`;
 }
 function caixaExame() {
-  const X = estado.exame, lab = estado.tipo === "idexx" && !!X.labNome, idx = estado.tipo === "idexx" && !lab, ds = doacoesDoAnimal();
+  const X = estado.exame, lab = (estado.tipo === "idexx" || estado.tipo === "citopet") && !!X.labNome, idx = estado.tipo === "idexx" && !lab, ds = doacoesDoAnimal();
   const opDoa = [["", "Sem vínculo com doação"], ...ds.map((d) => [d.numero, d.numero + " · " + br(d.data) + (d.andamento ? " · ficha em andamento" : "")])];
   if (X.doacao && !ds.some((d) => d.numero === X.doacao)) opDoa.push([X.doacao, X.doacao]);
   const doa = estado.receptor ? "" : campo("Doação", sel('data-x="doacao"', X.doacao, opDoa));
@@ -4058,11 +4064,121 @@ function blocosUsg(x, w, cel) {
   const cr = usgCreditos(); if (cr) B.push(ESP(6), ...blocoTexto("LAUDO ORIGINAL", cr, x, w, cel ? 10.6 : 9.2));
   return B;
 }
+/* ═════════════ outros exames do Citopet (Plínio, 18/12/2026) ═════════════ */
+// citologia, mielograma e qualquer outro laudo do Citopet que não seja hemograma e bioquímica: texto e imagens como vieram, no padrão da DEA+
+function novaCito() { return { lido: false, arquivo: "", secoes: [], fotos: [], legendas: [], avisos: [] }; }
+// linhas do PDF com as colunas separadas (x relativo à largura útil da página), para manter as tabelas
+async function citoLinhas(doc, pags) {
+  const out = [];
+  for (let ip = 0; ip < pags.length; ip++) {
+    const vp = (await doc.getPage(ip + 1)).getViewport({ scale: 1 }), PW = vp.width, PH = vp.height;
+    const its = pags[ip].filter((i) => i.str && i.str.trim() !== "").map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })).sort((a, b) => (b.y - a.y) || (a.x - b.x)), G = [];
+    for (const it of its) { const g = G.find((q) => Math.abs(q.y - it.y) <= 2.5); if (g) g.itens.push(it); else G.push({ y: it.y, itens: [it] }); }
+    G.sort((a, b) => b.y - a.y).forEach((g) => {
+      g.itens.sort((a, b) => a.x - b.x); const cel = []; let fim = null;
+      g.itens.forEach((it) => { const gap = fim === null ? 99 : it.x - fim; if (gap > 8) cel.push({ x: it.x, t: it.s }); else cel[cel.length - 1].t += (gap > 0.8 ? " " : "") + it.s; fim = it.x + it.w; });
+      cel.forEach((c) => (c.t = c.t.replace(/\s+/g, " ").trim()));
+      out.push({ pg: ip, y: g.y, topo: (PH - g.y) / PH, PW, cel: cel.filter((c) => c.t), t: cel.map((c) => c.t).join("   ") });
+    });
+  }
+  return out.filter((l) => l.cel.length);
+}
+// imagens do exame (fotos de microscopia etc.): regiões coloridas grandes; logotipo e assinatura ficam de fora pelo tamanho e pela cor
+function citoAcharFotos(c) {
+  const W = c.width, H = c.height, d = c.getContext("2d").getImageData(0, 0, W, H).data, S = 4, w = Math.ceil(W / S), h = Math.ceil(H / S), m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((y * S) * W + x * S) * 4, mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); if (mx - mn > 35 && mx < 252) m[y * w + x] = 1; }
+  const vis = new Uint8Array(w * h), R = [], fila = new Int32Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    if (!m[p] || vis[p]) continue; let a = 0, b = 0; fila[b++] = p; vis[p] = 1; let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0;
+    while (a < b) { const q = fila[a++], qx = q % w, qy = (q / w) | 0; n++; if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = qx + dx, ny = qy + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const r = ny * w + nx; if (m[r] && !vis[r]) { vis[r] = 1; fila[b++] = r; } } }
+    const bw = (x1 - x0 + 1) * S, bh = (y1 - y0 + 1) * S;
+    if (bw > W * 0.2 && bh > W * 0.12 && bh < bw * 3 && n > (bw / S) * (bh / S) * 0.6) R.push({ x: x0 * S, y: y0 * S, w: Math.min(bw, W - x0 * S), h: Math.min(bh, H - y0 * S) });
+  }
+  return R.sort((p, q) => (Math.abs(p.y - q.y) < 20 ? p.x - q.x : p.y - q.y));
+}
+const citoFrase = (s) => { s = String(s || "").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ""; };
+// cabeçalho do Citopet (o mesmo do hemograma): paciente, responsável, solicitante, número, coleta e liberação
+function citoCab(t) {
+  const cp = (rot, prox) => { const m = t.match(new RegExp(rot + ":\\s*(.*?)(?=\\s{2,}|\\s+(?:" + prox + "):|\\n|$)", "i")); return m ? m[1].trim() : ""; };
+  const animal = cp("Animal", "Esp[ée]cie|Ra[çc]a"), cod0 = (animal.match(/(\d{2,5}\s*[-.]\s*\d{1,2})(?!\d)/) || [])[1] || "", cod = cod0.replace(/\s/g, "").replace(".", "-");
+  const nome = animal.replace(/\(\s*\d+\s*\)/, "").replace(cod0, "").replace(/\s+/g, " ").trim();
+  const col = (t.match(/Data da Coleta:\s*(\d\d\/\d\d\/\d{4})/i) || [])[1] || "", lib = t.match(/Data e hora da libera[çc][ãa]o:\s*(\d\d\/\d\d\/\d{4})\s*(\d\d:\d\d)?/i) || [];
+  const rtm = t.match(/Respons[áa]vel:?\s+(.+?)\s+(CRMV[\s-]*[A-Z]{2}\s*\d+)/i);
+  return { cab: { responsavel: cp("Propriet[áa]rio", "Veterin[áa]rio|Sexo|Idade"), chip: "", nome, codigo: cod, especie: cp("Esp[ée]cie", "Ra[çc]a"), raca: cp("Ra[çc]a", "Sexo"), sexo: cp("Sexo", "Idade"), peso: "", idade: cp("Idade", "Propriet[áa]rio"), doutor: cp("Veterin[áa]rio", "Data da Coleta") },
+    data: isoDe(col) || "", labInfo: { labNome: "Citopet", labNumero: (t.match(/N[úu]mero:\s*(\d+)/i) || [])[1] || "", labLiberado: isoDe(lib[1] || ""), labHora: lib[2] || "", labRt: rtm ? rtm[1].trim() + ", " + rtm[2].replace(/\s+/g, " ").replace(/CRMV\s*-?\s*/i, "CRMV-") : "" } };
+}
+// lê o PDF: o corpo (entre o cabeçalho e o rodapé) vira seções com "Rótulo: texto", parágrafos e linhas de tabela; as imagens são recortadas da página
+async function lerCito(f) {
+  const st = $("#stLer"); if (st) { st.className = "st"; st.textContent = "Lendo o PDF do Citopet…"; }
+  const { doc, pags } = await abrirPdf(f), L = await citoLinhas(doc, pags), txt = L.map((l) => l.t).join("\n");
+  if (!/CITOPET|citopet\.com\.br/i.test(txt) && !/Data e hora da libera[çc][ãa]o/i.test(txt)) throw new Error("Este PDF não parece ser um laudo do Citopet.");
+  const C = citoCab(txt), t = novaCito(); Object.keys(estado.fotos).filter((k) => /^cit\d+$/.test(k)).forEach((k) => delete estado.fotos[k]);
+  // cabeçalho: até a linha da coleta (ou do veterinário) no alto de cada página; rodapé: endereço, contato, liberação e assinatura no fim da página
+  const cabFim = {}; L.forEach((l, i) => { if (l.topo < 0.3 && /Data da Coleta|Veterin[áa]rio:/i.test(l.t)) cabFim[l.pg] = i; });
+  const ROD = /^Qd\.|Tel:|E-?mail:|requisicoes@|citopet\.com|Data e hora da libera|Respons[áa]vel\b|CRMV|Laborat[óo]rio Veterin[áa]rio|^CITOPET$|P[áa]gina \d|^\d+\s*\/\s*\d+$/i;
+  const corpo = L.filter((l, i) => !(cabFim[l.pg] != null && i <= cabFim[l.pg]) && !(l.topo > 0.8 && ROD.test(l.t)) && !/^N[úu]mero:\s*\d+$/i.test(l.t));
+  const x0 = corpo.length ? Math.min(...corpo.map((l) => l.cel[0].x)) : 0, larg = (l) => Math.max(1, l.PW - 2 * x0);
+  let sec = null, item = null;
+  const novaSec = (tit) => { sec = { titulo: tit, itens: [] }; t.secoes.push(sec); item = null; };
+  const junta = (a, b) => (/[A-Za-zÀ-ÿ]-$/.test(a) ? a.slice(0, -1) + b : (a ? a + " " : "") + b);
+  corpo.forEach((l) => {
+    const c0 = l.cel[0], naMargem = c0.x <= x0 + 12, rot = c0.t.match(/^([^:]{2,40}):\s*(.*)$/);
+    if (l.cel.length === 1 && /^(Imagem|Foto|Figura)\b/i.test(c0.t)) { t.legendas.push(c0.t); return; }
+    if (!sec) novaSec("");
+    if (naMargem && rot && !/\d$/.test(rot[1])) { item = { rotulo: rot[1].trim() + ":", texto: [rot[2], ...l.cel.slice(1).map((c) => c.t)].filter(Boolean).join(" ") }; sec.itens.push(item); return; }
+    if (l.cel.length > 1 && !(item && !item.linhas && c0.x > x0 + 12)) { const row = l.cel.map((c) => ({ x: Math.max(0, Math.min(0.98, (c.x - x0) / larg(l))), t: c.t })); if (item && item.linhas) item.linhas.push(row); else { item = { rotulo: "", texto: "", linhas: [row] }; sec.itens.push(item); } return; }
+    if (naMargem && l.cel.length === 1 && c0.t.length <= 70 && !/[.;,]$/.test(c0.t) && !(item && !item.linhas && item.texto && !/[.:;]$/.test(item.texto))) { novaSec(c0.t); return; }
+    if (item && !item.linhas && (c0.x > x0 + 12 || !/[.:;]$/.test(item.texto))) { item.texto = junta(item.texto, l.t.replace(/\s{3,}/g, " ")); return; }
+    item = { rotulo: "", texto: l.t.replace(/\s{3,}/g, " ") }; sec.itens.push(item);
+  });
+  t.secoes = t.secoes.filter((s) => s.itens.length || s.titulo);
+  if (!t.secoes.some((s) => s.itens.length)) throw new Error("Não consegui ler o texto deste PDF do Citopet.");
+  if (st) st.textContent = "Separando as imagens do exame…";
+  const pgs = await usgPaginas(f); let n = 0;
+  pgs.forEach((c) => citoAcharFotos(c).forEach((r) => { const k = "cit" + n++; estado.fotos[k] = usgRecorte(c, r); t.fotos.push(k); }));
+  t.lido = true; t.arquivo = f.name; t.titulo = citoFrase((t.secoes.find((s) => s.titulo) || {}).titulo || "") || "Exame do Citopet";
+  estado.t = t;
+  return Object.assign({ cab: C.cab, linhas: [], notas: [], data: C.data, hora: "", equip: "Citopet", graf: [], lab: "citopet", labInfo: C.labInfo, nome: f.name, imgs: [] });
+}
+async function citoArquivo(f) {
+  const r = await lerCito(f); LIDOS = [r]; aplicarLeitura(LIDOS); estado.origens = await origensDe([f]);
+  salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true);
+}
+function formCito() {
+  const t = estado.t, nc = nomeConfirmar();
+  const pdf = `<div class="cx"><h3>Exame do Citopet</h3>${nc.map((m) => `<p class="aviso">${esc(m)}</p>`).join("")}<p class="nota">Escolha o PDF do Citopet (citologia, mielograma ou qualquer outro exame). O texto e as imagens entram como estão no original, no padrão da DEA+, com os créditos ao laboratório.</p>
+    <button type="button" class="btn" data-a="pdf-cito">${t.lido ? "Trocar o PDF" : "Escolher o PDF do Citopet"}</button><input type="file" id="arqC" accept="application/pdf" hidden>
+    <p class="st" id="stLer"></p>${t.lido ? `<p class="nota">Lido: ${esc(t.arquivo)} · ${t.secoes.length} ${t.secoes.length === 1 ? "seção" : "seções"} · ${t.fotos.length} ${t.fotos.length === 1 ? "imagem" : "imagens"}. Confira o texto com o PDF original antes de assinar.</p>` : ""}</div>`;
+  if (!t.lido) return pdf;
+  const sec = t.secoes.map((s, i) => `<div class="item"><label>Título da seção</label>${inp(`data-tc="secoes.${i}.titulo"`, s.titulo)}${s.itens.map((it, j) => it.linhas ? `<div style="margin-top:8px"><label>Tabela</label><p class="nota">${it.linhas.map((r) => esc(r.map((c) => c.t).join(" · "))).join("<br>")}</p></div>` : `<div style="margin-top:8px">${it.rotulo ? `<label>${esc(it.rotulo)}</label>` : ""}<textarea rows="${Math.min(9, Math.ceil(it.texto.length / 70) + 1)}" data-tc="secoes.${i}.itens.${j}.texto">${esc(it.texto)}</textarea></div>`).join("")}</div>`).join("");
+  const fotos = t.fotos.length ? `<div class="usg-fotos">${t.fotos.map((k, i) => estado.fotos[k] ? `<div><img src="${estado.fotos[k].url}" alt="Imagem ${i + 1}"><button type="button" class="btn sec mini" data-a="cit-tirar" data-k="${k}">Tirar do laudo</button></div>` : "").join("")}</div>` : `<p class="nota">Nenhuma imagem encontrada no PDF.</p>`;
+  return pdf + `<div class="cx"><h3>Texto do laudo</h3><p class="nota">Transcrito do PDF sem mudar nada. Confira com o original e corrija só se a leitura errou.</p>${sec}</div><div class="cx"><h3>Imagens do exame</h3>${fotos}</div>`;
+}
+function blocosCito(x, w, cel) {
+  const t = estado.t, B = [], tam = cel ? 11.6 : 9.3, lh = tam + 3.4;
+  t.secoes.forEach((s) => {
+    B.push(secTit(x, w, s.titulo || estado.exame.titulo || "Resultado"));
+    s.itens.forEach((it) => {
+      if (it.linhas) { it.linhas.forEach((r) => { if (cel) B.push(...blocosParagrafo("", r.map((c) => c.t).join("  ·  "), x, w, tam)); else B.push({ h: lh, txt: true, el: (y) => r.map((c) => T(x + c.x * w, y + tam, c.t, tam, { c: COR.TEXTO })) }); }); B.push(ESP(4)); return; }
+      String(it.texto || "").split(/\n+/).forEach((p, j) => B.push(...blocosParagrafo(j ? "" : it.rotulo, p, x, w, tam)));
+    });
+    B.push(ESP(6));
+  });
+  const F = t.fotos.filter((k) => IMG_DIN[k]);
+  if (F.length) {
+    B.push(ESP(4), secTit(x, w, F.length > 1 ? "Imagens" : "Imagem"));
+    const lw = cel ? w : Math.min(w, w * 0.62);
+    F.forEach((k, i) => { const im = IMG_DIN[k], ih = lw * im.h / im.w, leg = t.legendas[i] || t.legendas[0] || "";
+      B.push({ h: ih + (leg ? tam + 8 : 8), el: (y) => [E.img(k, x + (w - lw) / 2, y, lw, ih), ...(leg ? [T(x + w / 2, y + ih + (cel ? 12 : 10), leg, cel ? 9.6 : 8, { c: COR.TXT2, a: "m" })] : [])] }); });
+  }
+  return B;
+}
 function montarForm() { montarForm0(); autoRaca(); }
 function montarForm0() {
   if (!estado.tipo) {
     // receptor: só os testes pré-transfusionais; doador: os exames da triagem (hemograma e bioquímica, TECSA, FIV e FeLV, tipagem)
-    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs", "idexx"] : ["idexx", "tipagem", "tecsa", "fiv", "ultrassom"];
+    const PARA = estado.receptor ? ["tipagem", "compat", "compatExt", "coombs", "idexx", "citopet"] : ["idexx", "citopet", "tipagem", "tecsa", "fiv", "ultrassom"];
     const g = felino(), tipos = Object.entries(TIPOS).filter(([k, v]) => !v.oculto && PARA.includes(k) && !(v.so === "gato" && estado.paciente.especie && !g)).sort((a, b) => PARA.indexOf(a[0]) - PARA.indexOf(b[0]));
     $("#form").innerHTML = `<div class="cx"><h3>${estado.receptor ? "Laudos do paciente" : "Exames do doador"}${estado.paciente.nome ? " · " + esc(estado.paciente.nome) : ""}</h3><p class="nota">Escolha o laudo. Todos saem no padrão da DEA+, em A4 e para celular, assinados com o seu CRMV.${estado.receptor ? " Receptor sem cadastro: você digita os dados e o laudo fica salvo e assinado no painel de laudos." : ""}</p>
       <div class="tipos">${tipos.map(([k, v]) => `<button type="button" class="tipo" data-a="tipo" data-v="${k}"><b>${esc(v.nome)}</b><small>${esc(v.sub)}</small></button>`).join("")}</div></div>`;
@@ -4083,6 +4199,7 @@ function montarForm0() {
       <div class="cx"><h3>Notas e interpretação</h3>${campo("Notas do equipamento", `<textarea rows="3" data-p="notas">${esc(estado.notas)}</textarea>`)}${campo("Interpretação (opcional, sai no laudo)", `<textarea rows="4" data-p="interp" placeholder="Comentário do médico veterinário sobre o resultado">${esc(estado.interp)}</textarea>`)}</div>` + caixaObs());
     return;
   }
+  if (estado.tipo === "citopet") { $("#form").innerHTML = topo + formCito() + (estado.t.lido ? caixaExame() + caixaPaciente() + caixaObs() : ""); return; }
   if (estado.tipo === "ultrassom") { $("#form").innerHTML = topo + formUsg() + (estado.t.lido ? caixaExame() + caixaPaciente() + caixaObs() : ""); return; }
   if (estado.tipo === "tecsa") { $("#form").innerHTML = topo + formTipo() + (estado.t.lido ? caixaExame() + caixaPaciente() + caixaObs() : ""); return; }
   $("#form").innerHTML = topo + caixaExame() + caixaPaciente() + formTipo() + caixaObs();
@@ -4110,7 +4227,7 @@ function autoRaca() {
 
 /* ═════════════ prévia ═════════════ */
 let tPrev = 0;
-const pronto = () => estado.tipo && (estado.tipo === "idexx" ? estado.lido : estado.tipo === "tecsa" ? estado.t.lido : true);
+const pronto = () => estado.tipo && (estado.tipo === "idexx" ? estado.lido : (estado.tipo === "tecsa" || estado.tipo === "citopet") ? estado.t.lido : true);
 function agendarPrevia() { clearTimeout(tPrev); tPrev = setTimeout(renderPrevia, 180); }
 function renderPrevia() {
   document.querySelectorAll("#modo-prev button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === modo)));
@@ -4130,6 +4247,7 @@ function validar() {
   if (!estado.receptor && !estado.animalId) return "Escolha o animal do cadastro.";
   if (k === "idexx" && (!estado.lido || !estado.linhas.some((l) => l.v != null || l.texto))) return "Escolha o PDF da IDEXX ou do Citopet.";
   if (k === "ultrassom" && (!t.lido || !t.secoes.length)) return "Escolha o PDF do laudo de ultrassom.";
+  if (k === "citopet" && (!t.lido || !t.secoes.length)) return "Escolha o PDF do Citopet.";
   if (k === "tecsa" && (!t.lido || !t.exames.some((e) => e.on))) return "Escolha o PDF da TECSA e deixe pelo menos um exame marcado.";
   if (k === "tipagem" && !estado.paciente.especie) return "Preencha a espécie do paciente.";
   if (k === "tipagem" && !felino() && !t.dea1.on && !t.dal.on) return "Marque o DEA 1, o DAL ou os dois.";
@@ -4160,6 +4278,7 @@ function resumoLaudo() {
   const k = estado.tipo, t = estado.t, R = k === "compat" && estado.tip && !SUB ? comTip(resumoLaudo) : [];
   if (k === "idexx") return estado.linhas.filter((l) => forma(l) === "alto" || forma(l) === "baixo").map((l) => ({ nome: l.nome, texto: valTxt(l) + " " + l.un, alerta: true }));
   if (k === "tipagem") { if (felino()) R.push({ nome: "Grupo sanguíneo", texto: t.grupo }); else { if (t.dea1.on) R.push({ nome: "DEA 1", texto: t.dea1.res + (t.dea1.res === "Positivo" && t.dea1.grau ? " " + t.dea1.grau : "") }); if (t.dal.on) R.push({ nome: "DAL", texto: t.dal.res + (t.dal.res === "Positivo" && t.dal.grau ? " " + t.dal.grau : "") }); } }
+  if (k === "citopet") { const its = t.secoes.flatMap((s) => s.itens).filter((i) => !i.linhas && i.texto), pr = its.find((i) => /laudo|conclus|diagn[óo]stico|interpreta/i.test(i.rotulo)) || its.find((i) => !/observa/i.test(i.rotulo)) || its[0]; R.push({ nome: estado.exame.titulo || "Exame do Citopet", texto: pr ? (pr.texto.length > 160 ? pr.texto.slice(0, 157).replace(/\s+\S*$/, "") + "…" : pr.texto) : "laudo do Citopet" }); }
   if (k === "ultrassom") R.push({ nome: "Ultrassonografia", texto: (t.autor && t.autor.nome) ? "laudo de " + t.autor.nome : "laudo de ultrassom" });
   if (k === "fiv") R.push({ nome: "FIV", texto: t.fiv, alerta: ehPos(t.fiv) }, { nome: "FeLV", texto: t.felv, alerta: ehPos(t.felv) });
   if (k === "coombs") R.push({ nome: "Coombs direto", texto: t.res + (ehPos(t.res) && t.grau ? " " + t.grau : ""), alerta: ehPos(t.res) });
@@ -4231,7 +4350,7 @@ async function salvar() {
     const M = paginaCelular(), cel = await gerarPDF(M.folhas, false, estado.exame.titulo + " (smartphone)", { W: PM.W, alturas: M.alturas }, anexo, "laudo-cvh.json");
     st.textContent = "Enviando para o Drive…";
     const fora = dados.resumo.filter((r) => r.alerta).map((r) => r.nome);
-    const origens = (estado.tipo === "idexx" || estado.tipo === "tecsa") ? (estado.origens || []) : [];
+    const origens = (estado.tipo === "idexx" || estado.tipo === "tecsa" || estado.tipo === "citopet") ? (estado.origens || []) : [];
     const res = await ponte("salvarLaudo", { pedidoId: estado.pedidoId || "", tipo: estado.tipo, comTipagem: !!(estado.tipo === "compat" && estado.tip), receptor: !!estado.receptor, labIds: estado.labIds || [], regId: estado.regId || "", rascunhoId: estado.rascunhoId || "", edicao: (() => { try { return serializar(); } catch (_) { return ""; } })(), origens, vetId: (estado.vet && estado.vet.id) || "", animalId: estado.animalId, data: segundaVia() ? dataRealizado() : estado.exame.data, dados: { ...dados, codigo: salvo.codigo, assinadoEm: quando, fora }, a4: { nome: nomeBase() + ".pdf", b64: b64De(a4) }, cel: { nome: nomeBase() + " smartphone.pdf", b64: b64De(cel) }, fotos: fotosParaGuardar() });
     salvo.res = res; if (res && res.id) estado.regId = res.id;
     { const rc = RECEPTORES[+estado.rcpSel], num = String(estado.exame.amostra || "").trim(); if (estado.receptor && rc && rc.cadastro && num && !(rc.amostras || []).includes(num)) ponte("receptorAmostra", rc.cadastro, num).then(() => { rc.amostras = (rc.amostras || []).concat([num]); }, () => {}); } estado.assinadoAntes = true; await contarKits(); marcarSujo(false); renderPrevia(); mostrarSalvo(res); st.textContent = "";
@@ -4306,6 +4425,7 @@ function ligar() {
     else if (t.dataset.plOutros) { const s0 = plasmaSel(estado.t); s0.outros = t.value; s0.normal = false; plasmaAtualizar(estado.t); }
     else if (t.dataset.t) { estado.t[t.dataset.t] = t.value; if (t.dataset.t === "mapa" && estado.tipo === "fiv" && estado.t.kit !== "outro") { clearTimeout(tMapa); const kk = estado.t.kit, vv = t.value; tMapa = setTimeout(() => { ponte("kitMapa", kk, vv).then((K) => { if (K) KITS = K; }).catch(() => {}); }, 900); } if (t.dataset.t === "nota") estado.t.notaEditada = true; if (t.dataset.t === "davr") return mudou(true); if (t.dataset.t === "kit") { Object.assign(estado.t, KITS_FIV[t.value] || {}); if (mapaFixo(t.value)) estado.t.mapa = mapaFixo(t.value); estado.t.lote = ""; estado.t.validade = ""; kitsNoLaudo(); return mudou(true); } }
     else if (t.dataset.tb) { estado.t[t.dataset.tb] = t.checked; return mudou(true); }
+    else if (t.dataset.tc) setCaminho(estado.t, t.dataset.tc, t.value);
     else if (t.dataset.ts) { setCaminho(estado.t, t.dataset.ts, t.type === "checkbox" ? t.checked : t.value); if (t.type === "checkbox") { ajustarNota(); return mudou(true); } }
     else if (t.dataset.pvC) { estado.t.provas[+t.dataset.i][t.dataset.pvC] = t.value; if (t.dataset.pvC === "doador" && /^\d{1,6}-\d$/.test(t.value.trim())) preencherSegmentos(); }
     else if (t.dataset.exC) { const e = estado.t.exames.find((x) => x.id === +t.closest("[data-ex]").dataset.ex); if (!e) return; e[t.dataset.exC] = t.type === "checkbox" ? t.checked : t.value; if (t.type === "checkbox") { estado.exame.titulo = tituloPadrao(); return mudou(true); } }
@@ -4331,7 +4451,14 @@ function ligar() {
     if (t.id === "arq" && t.files.length) {
       const st = $("#stLer"); st.className = "st"; st.textContent = "Lendo o PDF…";
       try { const fs = [...t.files], somar = t.dataset.somar === "1" && estado.lido && LIDOS.length; t.dataset.somar = "";
-        const novos = await lerArquivos(fs); LIDOS = somar ? LIDOS.concat(novos) : novos; aplicarLeitura(LIDOS); estado.origens = (somar ? estado.origens || [] : []).concat(await origensDe(fs)); t.value = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
+        let novos; try { novos = await lerArquivos(fs); } catch (e) { if (!somar && fs.length === 1 && /Citopet/.test(e.message || "")) { iniciarTipo("citopet"); await citoArquivo(fs[0]); return; } throw e; }
+        LIDOS = somar ? LIDOS.concat(novos) : novos; aplicarLeitura(LIDOS); estado.origens = (somar ? estado.origens || [] : []).concat(await origensDe(fs)); t.value = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
+      catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
+      return;
+    }
+    if (t.id === "arqC" && t.files.length) {
+      const st = $("#stLer");
+      try { await citoArquivo(t.files[0]); t.value = ""; }
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
@@ -4386,6 +4513,8 @@ function ligar() {
     }
     if (a === "pdf-tecsa") $("#arqT").click();
     if (a === "pdf-usg") $("#arqU").click();
+    if (a === "pdf-cito") $("#arqC").click();
+    if (a === "cit-tirar") { const k = b.dataset.k; estado.t.fotos = estado.t.fotos.filter((x) => x !== k); delete estado.fotos[k]; montarForm(); renderPrevia(); marcarSujo(true); }
     if (a === "usg-tirar") { const k = b.dataset.k; estado.t.fotos = estado.t.fotos.filter((x) => x !== k); delete estado.fotos[k]; montarForm(); renderPrevia(); marcarSujo(true); }
     if (a === "foto") { const i = $("#arqFoto"); i.dataset.alvo = b.dataset.alvo; i.click(); }
     if (a === "fotoCam") { const i = $("#arqCam"); i.value = ""; i.dataset.alvo = b.dataset.alvo; i.click(); }
@@ -4603,7 +4732,7 @@ const norm = (t) => codigo(t).toUpperCase().replace(/\s+/g, " ");
 
 window.lidoLeitor = lidoLeitor;
 // "Enviar à DEA+": qual campo recebe o PDF que chegou pelo Compartilhar (TECSA, IDEXX ou Citopet; foto da amostra)
-window.CVH_ALVO_ARQUIVO = (mime) => { if (/pdf/i.test(mime || "")) { if (estado.tipo === "tecsa") return $("#arqT"); if (estado.tipo === "ultrassom") return $("#arqU"); if (!estado.tipo || estado.tipo === "idexx") { if (!estado.tipo) iniciarTipo("idexx"), montarForm(), renderPrevia(); return $("#arq"); } return null; } return null; };
+window.CVH_ALVO_ARQUIVO = (mime) => { if (/pdf/i.test(mime || "")) { if (estado.tipo === "tecsa") return $("#arqT"); if (estado.tipo === "ultrassom") return $("#arqU"); if (estado.tipo === "citopet") return $("#arqC"); if (!estado.tipo || estado.tipo === "idexx") { if (!estado.tipo) iniciarTipo("idexx"), montarForm(), renderPrevia(); return $("#arq"); } return null; } return null; };
 // número da amostra do receptor (o mesmo do HemoPlus, 935-0): paciente, responsável, clínica e solicitante com CRMV vêm do HemoPlus;
 // com o receptor já cadastrado no painel (mesmo número do HemoPlus), vale o cadastro
 async function doHemoPlus(num) {
@@ -4713,12 +4842,13 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
     const f = new File([b], r.nome || CTX.pdfLab.nome || "laudo.pdf", { type: "application/pdf" });
     if (CTX.pdfLab.origem === "tecsa") { iniciarTipo("tecsa"); const { pags } = await abrirPdf(f); aplicarTecsa(lerTecsa(pags), f.name); }
     else {
-      iniciarTipo("idexx"); LIDOS = await lerArquivos([f]); const usados = [f];
+      // PDF do Citopet sem hemograma e bioquímica (citologia, mielograma): vai para "Outros exames do Citopet"
+      iniciarTipo("idexx"); let geral = false; try { LIDOS = await lerArquivos([f]); } catch (e) { if (!/Citopet/.test(e.message || "")) throw e; iniciarTipo("citopet"); LIDOS = [await lerCito(f)]; geral = true; } const usados = [f];
       // a IDEXX às vezes deixa dois arquivos do mesmo exame (só hemograma e depois hemograma com bioquímica):
       // lê os outros PDFs do mesmo dia e junta os que forem do mesmo paciente, começando pelo mais completo
       const c0 = LIDOS[0].cab, mesmo = (c) => (c0.codigo && c.codigo) ? codNorm(c0.codigo) === codNorm(c.codigo) : (!!String(c0.nome || '').trim() && !!String(c.nome || '').trim() && mesmoNome(c0.nome, c.nome) && (!c0.responsavel || !c.responsavel || mesmoNome(c0.responsavel.split(" ")[0], c.responsavel.split(" ")[0])));
       estado.labIds = [CTX.pdfLab.labId].filter(Boolean);
-      for (const cd of CTX.pdfLab.candidatos || []) {
+      for (const cd of geral ? [] : CTX.pdfLab.candidatos || []) {
         try { const r2 = await ponte("arquivoLab", cd.id), b2 = Uint8Array.from(atob(r2.base64), (c) => c.charCodeAt(0)), f2 = new File([b2], r2.nome || cd.nome || "idexx.pdf", { type: "application/pdf" });
           const L2 = await lerArquivos([f2]); if (L2[0] && mesmo(L2[0].cab) && L2[0].data === LIDOS[0].data) { LIDOS.push(L2[0]); usados.push(f2); estado.labIds.push(cd.labId); } } catch (_) {}
       }
