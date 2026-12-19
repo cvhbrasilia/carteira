@@ -62,7 +62,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261219173659';
+  var VERSAO = '20261219180004';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2015,7 +2015,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219173659">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219180004">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · DEA+</title>
 <style>
@@ -2292,12 +2292,16 @@ async function camGuiada(i0) {
     if (v) { v.srcObject = stream; v.play().catch(() => {}); }
     tela.querySelector("#cgSair").onclick = sair; tela.querySelectorAll(".cg-pt").forEach((b) => { b.onclick = () => passo(+b.dataset.n); });
     let nova = null, refazer = false;
-    const tirar = () => { if (!v || !v.videoWidth) return; const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0); cgClique(tela.querySelector(".cg-cam")); c.toBlob((bl) => { if (bl) { nova = new File([bl], "foto.jpg", { type: "image/jpeg" }); botoes(); } }, "image/jpeg", 0.92); };
+    const tirar = () => { if (!v || !v.videoWidth) return; const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0); cgClique(tela.querySelector(".cg-cam")); c.toBlob((bl) => { if (bl) usar(new File([bl], "foto.jpg", { type: "image/jpeg" })); }, "image/jpeg", 0.92); };
+    // um toque só (Plínio, 19/12/2026: com "Tirar a foto" e depois "Usar esta foto" as fotos ficavam sem guardar): a foto tirada já é guardada
+    // e a tela segue para a próxima; ela sobe enquanto a próxima é tirada, e a miniatura no alto deixa conferir e tirar outra
+    const usar = (fl) => { const ant = S.V.fotosUrl[f.k]; S.V.fotosUrl[f.k] = URL.createObjectURL(fl);
+      const pr = enviarFoto(f.k, fl).then((ok) => { if (!ok) { if (ant) S.V.fotosUrl[f.k] = ant; else delete S.V.fotosUrl[f.k]; pintar(); } }).finally(() => CG_PEND.delete(pr)); CG_PEND.add(pr); passo(i + 1); };
     const botoes = () => {
       const tem = !refazer && u, mostrar = nova ? URL.createObjectURL(nova) : tem ? u : "";
       im.hidden = !mostrar; if (mostrar) im.src = mostrar; if (v) v.hidden = !!mostrar; if (g) g.hidden = !!mostrar; const sem = tela.querySelector(".cg-sem"); if (sem) sem.hidden = !!mostrar;
       const ok0 = tela.querySelector(".cg-ok"); if (ok0) ok0.remove(); if (nova) { const ok = document.createElement("div"); ok.className = "cg-ok"; ok.textContent = "Foto tirada ✓"; tela.querySelector(".cg-cam").appendChild(ok); }
-      tx.textContent = mostrar ? "Confira se a foto ficou nítida e pegou a parte do desenho." : DICA[f.k] || "";
+      tx.textContent = mostrar ? "Foto guardada. Se não ficou nítida, toque em Tirar outra." : (DICA[f.k] || "") + " A foto é guardada assim que é tirada.";
       const abrir = v ? '<button class="btn" id="cgTira">Tirar a foto</button>' : '<label class="btn" style="text-align:center">Abrir a câmera<input type="file" accept="image/*" capture="environment" id="cgF" hidden></label>';
       bts.innerHTML = nova ? '<button class="btn sec" id="cgRef">Tirar outra</button><button class="btn" id="cgOk">Usar esta foto</button>'
         : tem ? '<button class="btn sec" id="cgRef">Tirar outra</button><button class="btn" id="cgSeg">' + (i + 1 < L.length ? "Próxima" : "Concluir") + "</button>"
@@ -2305,11 +2309,10 @@ async function camGuiada(i0) {
       bts.className = "bts" + (bts.children.length === 1 ? " um" : "");
       const q = (id) => tela.querySelector("#" + id);
       if (q("cgTira")) q("cgTira").onclick = tirar;
-      if (q("cgF")) q("cgF").onchange = (ev) => { const fl = ev.target.files[0]; if (fl) { nova = fl; botoes(); } };
+      if (q("cgF")) q("cgF").onchange = (ev) => { const fl = ev.target.files[0]; if (fl) usar(fl); };
       if (q("cgRef")) q("cgRef").onclick = () => { nova = null; refazer = true; botoes(); };
       // a foto sobe enquanto a próxima é tirada; ao concluir, espera as que ainda estão subindo
-      if (q("cgOk")) q("cgOk").onclick = () => { const fl = nova, ant = S.V.fotosUrl[f.k]; S.V.fotosUrl[f.k] = URL.createObjectURL(fl);
-        const pr = enviarFoto(f.k, fl).then((ok) => { if (!ok) { if (ant) S.V.fotosUrl[f.k] = ant; else delete S.V.fotosUrl[f.k]; pintar(); } }).finally(() => CG_PEND.delete(pr)); CG_PEND.add(pr); passo(i + 1); };
+      if (q("cgOk")) q("cgOk").onclick = () => usar(nova);
       if (q("cgSeg")) q("cgSeg").onclick = () => passo(i + 1);
       if (q("cgVolta")) q("cgVolta").onclick = () => passo(i - 1);
     };
