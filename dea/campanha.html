@@ -63,7 +63,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261219223105';
+  var VERSAO = '20261219223459';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2016,7 +2016,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="O próximo doador de sangue mora aí? · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5F2EE"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219223105">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="O próximo doador de sangue mora aí? · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5F2EE"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219223459">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>O próximo doador de sangue mora aí? · DEA+</title>
 <!-- Campanha de doação de sangue (Plínio, 17/12/2026). Página pública, sem cadastro: as fotos e os nomes ficam só no aparelho de quem participa.
@@ -2053,6 +2053,7 @@ input[type=text]{width:100%;font:inherit;font-size:19px;padding:13px 14px;border
 .crop canvas{display:block;width:100%;height:100%}
 .crop{cursor:default;border-width:0;box-shadow:none;background:#2A1629;padding:14px;box-sizing:border-box;width:100%}
 .cf-in{position:relative;margin:0 auto}
+.sug{border:1.5px solid var(--areia,#BFB6AD);border-radius:12px;background:#fff;margin:-4px 0 8px;overflow:hidden}.sug button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #F3F0EC;padding:11px 14px;font:inherit;font-size:17px;color:var(--vinho);cursor:pointer}.sug button:last-child{border-bottom:0}
 .lk-int{display:block;margin:0 auto 10px;background:none;border:0;color:var(--vinho);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:6px}
 html,body{overscroll-behavior-y:none}.cf-in,.crop{overscroll-behavior:contain}
 .cf-m{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.5);touch-action:none;cursor:move}
@@ -2090,10 +2091,34 @@ if (window.CVH_MARCA) delete MODS.foraDF; // por enquanto só na DEA+ (Plínio, 
 const cidadeTxt = () => String(P.cidade || '').replace(/\s+/g, ' ').trim() || '______', temFora = () => P.pets.some((p) => p.mod === 'foraDF'), buscaUrl = () => CFG.linkBusca || 'https://www.specialdog.com/doeamor/#pontos-doacao';
 // banco de sangue da rede HBSVet na cidade de quem não mora no DF (Plínio, 19/12/2026): uma linha por banco, "Nome | cidades | WhatsApp | Instagram"
 const semAc = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// "Caxias do Sul, RS", "Caxias do Sul - RS" ou "Caxias do Sul/RS" viram ['caxias do sul', 'rs']
+function cidUf(t) { const m = String(t || '').trim().match(/^(.*?)(?:\s*[,/]\s*|\s+-\s+)([A-Za-z]{2})\s*$/); return m ? [semAc(m[1]), semAc(m[2])] : [semAc(String(t || '').split(/,|\s-\s|\//)[0]), '']; }
+// sugestões de cidade enquanto digita: as cidades dos bancos da rede primeiro, depois os municípios do IBGE (lista guardada no aparelho)
+let CIDADES = null;
+function cidadesRede() { const L = []; String(CFG.bancosRede || '').split('\n').forEach((l) => String(l.split('|')[1] || '').split(',').forEach((x) => { x = x.trim(); if (x) L.push(x.replace(/\s*\/\s*([A-Za-z]{2})$/, ', $1')); })); return L; }
+async function carregarCidades() {
+  if (CIDADES) return CIDADES;
+  try { const g = localStorage.getItem('cvh_cidades_ibge'); if (g) return (CIDADES = JSON.parse(g)); } catch (_) {}
+  try { const r = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado'); const j = await r.json();
+    CIDADES = j.map((m) => m['municipio-nome'] + ', ' + m['UF-sigla']); try { localStorage.setItem('cvh_cidades_ibge', JSON.stringify(CIDADES)); } catch (_) {} } catch (_) { CIDADES = []; }
+  return CIDADES;
+}
+function sugerirCidades(t) {
+  const q = semAc(String(t || '').split(',')[0]); if (q.length < 2) return [];
+  const rede = cidadesRede(), todas = rede.concat((CIDADES || []).filter((x) => !rede.some((r) => semAc(r) === semAc(x)))), vistos = new Set();
+  const comeca = todas.filter((x) => semAc(x).startsWith(q)), palavra = todas.filter((x) => !semAc(x).startsWith(q) && (' ' + semAc(x)).includes(' ' + q));
+  return comeca.concat(palavra).filter((x) => { const k = semAc(x); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 8);
+}
+function cidadeDica() {
+  const d = $('#cidDica'); if (!d) return; const b = bancoRede();
+  d.innerHTML = 'Entra na arte: "Moro em ' + esc(cidadeTxt()) + ' e quero ajudar!"' + (b ? '<br><b style="color:var(--vinho)">Na sua cidade tem banco de sangue veterinário: ' + esc(b.nome) + '.</b>' : '');
+  const s = $('#cidSug'); if (!s) return; const L = document.activeElement && document.activeElement.id === 'cid' ? sugerirCidades(P.cidade) : [];
+  s.innerHTML = L.filter((x) => semAc(x) !== semAc(P.cidade)).map((x) => '<button type="button" data-cid="' + esc(x) + '">' + esc(x) + '</button>').join(''); s.style.display = s.innerHTML ? 'block' : 'none';
+}
 function bancoRede() {
-  const c = semAc(String(P.cidade || '').split(/,|\s-\s|\//)[0]); if (!c) return null;
+  const [c, uf] = cidUf(P.cidade); if (!c) return null;
   for (const l of String(CFG.bancosRede || '').split('\n')) { const [nome, cid, zap, rede] = l.split('|').map((x) => String(x || '').trim());
-    if (!nome || !String(cid || '').split(',').some((x) => semAc(x) && semAc(x) === c)) continue;
+    if (!nome || !String(cid || '').split(',').some((x) => { const [bc, bu] = cidUf(x); return bc && bc === c && (!uf || !bu || uf === bu); })) continue;
     let z = /^https?:/.test(zap || '') ? zap : String(zap || '').replace(/\D/g, ''); if (z && !/^http/.test(z)) z = 'https://wa.me/' + (z.length <= 11 ? '55' + z : z);
     let r = String(rede || ''); if (/^@/.test(r)) r = 'https://www.instagram.com/' + r.slice(1) + '/';
     if (z || r) return { nome, zap: z, rede: r, redeNome: /facebook\./.test(r) ? 'Facebook' : 'Instagram' }; }
@@ -2259,7 +2284,7 @@ function editorPet(p, i) {
   const titulo = pel ? (i === 0 && !multi ? '<p class="nota" style="margin:0 0 4px">Vamos criar um pet fictício para essa campanha?</p>' : '') + '<label class="r" for="nm">Que nome você quer dar ao seu brinquedo?</label>' : '<label class="r" for="nm">Qual é o nome do seu pet?</label>';
   let h = '<div class="cx" id="ed">' + (multi ? '<h3>' + (i + 1) + 'º ' + (pel ? 'brinquedo' : 'pet') + '</h3><div class="chips">' + Object.keys(MODS).map((k) => '<button data-pm="' + k + '" class="' + (p.mod === k ? 'on' : '') + '">' + MODS[k][3] + '</button>').join('') + '</div>' : '') +
     titulo + '<input type="text" id="nm" value="' + esc(p.nome) + '" maxlength="40" autocomplete="off" placeholder="' + (pel ? 'Por exemplo, Pipoca' : 'Nome do seu pet') + '">';
-  if (p.mod === 'foraDF') h += '<label class="r" for="cid">Onde você mora?</label><input type="text" id="cid" value="' + esc(P.cidade) + '" maxlength="40" autocomplete="off" placeholder="Cidade e estado, por exemplo, Salvador, BA"><p class="nota" style="margin:2px 0 6px">Entra na arte: "Moro em ' + esc(cidadeTxt()) + ' e quero ajudar!"</p>';
+  if (p.mod === 'foraDF') h += '<label class="r" for="cid">Onde você mora?</label><input type="text" id="cid" value="' + esc(P.cidade) + '" maxlength="40" autocomplete="off" placeholder="Comece a digitar a sua cidade"><div class="sug" id="cidSug" style="display:none"></div><p class="nota" id="cidDica" style="margin:2px 0 6px">Entra na arte: "Moro em ' + esc(cidadeTxt()) + ' e quero ajudar!"</p>';
   const precisaFoto = !usaGrupo || P.tipo !== 'coletiva';
   if (precisaFoto) {
     const f = p.foto || (usaGrupo ? P.grupo.foto : null);
@@ -2434,10 +2459,14 @@ function ics() {
 }
 // ---------- toques ----------
 const fotoArq = (modo) => new Promise((ok) => { const i = $(modo === 'cam' ? '#fCam' : '#fGal'); i.value = ''; i.onchange = () => ok(i.files[0] || null); i.click(); });
-document.addEventListener('input', (e) => { if (e.target && (e.target.id === 'nm' || e.target.id === 'cid')) { lerNome(); prever(); } });
+document.addEventListener('input', (e) => { if (e.target && (e.target.id === 'nm' || e.target.id === 'cid')) { lerNome(); prever(); if (e.target.id === 'cid') { cidadeDica(); carregarCidades().then(cidadeDica); } } });
+document.addEventListener('pointerdown', (e) => { const b = e.target.closest && e.target.closest('[data-cid]'); if (!b) return; e.preventDefault(); P.cidade = b.dataset.cid; const i = $('#cid'); if (i) { i.value = P.cidade; i.blur(); } const g = $('#cidSug'); if (g) g.style.display = 'none'; cidadeDica(); prever(); });
+document.addEventListener('focusin', (e) => { if (e.target && e.target.id === 'cid') carregarCidades().then(cidadeDica); });
+document.addEventListener('focusout', (e) => { if (e.target && e.target.id === 'cid') setTimeout(() => { const s = $('#cidSug'); if (s && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#cidSug'))) s.style.display = 'none'; }, 200); });
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('button,a'); if (!t) return;
   if (t.id === 'buscar' || t.id === 'buscarRede') return ev('busca');
+  if (t.dataset && t.dataset.cid) { P.cidade = t.dataset.cid; const i = $('#cid'); if (i) i.value = P.cidade; const g = $('#cidSug'); if (g) g.style.display = 'none'; cidadeDica(); prever(); return; }
   if (t.id === 'cadastrar') return ev('cadastro'); if (t.id === 'falar') return ev('whatsapp');
   if (t.id === 'participar') { try { if (!sessionStorage.getItem('cvh_camp_ini')) { sessionStorage.setItem('cvh_camp_ini', '1'); ev('inicio'); } } catch (_) {}
     if (P.pets.length) { VISTA = 'editar'; } else VISTA = 'modo'; pintar(); return window.scrollTo(0, 0); }
