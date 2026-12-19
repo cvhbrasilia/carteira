@@ -62,7 +62,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261219173104';
+  var VERSAO = '20261219173455';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2015,7 +2015,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219173104">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acompanhar pedido · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219173455">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Acompanhar pedido · Erívia</title>
 <style>
@@ -2114,7 +2114,31 @@ async function abrir() {
       [[l.cel, "PDF para celular", "#B43E49", "#fff"], [l.a4, "PDF em A4", "#EEF2EE", "#123B40"]].filter((x) => x[0]).map((x) => '<a style="display:block;text-align:center;text-decoration:none;background:' + x[2] + ";color:" + x[3] + ';font-weight:700;border-radius:12px;padding:12px 8px;border:1px solid #B8CBC5" href="' + esc(window.CVH_SERVIDOR.arquivo(x[0]) + "&ac=" + T) + '" target="_blank" rel="noopener">' + x[1] + "</a>").join("") + "</div>" + emailsHtml(l) + "</div>").join("") + cliEmailHtml(r) + "</div>" : ""), TL = (fim && r.fimEm && r.etapa !== "cancelado" ? '<div class="cx"><div class="pac" style="color:var(--vinho,#123B40)">' + (r.camara ? "Câmara entregue na clínica ✓" : "Bolsa entregue ✓") + '<small>' + esc(hora(r.fimEm)) + "</small></div><p style=\"margin:10px 0 0;line-height:1.45\">" + (r.expirado ? "O prazo de 72 horas para baixar os arquivos terminou. Solicite uma cópia à Erívia." : "Este link fica disponível por 72 horas, até " + esc(hora(r.expira)) + ", para baixar os arquivos.") + "</p></div>"
       : '<div class="cx"><ul class="tl">' + P.map(li).join("") + "</ul></div>"); return fim || r.etapa === "entregue" ? TL + L : L + TL; })() +
     '<p class="rod">' + (fim ? "Pedido encerrado." : "Esta página se atualiza sozinha.") + " Dúvidas, fale com a Erívia.</p>";
+  vivoLugar();
   if (!fim) setTimeout(abrir, 60000);
 }
-abrir();
+// ao vivo (Plínio, 19/12/2026): só o mapa com o veículo do CVH e o destino, enquanto a entrega está a caminho
+const VIVO = { el: null, mapa: null, mk: null, dest: null, t: null, enq: false, osm: false };
+function vivoLugar() { if (!VIVO.el) return; const c = document.querySelector("#app .cx"); if (c && c.nextElementSibling !== VIVO.el) { c.after(VIVO.el); if (VIVO.mapa) VIVO.mapa.invalidateSize(); } }
+function vivoCarregar() { return new Promise((ok) => { if (window.L) return ok(true); const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(l); const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; s.onload = () => ok(true); s.onerror = () => ok(false); document.head.appendChild(s); }); }
+function vivoFim() { if (VIVO.mapa) { try { VIVO.mapa.remove(); } catch (_) {} } if (VIVO.el) VIVO.el.remove(); VIVO.el = VIVO.mapa = VIVO.mk = VIVO.dest = null; VIVO.enq = false; }
+async function vivo() {
+  clearTimeout(VIVO.t); let r = null; try { r = await srv("acompVivo", T); } catch (_) {}
+  if (!r || !r.ativo || !(r.pos || r.destino) || !(await vivoCarregar())) { vivoFim(); VIVO.t = setTimeout(vivo, 30000); return; }
+  if (!VIVO.el) { VIVO.el = document.createElement("div"); VIVO.el.className = "cx"; VIVO.el.innerHTML = '<div class="pac" style="margin-bottom:8px">Acompanhar ao vivo<small id="vvTxt"></small></div><div id="vvMapa" style="height:300px;border-radius:12px;overflow:hidden;border:1px solid #B8CBC5;z-index:0;position:relative"></div>'; const c = document.querySelector("#app .cx"); if (!c) { VIVO.el = null; VIVO.t = setTimeout(vivo, 5000); return; } c.after(VIVO.el); }
+  vivoLugar();
+  const d = r.pos && r.pos[2] ? new Date(r.pos[2]) : null, hm = d && !isNaN(d) ? p2(d.getHours()) + ":" + p2(d.getMinutes()) : "";
+  VIVO.el.querySelector("#vvTxt").textContent = (r.chegou ? "O motorista da Erívia chegou ao local." : (r.veiculo === "carro" ? "O carro da Erívia está a caminho." : "O motoboy da Erívia está a caminho.")) + (hm ? " Posição das " + hm + "." : " Aguardando a posição.");
+  if (!VIVO.mapa) { VIVO.mapa = L.map(VIVO.el.querySelector("#vvMapa"), { zoomControl: true });
+    const osm = () => { if (VIVO.osm) return; VIVO.osm = true; L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(VIVO.mapa); };
+    if (r.chave) { const t = L.tileLayer("https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=" + encodeURIComponent(r.chave), { tileSize: 512, zoomOffset: -1, maxZoom: 20, attribution: "© MapTiler © OpenStreetMap" }); t.on("tileerror", () => { try { VIVO.mapa.removeLayer(t); } catch (_) {} osm(); }); t.addTo(VIVO.mapa); } else osm(); }
+  const bola = (cor, txt) => L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: '<div style="width:30px;height:30px;border-radius:50%;background:' + cor + ';border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4);color:#fff;font:700 11px/24px sans-serif;text-align:center">' + txt + "</div>" });
+  if (r.destino) { if (!VIVO.dest) VIVO.dest = L.marker(r.destino, { icon: bola("#123B40", "") }).addTo(VIVO.mapa).bindTooltip("Destino", { permanent: true, direction: "top", offset: [0, -14] }); else VIVO.dest.setLatLng(r.destino); }
+  if (r.pos) { const ll = [r.pos[0], r.pos[1]]; if (!VIVO.mk) VIVO.mk = L.marker(ll, { icon: bola("#B43E49", "CVH"), zIndexOffset: 500 }).addTo(VIVO.mapa); else VIVO.mk.setLatLng(ll); }
+  const pts = [r.pos ? [r.pos[0], r.pos[1]] : null, r.destino].filter(Boolean);
+  if (!VIVO.enq) { VIVO.enq = true; if (pts.length > 1) VIVO.mapa.fitBounds(pts, { padding: [40, 40], maxZoom: 16 }); else VIVO.mapa.setView(pts[0], 15); }
+  else if (r.pos && !VIVO.mapa.getBounds().pad(-0.1).contains([r.pos[0], r.pos[1]])) { if (pts.length > 1) VIVO.mapa.fitBounds(pts, { padding: [40, 40], maxZoom: 16 }); else VIVO.mapa.panTo(pts[0]); }
+  VIVO.t = setTimeout(vivo, 10000);
+}
+abrir().then(vivo, vivo);
 </script></body></html>
