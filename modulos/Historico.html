@@ -2627,16 +2627,39 @@ async function hashDe(buf) {
   catch (e) { return fnv(buf); }
 }
 
+// ---------- rascunho no aparelho (Plínio, 18/12/2026: perdeu 33 PDFs numa atualização do app) ----------
+// cada PDF escolhido fica guardado no aparelho, por animal, com a data corrigida, o desmarcado e o removido;
+// ao reabrir o Histórico (ou depois de atualizar o app) tudo volta. Sai quando o histórico é salvo na carteira ou limpo.
+const RASC = { db: null, ak: "", restaurando: false };
+function rascAbrir() { if (RASC.db) return Promise.resolve(RASC.db); return new Promise((ok, no) => { try { const r = indexedDB.open("cvh-historico", 1); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("arq")) d.createObjectStore("arq"); if (!d.objectStoreNames.contains("aj")) d.createObjectStore("aj"); }; r.onsuccess = () => ok(RASC.db = r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } }); }
+async function rascTx(st, modo, fn) { const d = await rascAbrir(); return new Promise((ok, no) => { const tx = d.transaction(st, modo), o = tx.objectStore(st); let res; const q = fn(o); if (q) q.onsuccess = () => (res = q.result); tx.oncomplete = () => ok(res); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error); }); }
+async function rascGuardar(nome, hash, buf) { if (!RASC.ak || RASC.restaurando) return; try { await rascTx("arq", "readwrite", (o) => o.put({ ak: RASC.ak, hash, nome, buf, em: Date.now() }, RASC.ak + "|" + hash)); } catch (e) { console.error("rascunho", e); } }
+async function rascAjuste(hash, mud) { if (!RASC.ak || RASC.restaurando || !hash) return; try { const aj = (await rascTx("aj", "readonly", (o) => o.get(RASC.ak))) || {}; aj[hash] = Object.assign(aj[hash] || {}, mud); await rascTx("aj", "readwrite", (o) => o.put(aj, RASC.ak)); } catch (e) { console.error("rascunho", e); } }
+async function rascLimpar() { if (!RASC.ak) return; try { const ks = (await rascTx("arq", "readonly", (o) => o.getAllKeys())) || []; await rascTx("arq", "readwrite", (o) => { ks.filter((k) => String(k).startsWith(RASC.ak + "|")).forEach((k) => o.delete(k)); }); await rascTx("aj", "readwrite", (o) => o.delete(RASC.ak)); } catch (e) { console.error("rascunho", e); } }
+async function rascRestaurar() {
+  if (!RASC.ak) return 0; let L = [], aj = {};
+  try { L = ((await rascTx("arq", "readonly", (o) => o.getAll())) || []).filter((x) => x && x.ak === RASC.ak).sort((a, b) => a.em - b.em); aj = (await rascTx("aj", "readonly", (o) => o.get(RASC.ak))) || {}; } catch (e) { return 0; }
+  const vivos = L.filter((x) => !(aj[x.hash] || {}).rem && !estado.exames.some((e) => e.hash === x.hash)); if (!vivos.length) return 0;
+  status(`Recuperando ${vivos.length} ${vivos.length > 1 ? "laudos que você tinha acrescentado" : "laudo que você tinha acrescentado"}...`);
+  RASC.restaurando = true; const antes = estado.exames.length;
+  try { await lerArquivos(vivos.map((x) => new File([x.buf], x.nome || "laudo.pdf", { type: "application/pdf" }))); } finally { RASC.restaurando = false; }
+  estado.exames.forEach((e) => { const a = aj[e.hash]; if (!a) return; if (a.data && dataValida(a.data)) { e.data = a.data; e.semData = false; e.avisos = (e.avisos || []).filter((t) => !t.startsWith("Laudo sem data")); } if (a.incluir != null) { e.incluir = a.incluir; e.decidido = true; } });
+  const n = estado.exames.length - antes; if (n) mensagem("info", n > 1 ? `${n} laudos que você tinha acrescentado voltaram para a lista.` : "1 laudo que você tinha acrescentado voltou para a lista.");
+  return n;
+}
+
 // ---------- leitura dos arquivos ----------
-async function lerArquivos(files) {
+async function lerArquivos(files, manual) {
   const lista = Array.from(files).filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
   if (!lista.length) { mensagem("erro", "Nenhum PDF encontrado. Envie os laudos em PDF."); return; }
   if (!window.pdfjsLib) { mensagem("erro", "O leitor de PDF não carregou. Verifique a internet e recarregue a página."); return; }
   status(`Lendo ${lista.length} ${lista.length > 1 ? "arquivos" : "arquivo"}...`);
+  const guardar = [];
   for (const f of lista) {
     try {
       const buf = await f.arrayBuffer();
       const hash = await hashDe(buf);
+      if (manual) guardar.push({ nome: f.name, hash, buf: buf.slice(0) });   // cópia: o pdf.js toma posse do buffer
       ARQ_LOCAL.set(hash, new Blob([buf], { type: "application/pdf" }));
       if (estado.exames.some((e) => e.hash === hash)) { mensagem("info", `${f.name} é igual a um arquivo já enviado e não entrou de novo.`); continue; }
       const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
@@ -2663,6 +2686,7 @@ async function lerArquivos(files) {
       if (ex && ex.tipagem && ex.tipagem.temFoto) { try { await fotoTipagem(doc, ex); } catch (e) { console.error("foto tipagem", e && (e.stack || e.message || e)); } }
     } catch (e) { console.error("abrir", f.name, e && (e.stack || e.message || e)); mensagem("erro", `Não consegui abrir ${f.name}. Confira se é um PDF de laudo.`); }
   }
+  for (const g of guardar) if (estado.exames.some((e) => e.hash === g.hash)) await rascGuardar(g.nome, g.hash, g.buf);
   status("");
   atualizar();
 }
@@ -2815,7 +2839,7 @@ function processarItens(nome, hash, paginas, exPronto) {
       && qs.every((q) => reab.some((e) => (e.quali || []).some((x) => x.alvo === q.alvo && x.res.txt === q.res.txt)));
     if (igual) { mensagem("info", `${nome} já estava no histórico reaberto.`); return null; }
   }
-  estado.exames.push(ex); if (!AUTO) { ULTIMO.id = ex.id; ULTIMO.rolar = true; }
+  estado.exames.push(ex); if (!AUTO && !RASC.restaurando) { ULTIMO.id = ex.id; ULTIMO.rolar = true; }
   revisarExames();
   if (ex.medida) medidaDaFicha(ex);
   return ex;
@@ -3427,21 +3451,21 @@ function iniciar() {
   const dz = $("#drop"), inp = $("#arquivos");
   dz.addEventListener("click", () => inp.click());
   dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
-  inp.addEventListener("change", () => { lerArquivos(inp.files); inp.value = ""; });
+  inp.addEventListener("change", () => { lerArquivos(inp.files, true); inp.value = ""; });
   ["dragenter", "dragover"].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add("sobre"); }));
   ["dragleave", "drop"].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove("sobre"); }));
-  dz.addEventListener("drop", (e) => lerArquivos(e.dataTransfer.files));
+  dz.addEventListener("drop", (e) => lerArquivos(e.dataTransfer.files, true));
   $("#lista").addEventListener("change", (e) => {
     const li = e.target.closest("li"); if (!li) return;
     const ex = estado.exames.find((x) => x.id === +li.dataset.id);
     if (e.target.dataset.acao === "incluir") {
-      ex.incluir = e.target.checked; ex.decidido = true;
+      ex.incluir = e.target.checked; ex.decidido = true; rascAjuste(ex.hash, { incluir: ex.incluir });
       // marcar um laudo não desmarca mais os outros do mesmo dia: cada um vira uma coleta
       revisarExames(); atualizar();
     }
     if (e.target.dataset.acao === "data") {
       const v = normalizarData(e.target.value);
-      if (dataValida(v)) { e.target.value = v; ex.data = v; ex.semData = false; ex.avisos = ex.avisos.filter((t) => !t.startsWith("Laudo sem data")); revisarExames(); atualizar(); }
+      if (dataValida(v)) { e.target.value = v; ex.data = v; rascAjuste(ex.hash, { data: v }); ex.semData = false; ex.avisos = ex.avisos.filter((t) => !t.startsWith("Laudo sem data")); revisarExames(); atualizar(); }
       else { e.target.classList.add("atencao"); }
     }
   });
@@ -3452,11 +3476,12 @@ function iniciar() {
     if (ab && !e.target.closest(".mini") && !e.target.closest(".aviso")) { const ex = estado.exames.find((x) => x.id === +ab.closest("li").dataset.id); if (ex && ex.fonte !== "ficha") abrirPdfExame(ex); return; }
     if (e.target.dataset.acao !== "remover") return;
     const id = +e.target.closest("li").dataset.id;
+    { const x = estado.exames.find((y) => y.id === id); if (x) rascAjuste(x.hash, { rem: true }); }
     estado.exames = estado.exames.filter((x) => x.id !== id); revisarExames(); atualizar();
   });
   $("#idexx-params").addEventListener("change", (e) => { estado.idexx[e.target.dataset.k] = e.target.checked; atualizar(); });
   $("#limpar").addEventListener("click", () => {
-    estado.exames = []; estado.msgs = []; estado.idexx = {}; estado.editado = {};
+    rascLimpar(); estado.exames = []; estado.msgs = []; estado.idexx = {}; estado.editado = {};
     CAMPOS.forEach((c) => { if (c !== "vet") estado.animal[c] = ""; });
     estado.animal.dea1 = ""; estado.animal.dal = ""; $("#f-dea1").value = ""; $("#f-dal").value = "";
     estado.animal.obsModo = ""; estado.animal.obs = ""; $("#f-obs-modo").value = ""; $("#f-obs").value = ""; $("#obs-caixa").hidden = true;
@@ -4180,7 +4205,7 @@ async function lerHistorico(doc, nome) {
           sexo: estado.editado.sexo ? estado.animal.sexo || "" : "" });
         fechar();
         $("#status-dl").textContent = (res && res.atualizado ? `Histórico atualizado na carteira de ${nome} e no Drive.` : `Histórico salvo na carteira de ${nome} e no Drive.`) + (res && res.sexo ? ` Sexo corrigido no cadastro: ${res.sexo}.` : "");
-        sujo = false;
+        sujo = false; rascLimpar();
         for (const id of [...PEND_FEITO]) { try { await ponte("conferirMarcar", id, "feito"); PEND_FEITO.delete(id); } catch (e) {} }
       } catch (e) { st.textContent = "Não foi possível salvar. " + (e && e.message ? e.message : ""); bt.disabled = nao.disabled = false; }
     };
@@ -4206,11 +4231,29 @@ async function lerHistorico(doc, nome) {
     if (!CONF.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.hidden = false;
     box.innerHTML = `<h3>Laudos baixados do Gmail <span class="chip-c">Conferir</span></h3><p class="dica" style="margin:0 0 4px">Baixados automaticamente do e-mail. Abra o PDF, confira e toque em Adicionar para entrar neste histórico. Ignorar tira da lista.</p>` +
+      (CONF.length > 1 ? `<div class="bts" style="margin:0 0 10px"><button type="button" class="btn" data-cf="todos" data-i="0">Adicionar todos (${CONF.length})</button></div>` : "") +
       CONF.map((x, i) => `<div class="it"><b>${esc(x.laboratorio || "Laboratório")}${x.data ? " · " + esc(x.data) : ""}${x.numero ? " · nº " + esc(x.numero) : ""}</b><small>${esc(x.nome || "")}</small>
         <div class="bts"><button type="button" class="btn sec" data-cf="ver" data-i="${i}">Ver PDF</button><button type="button" class="btn" data-cf="add" data-i="${i}">Adicionar</button><button type="button" class="btn sec" data-cf="ign" data-i="${i}">Ignorar</button></div></div>`).join("");
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest && ev.target.closest("[data-cf]"); if (!b) return;
+    // todos de uma vez (Plínio, 18/12/2026): entra um por um, na ordem, sem precisar tocar em cada
+    if (b.dataset.cf === "todos") {
+      b.disabled = true; let ok = 0, rep = 0, falhou = 0; const L = CONF.slice();
+      for (let i = 0; i < 40 && !window.pdfjsLib; i++) await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < L.length; i++) {
+        const x = L[i]; b.textContent = `Adicionando ${i + 1} de ${L.length}...`;
+        try {
+          const r = await ponte("lerPdf", x.arquivoId), u8 = bytesDe(r.base64), antes = estado.exames.length;
+          AUTO = true; try { await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })], true); } finally { AUTO = false; }
+          const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; });
+          if (estado.exames.length > antes || estado.exames.some((e) => e.hash === h)) { PEND_FEITO.add(x.id); CONF = CONF.filter((y) => y !== x); if (estado.exames.length > antes) ok++; else rep++; } else falhou++;
+        } catch (e) { falhou++; }
+      }
+      if (!CONF.length) ctx.conferir = [];
+      mensagem(falhou ? "erro" : "info", `${ok} ${ok === 1 ? "laudo entrou" : "laudos entraram"} no histórico${rep ? `, ${rep} já ${rep === 1 ? "estava" : "estavam"}` : ""}${falhou ? ` e ${falhou} não ${falhou === 1 ? "foi reconhecido e ficou" : "foram reconhecidos e ficaram"} na lista para conferir` : ""}. Confira as datas na lista.`);
+      pintarConferir(); revisarExames(); atualizar(); sujo = true; return;
+    }
     const x = CONF[+b.dataset.i]; if (!x) return;
     const tira = () => { CONF = CONF.filter((y) => y !== x); if (!CONF.length) ctx.conferir = []; pintarConferir(); };
     if (b.dataset.cf === "ign") { if (!b.dataset.ok) { b.dataset.ok = "1"; b.textContent = "Confirmar"; return; } try { await ponte("conferirMarcar", x.id, "ignorado"); tira(); } catch (e) { mensagem("erro", "Não consegui tirar da lista. " + e.message); atualizar(); } return; }
@@ -4223,7 +4266,7 @@ async function lerHistorico(doc, nome) {
         for (let i = 0; i < 40 && !window.pdfjsLib; i++) await new Promise((ok) => setTimeout(ok, 200));
         if (!window.pdfjsLib) throw new Error("O leitor de PDF não carregou. Confira a internet e tente de novo.");
         const antes = estado.exames.length;
-        await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })]);
+        await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })], true);
         { const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; }); }
         // só sai da lista do servidor quando o histórico for salvo na carteira: fechar a tela antes não perde o laudo
         PEND_FEITO.add(x.id);
@@ -4240,6 +4283,7 @@ async function lerHistorico(doc, nome) {
   async function comecar() {
     ctx = window.CVH_CTX || null;
     if (!ctx) { try { ctx = await ponte("contexto"); } catch (e) { ctx = null; } }
+    if (ctx && !ctx.autoSalvar) RASC.ak = "a:" + String((ctx.animal || {}).id || (ctx.animal || {}).microchip || (ctx.animal || {}).nome || "");
     if (!ctx) { const st = document.querySelector("#status"); if (st) st.textContent = "Não consegui receber os dados do painel. Volte ao painel e abra o animal de novo."; return; }
     document.documentElement.classList.add("no-painel"); document.body.classList.add("no-painel");
     document.addEventListener("change", () => { sujo = true; }, true);
@@ -4334,6 +4378,8 @@ async function lerHistorico(doc, nome) {
       if (n) mensagem("info", n > 1 ? `${n} laudos da IDEXX e da TECSA salvos no painel entraram no histórico.` : "1 laudo da IDEXX ou da TECSA salvo no painel entrou no histórico.");
       revisarExames(); aplicarCadastro(); atualizar();
     }
+    // o que tinha sido acrescentado e não foi salvo volta para a lista
+    if (!ctx.autoSalvar) { const n = await rascRestaurar(); status(""); if (n) { revisarExames(); aplicarCadastro(); atualizar(); } }
     sujo = false;
     if (ctx.autoSalvar) { try { const res = await salvarSozinho(); await ponte("autoHistorico", { ok: !!res, exames: estado.exames.length }); } catch (e) { try { await ponte("autoHistorico", { ok: false, erro: e && e.message ? e.message : String(e) }); } catch (_) {} } }
   }
