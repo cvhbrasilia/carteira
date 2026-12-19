@@ -236,6 +236,10 @@ a.btn{text-decoration:none}
 .spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:sp 0.9s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .receive.wide{max-width:900px}
+.tfil{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}.tfil button{min-width:0;padding:9px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;line-height:1.25;cursor:pointer}.tfil button b{display:block;font-size:17px}.tfil button[aria-pressed=true]{background:#B8CBC5;border-color:#5E8C86;color:#3b241c}
+@media (max-width:560px){.tfil{grid-template-columns:repeat(2,1fr)}}
+.sit-h{margin:16px 0 8px;font-size:15px;color:var(--accent-strong)}.sit-ps{list-style:none;margin:0;padding:0}.sit-ps li{display:flex;gap:10px;align-items:flex-start;margin:8px 0}.sit-ps i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid #BDB3A8;margin-top:2px;box-sizing:border-box;font-style:normal;font-size:11px;line-height:14px;text-align:center;color:#fff}.sit-ps li.ok i{background:#2E7D32;border-color:#2E7D32}.sit-ps b{display:block;font-size:14.5px}.sit-ps small{display:block;font-size:13px;color:#6b5a52;overflow-wrap:anywhere}
+.sit-bts{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px}.sit-bts .btn{min-width:0;white-space:normal}
 .list-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 16px}
 .list-head h1{margin:0;font-size:24px;color:var(--accent-strong)}
 .tlist{display:flex;flex-direction:column;gap:8px}
@@ -929,6 +933,7 @@ function render(){const app=$('#app');const v=S.view;
   else if(v==='chgpin')app.innerHTML=topbar(1)+chgPinHTML();
   else if(v==='edit')app.innerHTML=topbar(1)+editorHTML();
   else if(v==='signed')app.innerHTML=topbar(1)+signedHTML();
+  else if(v==='sit')app.innerHTML=topbar(1)+sitHTML();
   else if(v==='resp')app.innerHTML=respHTML();
   else if(v==='respdone')app.innerHTML=respDoneHTML();
   else if(v==='fill')app.innerHTML=fillHTML();
@@ -966,12 +971,47 @@ function pinHTML(){const nv=S.view==='setpin';return`<main class="receive"><sect
 
 
 const STATUS={preencher:['Aguardando o preenchimento do responsável','st-wait'],preenchido:['Preenchido pelo responsável · falta a Erívia','st-wait'],rascunho:['Rascunho','st-draft'],preparado:['Aguardando a Erívia assinar','st-wait'],enviado:['Aguardando o responsável','st-wait'],assinado:['Assinado','st-ok']};
+// lista (Plínio, 19/12/2026): nada aberto de início; aparece o que for pesquisado ou a situação tocada; o termo abre na tela da situação
+const FILTROS=[['cvh','Falta a Erívia',r=>['preenchido','preparado','rascunho'].includes(r.status)],['resp','Falta o responsável',r=>['preencher','enviado'].includes(r.status)],['ass','Assinados',r=>r.status==='assinado'],['todos','Todos',()=>true]];
+const semAc=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function listaFiltrada(){const q=semAc(S.q||'').trim(),f=FILTROS.find(x=>x[0]===S.filtro);if(!q&&!f)return null;return S.list.filter(r=>(!f||f[2](r))&&(!q||semAc(r.nome+' '+r.animais+' '+r.id).includes(q)));}
+function linhasHTML(){const L=listaFiltrada();
+  if(L===null)return'<p class="hint">Pesquise pelo nome do responsável ou do animal, ou toque numa situação.</p>';
+  if(!L.length)return'<p class="hint">Nenhum termo encontrado.</p>';
+  return`<div class="tlist">${L.map(r=>`<button class="trow" data-open="${r.token}"><div class="tmain"><b>${esc(r.nome||'Sem nome')}</b><span>${esc(r.animais||'Sem animais')}</span>${r.id?`<span class="tid">${esc(r.id)}</span>`:''}</div><div class="tside"><span class="chip ${STATUS[r.status][1]}">${STATUS[r.status][0]}${r.status==='assinado'?' em '+dataCurta(r.signedAt):''}</span><span class="tdate">${r.status==='assinado'?'':'atualizado em '+dataCurta(r.updated)}</span></div></button>`).join('')}</div>`;}
 function listHTML(){const L=S.list;
   return`<main class="receive wide"><div class="list-head"><h1>Termos</h1><div class="btn-row"><button class="btn btn-ghost" id="refresh">Atualizar</button><button class="btn btn-primary" data-go="new">Novo termo</button></div></div>
-  ${L.length?`<div class="tlist">${L.map(r=>`<button class="trow" data-open="${r.token}"><div class="tmain"><b>${esc(r.nome||'Sem nome')}</b><span>${esc(r.animais||'Sem animais')}</span>${r.id?`<span class="tid">${esc(r.id)}</span>`:''}</div><div class="tside"><span class="chip ${STATUS[r.status][1]}">${STATUS[r.status][0]}${r.status==='assinado'?' em '+dataCurta(r.signedAt):''}</span><span class="tdate">${r.status==='assinado'?'':'atualizado em '+dataCurta(r.updated)}</span></div></button>`).join('')}</div>`
+  ${L.length?`<div class="field"><label for="tq">Pesquisar</label><input id="tq" type="search" autocomplete="off" placeholder="Nome do responsável ou do animal" value="${esc(S.q||'')}"></div>
+  <div class="tfil">${FILTROS.map(f=>`<button type="button" data-fil="${f[0]}" aria-pressed="${S.filtro===f[0]}">${f[1]} <b>${L.filter(f[2]).length}</b></button>`).join('')}</div><div id="tres">${linhasHTML()}</div>`
   :`<div class="panel empty"><h2>Nenhum termo ainda</h2><p class="hint">Crie o primeiro termo, salve e envie o link ao responsável pelo WhatsApp.</p><button class="btn btn-primary" data-go="new">Novo termo</button></div>`}
   <p class="hint" style="margin-top:18px">A lista se atualiza sozinha a cada 30 segundos. Quando um responsável assina, o termo muda para Assinado e chega um aviso no e-mail do CVH.</p>
   <div class="btn-row" style="gap:18px${PAINEL?';display:none':''}"><button class="linkbtn" id="chgPin">Trocar PIN</button><button class="linkbtn" id="logout">Sair do painel</button></div></main>`;}
+// situação do termo (Plínio, 19/12/2026): andamento, adesão de cada animal e, ao lado, o texto do termo que o responsável assinou
+async function openSit(token){if(!PAINEL)return openRec(token);S.view='loading';render();try{S.sitD=await API.situacao(S.pin,token);S.token=token;S.mob=window.innerWidth<820;S.view='sit';}catch(e){toast(e.message);S.view='list';}render();window.scrollTo(0,0);}
+function sitHTML(){const x=S.sitD,t=x.term||{},r=t.resp||{},st=STATUS[x.status]||['',''];const br=v=>v?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'';
+  const passo=(ok,txt,det)=>`<li class="${ok?'ok':''}"><i>${ok?'✓':''}</i><span><b>${txt}</b>${det?'<small>'+det+'</small>':''}</span></li>`;
+  const email=x.emailEnviado?['E-mail com o link do termo assinado enviado',dataHora(x.emailEnviado)+(r.email?', para '+esc(r.email):''),true]
+    :x.emailAuto?['E-mail ao responsável ainda não enviado',x.status==='assinado'?'Sai quando o PDF do termo é guardado.':'Sai sozinho depois que a Erívia assinar.',false]
+    :['Sem e-mail automático','O e-mail só sai sozinho quando o termo é preenchido pelo responsável no link.',false];
+  const pend=x.situacao.some(a=>a.adesao&&a.adesao!=='efetivada'&&a.adesao!=='nao_efetivada');
+  const pdf=x.status!=='assinado'?['PDF com as duas assinaturas','Depois que o termo estiver assinado pelos dois.',false]:x.pdfFinal?['PDF final gerado','Com o resultado da admissão.',true]:['PDF final ainda não liberado',pend?'Sai depois da decisão da adesão de todos os animais.':'É gerado quando o responsável ou a equipe abre o termo assinado.',false];
+  const animais=x.situacao.map(a=>{const ad=AD_TC[a.adesao];
+    return'<div class="ad-tc-l"><b class="ad-tc-n">'+esc(a.nome)+'</b>'+(ad?'<div class="ad-tc-s"><i style="background:'+ad[0]+'"></i><div><b>'+ad[1]+'</b><span>'+ad[2]+(a.adesao==='suspensa'&&a.reavaliar?' Reavaliação prevista para '+br(a.reavaliar)+'.':'')+(a.adEm&&(a.adesao==='efetivada'||a.adesao==='nao_efetivada')?' Decisão em '+dataHora(a.adEm)+(a.adPor?', por '+esc(a.adPor):'')+'.':'')+'</span>'+(a.adesao==='pendente'?passosAd(a):'')+'</div></div>'
+      :'<div class="ad-tc-s"><i style="background:#fff;border:2px solid #BDB3A8"></i><div><b>Sem registro de adesão</b><span>O cadastro deste animal não tem a admissão ao Clube iniciada.</span></div></div>')+
+      '<div class="ad-tc-s"><i style="background:'+(a.substituido?'#fff;border:2px solid #BDB3A8':a.falta?'#E2B53C':'#2E7D32')+'"></i><div><b>'+(a.substituido?'Termo substituído por versão posterior':a.falta==='cvh'?'Termo aguardando a assinatura da Erívia':a.falta==='resp'?'Termo aguardando o responsável':'Termo vigente')+'</b>'+(a.substituido?'<span>Substituído pelo termo '+esc(a.substituido.por)+' em '+dataHora(a.substituido.em)+'.</span>':'')+'</div></div></div>';}).join('');
+  return`<main class="editor cvh"><div><section class="panel"><h2>${esc(r.nome||'Sem nome')}</h2><p style="margin:0 0 8px"><span class="chip ${st[1]}">${st[0]}</span></p>
+    <p class="hint" style="margin-bottom:10px">${x.id?'Termo nº '+esc(x.id)+'<br>':''}${r.email?'E-mail: '+esc(r.email)+'<br>':''}${r.tel?'Telefone: '+esc(r.tel):''}</p>
+    <h3 class="sit-h">Andamento</h3><ul class="sit-ps">
+      ${passo(true,'Termo criado',(x.criado?dataHora(x.criado):'')+(x.preparadoPor?(x.preparadoPor==='Link do novo doador'?', pelo link do novo doador':', por '+esc(x.preparadoPor)):''))}
+      ${passo(!!x.assinadoResp,x.assinadoResp?'Assinado pelo responsável':'Falta o responsável assinar',x.assinadoResp?dataHora(x.assinadoResp):'')}
+      ${passo(!!x.assinadoCvh,x.assinadoCvh?'Assinado pela Erívia':'Falta a Erívia assinar',x.assinadoCvh?dataHora(x.assinadoCvh)+(x.cvhNome?', por '+esc(x.cvhNome):''):'')}
+      ${passo(email[2],email[0],email[1])}${passo(pdf[2],pdf[0],pdf[1])}</ul>
+    <h3 class="sit-h">Animais e adesão ao Clube</h3>${animais?'<div class="ad-tc" style="margin-bottom:12px">'+animais+'</div>':'<p class="hint">Nenhum animal no termo.</p>'}
+    ${x.link?`<div class="field"><label for="sitLink">Link do responsável</label><textarea readonly id="sitLink" rows="2">${esc(x.link)}</textarea></div>`:''}
+    <div class="btn-row sit-bts">${x.link?'<button class="btn btn-ghost" id="sitCopiar">Copiar o link</button>':''}<button class="btn btn-primary" id="sitAbrir">${x.status==='assinado'?'Abrir os PDFs':x.falta==='cvh'?'Abrir para conferir e assinar':'Abrir o termo'}</button></div>
+    <div class="btn-row" style="margin-top:12px"><button class="linkbtn" data-go="list">Voltar à lista</button></div></section></div>
+    <div><div class="preview-head"><h2>${x.assinadoResp?'Termo que o responsável assinou':'Texto do termo'}</h2><div class="seg" style="width:220px"><button type="button" data-cv="mob" aria-pressed="${S.mob}">Celular</button><button type="button" data-cv="desk" aria-pressed="${!S.mob}">Computador</button></div></div>
+    <div class="paper" style="${S.mob?'max-width:430px;margin:0 auto':''}">${renderDoc(t,{mob:S.mob})}</div></div></main>`;}
 
 
 function editorHTML(){const d=S.draft,r=d.resp,rec=S.rec,st=rec?rec.status:'rascunho';
@@ -1174,7 +1214,7 @@ function respDoneHTML(){const f=S.full;const ne=naoEfHTML(f),fin=adFinal(),comAd
 
 
 async function openList(){S.view='list';S.rec=null;S.token=null;try{S.list=await API.list(S.pin);}catch(e){if(/PIN/.test(e.message)){S.view='login';}else toast(e.message);}render();
-  clearInterval(pollT);pollT=setInterval(async()=>{if(S.view!=='list')return;try{const l=await API.list(S.pin);if(JSON.stringify(l)!==JSON.stringify(S.list)){S.list=l;render();}}catch(e){}},30000);}
+  clearInterval(pollT);pollT=setInterval(async()=>{if(S.view!=='list')return;try{const l=await API.list(S.pin);if(JSON.stringify(l)!==JSON.stringify(S.list)){S.list=l;if(document.activeElement&&document.activeElement.id==='tq'){$('#tres').innerHTML=linhasHTML();document.querySelectorAll('#tres [data-open]').forEach(b=>b.onclick=()=>openSit(b.dataset.open));}else render();}}catch(e){}},30000);}
 function rubricaStrokes(d){const out=[];const re=/([MQL])([^MQL]*)/g;let m,cur=null;while((m=re.exec(d||''))){const n=m[2].trim().split(/[\s,]+/).map(Number).filter(x=>!isNaN(x));
     if(m[1]==='M'){cur=[];out.push(cur);}if(!cur)continue;for(let i=0;i+1<n.length;i+=2)cur.push([Math.round(n[i]*3+50),Math.round(n[i+1]*3+20)]);}return out.filter(x=>x.length);}
 function anosDe(n){if(!/^\d{4}-\d{2}-\d{2}$/.test(n||''))return '';const h=new Date();let a=h.getFullYear()-+n.slice(0,4);if((h.getMonth()+1)*100+h.getDate()<+n.slice(5,7)*100+ +n.slice(8,10))a--;return a>=0?String(a):'';}
@@ -1191,7 +1231,7 @@ async function openRec(token){S.view='loading';render();try{const r=await API.ge
 
 function bind(){
   document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>b.dataset.go==='new'?openNew():openList());
-  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openRec(b.dataset.open));
+  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openSit(b.dataset.open));
   document.querySelectorAll('[data-clear]').forEach(b=>b.onclick=()=>{(b.dataset.clear==='cvhSig'?cvhPad:respPad)?.clear();});
   // rubrica na tela toda (Plínio, 09/12/2026): o mesmo quadro grande que abre ao tocar no quadro, com Voltar, Limpar e Assinar
   document.querySelectorAll('[data-ass-abrir]').forEach(b=>b.onclick=()=>{const c=document.querySelector('#'+b.dataset.assAbrir+' canvas');if(c&&window.CVHAss)CVHAss.abrir(c);});
@@ -1201,6 +1241,11 @@ function bind(){
       try{if(v==='setpin'){if(p!==$('#pin2').value.trim()){e.textContent='Os dois PINs não são iguais.';return;}await API.setPin(p,'');}else await API.login(p);S.pin=p;store('pin',p);openList();}catch(x){e.textContent=x.message;}};
     $('#pin').onkeydown=e=>{if(e.key==='Enter')$('#pinGo').click();};}
   if(v==='chgpin'){$('#pinSave').onclick=async()=>{const o=$('#pinOld').value.trim(),n=$('#pinNew').value.trim(),e=$('#pinErr');if(n!==$('#pinNew2').value.trim()){e.textContent='Os dois PINs novos não são iguais.';return;}try{await API.setPin(n,o);S.pin=n;store('pin',n);toast('PIN alterado');openList();}catch(x){e.textContent=x.message;}};}
+  if(v==='list'&&$('#tq')){const refaz=()=>{$('#tres').innerHTML=linhasHTML();document.querySelectorAll('#tres [data-open]').forEach(b=>b.onclick=()=>openSit(b.dataset.open));};
+    $('#tq').oninput=e=>{S.q=e.target.value;refaz();};
+    document.querySelectorAll('[data-fil]').forEach(b=>b.onclick=()=>{S.filtro=S.filtro===b.dataset.fil?'':b.dataset.fil;document.querySelectorAll('[data-fil]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.fil===S.filtro)));refaz();});}
+  if(v==='sit'){$('#sitAbrir').onclick=()=>openRec(S.sitD.token);if($('#sitCopiar'))$('#sitCopiar').onclick=async()=>{try{await navigator.clipboard.writeText(S.sitD.link);toast('Link copiado');}catch(e){const b=$('#sitLink');b.focus();b.select();toast('Selecione e copie o link');}};
+    document.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{S.mob=b.dataset.cv==='mob';render();});}
   if(v==='list'&&$('#chgPin')){$('#chgPin').onclick=()=>{S.view='chgpin';render();};$('#refresh').onclick=openList;$('#logout').onclick=()=>{store('pin','');S.pin='';S.view='login';render();};}
   if(v==='edit'){
     if($('#cvhSig')){cvhPad=new SigPad($('#cvhSig'),()=>{S.cvhStrokes=cvhPad.strokes;});if(S.cvhStrokes&&S.cvhStrokes.length){cvhPad.strokes=S.cvhStrokes;cvhPad.draw();}
