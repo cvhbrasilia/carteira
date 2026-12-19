@@ -479,7 +479,7 @@ function blocoReserva(u) {
     (liberada(u) ? "<dt>Liberada</dt><dd>" + esc(hora(liberada(u).em)) + " · " + esc(liberada(u).por || "") + "</dd>" : "") + "</dl></div>";
 }
 function formReserva(u) {
-  return '<div class="cx" style="margin-top:12px"><h2>Reservar ' + esc(u.id) + '</h2><label>Reservar para</label><input type="text" id="rvPara" placeholder="clínica, paciente ou procedimento"><label>Reservada até (opcional)</label><input type="date" id="rvAte"><label>Observação (opcional)</label><input type="text" id="rvObs" placeholder="ex.: cirurgia na segunda, aguardar contato da clínica">' +
+  return '<div class="cx" style="margin-top:12px"><h2>Reservar ' + esc(u.id) + '</h2><label>Reservar para</label><input type="text" id="rvPara" autocomplete="off" placeholder="clínica, paciente ou procedimento"><div id="rvSug"></div><div id="rvAtBox"></div><label>Reservada até (opcional)</label><input type="date" id="rvAte"><label>Observação (opcional)</label><input type="text" id="rvObs" placeholder="ex.: cirurgia na segunda, aguardar contato da clínica">' +
     '<div class="bts" style="margin-top:10px"><button class="btn peq" data-a="rvOk">Reservar</button><button class="btn peq sec" data-a="uni" data-v="' + esc(u.id) + '">Cancelar</button></div></div>';
 }
 /* acompanhamento da transfusão preenchido na Intensivet (hemovigilância) */
@@ -723,7 +723,7 @@ async function acaoUnidade(acao, o) {
   if (acao === "desleuco") { $("#uForm").innerHTML = formDesleuco(u); calcDesleuco(); return; }
   if (acao === "lavagem") { $("#uForm").innerHTML = formLavar(u); calcLavar(); return; }
   if (acao === "cor") { $("#uForm").innerHTML = '<div class="cx" style="margin-top:12px"><h2>Coloração de ' + esc(u.id) + '</h2><p><small>Foto do ' + esc(u.componente) + ' sobre fundo branco, com boa luz e sem reflexo. A foto não vai para a galeria do celular.</small></p><input type="file" id="corArq" accept="image/*" capture="environment" hidden><button class="btn" data-a="corFoto">Tirar a foto</button><div id="corRes"></div></div>'; return; }
-  if (acao === "reservar" && !o.reserva) { $("#uForm").innerHTML = formReserva(u); $("#rvPara").focus(); return; }
+  if (acao === "reservar" && !o.reserva) { RV.u = u.id; RV.at = ""; $("#uForm").innerHTML = formReserva(u); $("#rvPara").focus(); return; }
   if (acao === "corrProd") { abrirProducao(u.coleta); setTimeout(() => { const b = document.querySelector('[data-a="pReabrir"]'); if (b) b.click(); }, 80); return; }
   if (acao === "fracionar") return fwAbrir(u.id, S.fracAt && S.fracAt.unidade === u.id ? S.fracAt : null);
   if (acao === "fracionar") { S.nFr = 1; $("#uForm").innerHTML = formFracionar(u); calcFracionar(); $("#fPI").focus(); return; }
@@ -1720,6 +1720,31 @@ function regBolsa(u) {
   const L = S.uni.filter((x) => x.coleta === u.coleta && x.id !== u.id && lib(x) && (em(x) < em(u) || (em(x) === em(u) && x.id < u.id)));
   return col + "/" + (L.length + 1);
 }
+// reserva para um paciente em atendimento (Plínio, 19/12/2026): ao escrever, aparecem os pacientes em atendimento; escolhido um, a bolsa entra no atendimento dele
+// e o volume menor que o da bolsa deixa o fracionamento programado
+const RV = { u: "", at: "" };
+const rvSemAc = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const rvAbertos = () => (S.at || []).filter((x) => !["concluido", "cancelado", "entregue"].includes(x.etapa) && !x.entregue_em && !((x.dados || {}).excluido));
+function rvSugerir() {
+  const box = $("#rvSug"); if (!box) return; if (RV.at) { box.innerHTML = ""; return; }
+  const t = rvSemAc(($("#rvPara") || {}).value).trim(), u = S.uni.find((x) => x.id === RV.u) || {}, tst = /^TESTE-/.test(RV.u);
+  const L = !t ? [] : rvAbertos().filter((x) => !!x.teste === tst && (rvSemAc(x.paciente).includes(t) || rvSemAc(x.destino).includes(t))).slice(0, 6);
+  box.innerHTML = L.length ? '<p class="nota" style="margin:6px 0 4px">Em atendimento:</p>' + L.map((x) => '<button type="button" class="btn peq sec" style="display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal" data-a="rvAt" data-v="' + esc(x.id) + '"><b>' + esc(x.paciente || "Paciente") + "</b>" + (x.destino ? " · " + esc(x.destino) : "") + "<small style=\"display:block;font-weight:400\">atendimento " + esc(x.id) + "</small></button>").join("") : "";
+}
+function rvPintar() {
+  const box = $("#rvAtBox"), sg = $("#rvSug"); if (!box) return; if (sg) sg.innerHTML = "";
+  const x = (S.at || []).find((y) => y.id === RV.at), u = S.uni.find((y) => y.id === RV.u) || {};
+  if (!x) { box.innerHTML = ""; return; }
+  const d = x.dados || {}, volB = Math.round(+u.volume_ml || 0), nec = Math.ceil((+d.volume || 0) / 5) * 5, sug = nec > 0 && nec < volB ? nec : "";
+  box.innerHTML = '<p class="nota" style="margin:8px 0 2px"><b>' + esc(x.paciente || "") + "</b> · atendimento " + esc(x.id) + (x.destino ? " · " + esc(x.destino) : "") + '</p><div class="bts" style="margin:4px 0 6px"><button type="button" class="btn peq sec" data-a="rvAtNao">Escolher outro paciente</button></div>' +
+    "<label>Volume para este paciente (mL)</label><input type=\"text\" inputmode=\"decimal\" id=\"rvVol\" placeholder=\"" + volB + " (a bolsa inteira)\" value=\"" + sug + "\"><p class=\"nota\" id=\"rvVolN\" style=\"margin:4px 0 0\"></p>";
+  rvVolNota();
+}
+function rvVolNota() {
+  const n = $("#rvVolN"), i = $("#rvVol"); if (!n || !i) return; const u = S.uni.find((y) => y.id === RV.u) || {}, volB = Math.round(+u.volume_ml || 0), v = +String(i.value || "").replace(",", ".") || 0;
+  n.textContent = !v ? "Em branco, a bolsa inteira fica para o paciente." : v > volB ? "A bolsa tem " + volB + " mL." : volB - v >= 5 ? "Fracionamento programado: " + Math.round(v) + " mL para o paciente, sobram cerca de " + (volB - Math.round(v)) + " mL no estoque." : "A bolsa inteira fica para o paciente.";
+}
+document.addEventListener("input", (ev) => { const t = ev.target; if (!t) return; if (t.id === "rvPara") { if (RV.at) { RV.at = ""; rvPintar(); } rvSugerir(); } else if (t.id === "rvVol") rvVolNota(); });
 // alíquotas do mesmo atendimento: uma etiqueta de reserva para cada bolsinha, com o código e o volume de cada uma (Plínio, 12/12/2026)
 const ehAliq = (u) => /-A\d+$/.test((u || {}).id || "");
 function bolsasReserva(u) {
@@ -2626,6 +2651,11 @@ document.addEventListener("click", async (ev) => {
   if (a === "corFoto") { const f = $("#corArq"); if (f) { f.value = ""; f.click(); } return; }
   if (a === "corSalvar") { if (!COR_AV) return; const o = { foto: COR_AV.b64, resultado: COR_AV.resultado, motivo: COR_AV.motivo, cor: COR_AV.cor }; COR_AV = null; return acaoUnidade("coloracao", o); }
   if (a === "qcDec") { if (v === "descartar" && !confirm("Determinar o descarte desta bolsa?")) return; return acaoUnidade("decisaoQC", { decisao: v, nota: ($("#qcNota") || {}).value || "" }); }
+  if (a === "rvAt") { RV.at = v; const x = (S.at || []).find((y) => y.id === v); if (x) $("#rvPara").value = x.paciente || ""; rvPintar(); const i = $("#rvVol"); if (i) i.focus(); return; }
+  if (a === "rvAtNao") { RV.at = ""; rvPintar(); rvSugerir(); return; }
+  if (a === "rvOk" && RV.at) { const vt = String(($("#rvVol") || {}).value || "").trim(), vol = vt ? +vt.replace(",", ".") : 0; if (vt && !(vol > 0)) return toast("Confira o volume para o paciente."); b.disabled = true;
+    try { const r = await est("estReservarAtendimento", RV.u, RV.at, { vol: vol || "", ate: $("#rvAte").value, obs: $("#rvObs").value.trim() }); RV.at = "";
+      toast(RV.u + " reservada para o atendimento" + (r.principal ? "" : ", como bolsa a mais" + (r.naCamara ? " (vai na câmara)" : "")) + "." + (r.fracionar ? " Fracionamento programado: " + r.fracionar + " mL." : ""), 7000); await recarregar(); return abrirUnidade(RV.u); } catch (e) { b.disabled = false; return toast(e.message, 7000); } }
   if (a === "rvOk") { const t = $("#rvPara").value.trim(); if (!t) return toast("Informe para quem é a reserva."); return acaoUnidade("reservar", { reserva: t, ate: $("#rvAte").value, obs: $("#rvObs").value.trim() }); }
   if (a === "uConf") { const t = ($("#uTxt") || {}).value || "", k = PEDE[v][2]; if (!t.trim()) return toast("Preencha o campo."); const o = { [k]: t.trim() }; if (v === "mover") o.equipamento = ($("#uEq") || {}).value || ""; if (v === "voltarDescarte" && $("#uVal") && $("#uVal").value) o.validade = $("#uVal").value; return acaoUnidade(v, o); }
   const c = S.prodAberta; if (!c) return;
