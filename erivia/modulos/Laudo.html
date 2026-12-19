@@ -2108,16 +2108,22 @@ function kitsDoLaudo() {
   if (tipo === "fiv" && (t.kit === "alere" || t.kit === "snap")) L.push(t.kit === "alere" ? "fivAlere" : "fivSnap");
   return L;
 }
+// laudo de teste antigo (data do teste de mais de 30 dias atrás, Plínio 18/12/2026): não é a caixa de hoje,
+// então não puxa o lote do estoque nem dá baixa nas fitas; o lote e a validade ficam para escrever, se souber
+function kitDataTeste(k) { const base = subBase || [estado.t, estado.tipo], tp = base[1] === "tipagem" ? base[0] : estado.tip; return ((k === "dea1" || k === "dal") && tp && tp[k] && tp[k].data) || (estado.exame || {}).data || ""; }
+function kitAntigo(k) { const d = kitDataTeste(k); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; return (new Date(hojeISO() + "T12:00:00") - new Date(d + "T12:00:00")) / 864e5 > 30; }
 const getCaminho = (o, c) => c.split(".").reduce((a, k) => (a ? a[k] : undefined), o);
 // preenche o lote e a validade com o lote atual de cada kit
 function kitsNoLaudo(forcar) {
   const base = subBase || [estado.t, estado.tipo], tp = base[1] === "tipagem" ? base[0] : estado.tip;
   [...new Set(kitsDoLaudo())].forEach((k) => { const K = KITS[k], [cl, cv] = KIT_CAMPO[k]; if (!K) return; const alvo = ["dea1", "dal", "gatoAB"].includes(k) ? tp : base[0]; if (!alvo) return;
+    if (kitAntigo(k)) { if (K.lote && getCaminho(alvo, cl) === K.lote) { setCaminho(alvo, cl, ""); if (getCaminho(alvo, cv) === (K.validade || "")) setCaminho(alvo, cv, ""); } return; }
     if (forcar || !getCaminho(alvo, cl)) setCaminho(alvo, cl, K.lote || ""); if (forcar || !getCaminho(alvo, cv)) setCaminho(alvo, cv, K.validade || ""); });
 }
 const restam = (k) => { const K = KITS[k]; return K ? Math.max(0, (+K.total || 0) - (+K.usados || 0)) : null; };
 function caixaKit(k) {
   const K = KITS[k], r = restam(k), aberto = estado.kitForm === k;
+  if (kitAntigo(k)) return `<div class="kit"><p><b>Teste antigo, de ${esc(br(kitDataTeste(k)))}.</b> Não sai do estoque. O lote e a validade são os do kit usado na época.</p></div>`;
   // kit do Estoque de insumos (tipagem DEA 1 e felina): lote e validade da caixa aberta; a baixa sai do estoque ao salvar o laudo
   if (K && K.insumos) { const nF = Math.max(1, +((estado.kitFitas || {})[k]) || 1);
     if (!(K.total > 0)) return `<div class="kit fim"><p><b>${esc(KIT_NOME[k])}: sem fitas no Estoque de insumos.</b> Lance a caixa nova em Estoque de insumos para o lote e a validade entrarem aqui.</p></div>`;
@@ -2131,7 +2137,7 @@ function caixaKit(k) {
 }
 // conta os testes usados uma vez só por laudo
 async function contarKits() {
-  if (estado.kitContado) return; const L = kitsDoLaudo().filter((k) => KITS[k]); if (!L.length) return;
+  if (estado.kitContado) return; const L = kitsDoLaudo().filter((k) => KITS[k] && !kitAntigo(k)); if (!L.length) return;
   try { KITS = await ponte("kitUsar", L, estado.kitFitas || {}); estado.kitContado = true; } catch (e) {}
 }
 function comTip0() { const g = [estado.t, estado.tipo]; estado.tipo = "tipagem"; estado.t = novaTipagem(); estado.t.nota = notaTipagem(); const r = estado.t; estado.t = g[0]; estado.tipo = g[1]; return r; }
@@ -4428,7 +4434,7 @@ function ligar() {
     else if (t.dataset.t) { estado.t[t.dataset.t] = t.value; if (t.dataset.t === "mapa" && estado.tipo === "fiv" && estado.t.kit !== "outro") { clearTimeout(tMapa); const kk = estado.t.kit, vv = t.value; tMapa = setTimeout(() => { ponte("kitMapa", kk, vv).then((K) => { if (K) KITS = K; }).catch(() => {}); }, 900); } if (t.dataset.t === "nota") estado.t.notaEditada = true; if (t.dataset.t === "davr") return mudou(true); if (t.dataset.t === "kit") { Object.assign(estado.t, KITS_FIV[t.value] || {}); if (mapaFixo(t.value)) estado.t.mapa = mapaFixo(t.value); estado.t.lote = ""; estado.t.validade = ""; kitsNoLaudo(); return mudou(true); } }
     else if (t.dataset.tb) { estado.t[t.dataset.tb] = t.checked; return mudou(true); }
     else if (t.dataset.tc) setCaminho(estado.t, t.dataset.tc, t.value);
-    else if (t.dataset.ts) { setCaminho(estado.t, t.dataset.ts, t.type === "checkbox" ? t.checked : t.value); if (t.type === "checkbox") { ajustarNota(); return mudou(true); } }
+    else if (t.dataset.ts) { const kA = /\.data$/.test(t.dataset.ts) ? kitsDoLaudo().map(kitAntigo).join() : null; setCaminho(estado.t, t.dataset.ts, t.type === "checkbox" ? t.checked : t.value); if (kA !== null && kA !== kitsDoLaudo().map(kitAntigo).join()) { kitsNoLaudo(); return mudou(true); } if (t.type === "checkbox") { ajustarNota(); return mudou(true); } }
     else if (t.dataset.pvC) { estado.t.provas[+t.dataset.i][t.dataset.pvC] = t.value; if (t.dataset.pvC === "doador" && /^\d{1,6}-\d$/.test(t.value.trim())) preencherSegmentos(); }
     else if (t.dataset.exC) { const e = estado.t.exames.find((x) => x.id === +t.closest("[data-ex]").dataset.ex); if (!e) return; e[t.dataset.exC] = t.type === "checkbox" ? t.checked : t.value; if (t.type === "checkbox") { estado.exame.titulo = tituloPadrao(); return mudou(true); } }
     else if (t.dataset.vet) { const v = VETS.find((x) => x.id === t.value); if (v) estado.vet = { id: v.id, nome: v.nome, crmv: v.crmv, rubrica: v.rubrica || "" }; }
