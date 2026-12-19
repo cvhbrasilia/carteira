@@ -90,6 +90,9 @@ h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 
 .lista { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--linha); }
 .lista li { display: grid; grid-template-columns: 24px 112px 1fr 28px; gap: 8px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--linha); }
 .lista li.off .info, .lista li.off input.data { opacity: .55; }
+.lista li.ultimo { background: rgba(196,154,108,.18); box-shadow: inset 4px 0 0 #C49A6C; border-radius: 8px; padding-left: 6px; padding-right: 4px; }
+.lista li.ultimo input.data { border-color: #C49A6C; border-width: 2px; }
+.ult-tag { display: inline-block; align-self: flex-start; background: #C49A6C; color: #3D0C09; font-weight: 700; font-size: .78em; border-radius: 999px; padding: 2px 10px; margin-bottom: 4px; }
 .lista .inc { padding-top: 7px; }
 .lista .inc input { width: 17px; height: 17px; accent-color: var(--verm); }
 .lista input.data { padding: 5px 7px; font-size: .88rem; width: 100%; }
@@ -2590,6 +2593,8 @@ const CAMPOS = ["nome", "especie", "sexo", "raca", "chip", "idade", "responsavel
 
 const estado = { animal: { ...Object.fromEntries(CAMPOS.map((c) => [c, ""])), dea1: "", dal: "", obsModo: "", obs: "" }, editado: {}, exames: [], idexx: {}, msgs: [], cvh: [], cvhChave: "" };
 let seq = 0;
+// o último laudo que entrou fica destacado na lista, para conferir a data antes de passar para o próximo (Plínio, 18/12/2026)
+const ULTIMO = { id: 0, rolar: false };
 try { estado.animal.vet = localStorage.getItem("cvh-vet") || "Plínio Rossi"; } catch (e) { estado.animal.vet = "Plínio Rossi"; }
 
 // ---------- utilidades ----------
@@ -2810,7 +2815,7 @@ function processarItens(nome, hash, paginas, exPronto) {
       && qs.every((q) => reab.some((e) => (e.quali || []).some((x) => x.alvo === q.alvo && x.res.txt === q.res.txt)));
     if (igual) { mensagem("info", `${nome} já estava no histórico reaberto.`); return null; }
   }
-  estado.exames.push(ex);
+  estado.exames.push(ex); if (!AUTO) { ULTIMO.id = ex.id; ULTIMO.rolar = true; }
   revisarExames();
   if (ex.medida) medidaDaFicha(ex);
   return ex;
@@ -3300,14 +3305,15 @@ function renderLista() {
     const rotulo = e.fonte === "ficha" ? `CVH, ficha de doação${e.numero ? " " + e.numero : ""}` : e.fonte === "CVH" ? `Laudo CVH, exame TECSA código ${e.codigoDoacao || "?"}` : e.codigoDoacao ? `TECSA código ${e.codigoDoacao}` : e.lab === "IDEXX" ? e.equip : e.tipagem ? "CVH, tipagem sanguínea" : e.lab;
     const num = e.numero && !e.codigoDoacao && e.fonte !== "ficha" ? ` ${e.lab === "Vetex" ? "OS" : e.lab === "Progen" ? "protocolo" : e.lab === "GenomaVet" ? "amostra" : "nº"} ${esc(e.numero)}` : "";
     const fotosH = (e.fotos || []).map((f, i) => `<button class="mini" type="button" data-acao="corte" data-i="${i}" title="Ajustar recorte da foto"><img src="${f.recorte}" alt="Foto do teste ${esc(f.titulo)}"><span>Ajustar recorte</span>${f.tipo === "lpi" ? (f.lpi && f.lpi.razao != null ? `<b>Intensidade ${fmt(f.lpi.razao, 2)}</b>` : `<b>Alinhe para medir</b>`) : ""}</button>`).join("");
-    return `<li class="${e.incluir ? "" : "off"}" data-id="${e.id}">
+    return `<li class="${e.incluir ? "" : "off"}${e.id === ULTIMO.id ? " ultimo" : ""}" data-id="${e.id}">
       <label class="inc"><input type="checkbox" ${e.incluir ? "checked" : ""} data-acao="incluir" aria-label="Incluir laudo de ${esc(e.data)}"></label>
       <input class="data ${e.semData ? "atencao" : ""}" value="${esc(e.data)}" data-acao="data" inputmode="numeric" aria-label="Data da coleta" placeholder="dd/mm/aaaa">
-      <div class="info"><span class="lab ${e.lab === "IDEXX" ? "idexx" : e.lab === "Citopet" ? "" : "outro"}${e.fonte === "ficha" ? "" : " abre"}" data-acao="abrir" role="button" tabindex="0" title="Abrir o PDF do laudo">${esc(rotulo)}${num}${e.hora ? ` às ${esc(e.hora)}` : ""}</span>
+      <div class="info">${e.id === ULTIMO.id ? `<span class="ult-tag">Último que entrou · confira a data</span>` : ""}<span class="lab ${e.lab === "IDEXX" ? "idexx" : e.lab === "Citopet" ? "" : "outro"}${e.fonte === "ficha" ? "" : " abre"}" data-acao="abrir" role="button" tabindex="0" title="Abrir o PDF do laudo">${esc(rotulo)}${num}${e.hora ? ` às ${esc(e.hora)}` : ""}</span>
         ${prin ? `<span class="val">${esc(prin)}</span>` : ""}${qtxt ? `<span class="val ${pos.length ? "posit" : ""}">${esc(qtxt)}</span>` : ""}
         ${fotosH ? `<div class="fotos">${fotosH}</div>` : ""}${av.map((t) => `<span class="aviso">${esc(t)}</span>`).join("")}</div>
       <button class="rem" data-acao="remover" aria-label="Remover ${esc(e.arquivo)}" title="Remover">×</button></li>`;
   }).join("");
+  if (ULTIMO.rolar) { ULTIMO.rolar = false; const li = ul.querySelector("li.ultimo"); if (li) setTimeout(() => li.scrollIntoView({ block: "center", behavior: "smooth" }), 80); }
   $("#msgs").innerHTML = estado.msgs.map((m) => `<p class="msg ${m.tipo}">${esc(m.txt)}</p>`).join("");
   const temIdexx = estado.exames.some((e) => e.lab === "IDEXX" && e.incluir), temCit = estado.exames.some((e) => e.lab === "Citopet" && e.incluir);
   $("#opc-idexx").hidden = !(temIdexx && temCit);
