@@ -2540,30 +2540,37 @@ function blocoIdent(x, y, w, tam0) {
   const ts = estado.tipo === "tipagem" || tipAtual() ? "" : tipoSanguineoTxt();
   const itens = [["Paciente", P.nome, true], ["Espécie", P.especie], ["Raça", P.raca], ["Sexo", P.sexo], ["Idade", P.idade], ["Peso", P.peso ? String(P.peso).replace(".", ",") + " kg" : "", false, true],
     ["Responsável", R.nome], ["CPF", R.cpf || "", false, true], ...(segundaVia() ? [["Realizado", br(dataRealizado())], ["Reimpresso", liberacaoTxt()]] : [[rotuloData().trim(), br(X.data) + (X.hora ? " às " + X.hora.replace(":", "h") : "")], ["Liberação", liberacaoTxt()]]),
-    ...(ehTriagem() ? [["Finalidade", "Exame de triagem", true]] : [["M.V. solicitante", solicitanteTxt()], ehCvh() ? ["", cvhTxt] : ["Clínica veterinária", X.clinica]]),
+    ...(ehTriagem() ? [] : [["M.V. solicitante", solicitanteTxt()], ehCvh() ? ["", cvhTxt] : ["Clínica veterinária", X.clinica]]),
     ["Microchip", P.microchip, false, true], ["Tipo sanguíneo", ts, true, true], [X.doacao ? "Doação" : "Amostra", X.doacao ? (w > 400 || estado.tipo === "tipagem" ? "" : "nº " + X.doacao) : X.amostra ? "nº " + X.amostra : "", false, true], X.labNome ? [estado.misto ? "Laboratórios" : "Laboratório", (estado.misto ? "IDEXX no CVH e " : "") + X.labNome + (X.labNumero ? " · nº " + X.labNumero : ""), false, true] : ["Equipamento", X.equip, false, true]]
     .filter((e) => !e[3] || String(e[1] || "").trim());
-  // padrão da OS (Plínio, 05/12/2026 e 10/12/2026): 3 colunas fixas com "Rótulo: valor", em blocos separados por um fio:
-  // animal; responsável; médico veterinário, clínica, datas e laboratório. O que é longo ocupa 2 ou 3 colunas, na ordem.
-  const ANIMAL = ["Paciente", "Espécie", "Raça", "Sexo", "Idade", "Peso", "Microchip", "Tipo sanguíneo", "Doação", "Amostra"], RESP = ["Responsável", "CPF"];
-  const ORD3 = ["M.V. solicitante", "Clínica veterinária", "Clínica", "Finalidade"];
+  // cabeçalho dos laudos (Plínio, 19/12/2026, vale para todos): blocos separados por um fio, com as linhas sempre na mesma ordem.
+  // Animal: Paciente, Espécie, Sexo e Idade numa linha; Raça, Peso e Microchip na outra; depois Tipo sanguíneo e Doação ou Amostra.
+  // Responsável e CPF. Médico veterinário e clínica; Coleta, Liberação e Laboratório na mesma linha (o que não cabe desce para a linha seguinte).
   const its3 = itens.map(([rot, val, forte]) => rot ? [rot, val, forte] : ["Clínica", val, false]);
-  const blocos = [its3.filter((e) => ANIMAL.includes(e[0])), its3.filter((e) => RESP.includes(e[0])),
-    its3.filter((e) => !ANIMAL.includes(e[0]) && !RESP.includes(e[0])).map((e, k) => [e, k]).sort((a, b) => ((ORD3.indexOf(a[0][0]) + 1 || 99) - (ORD3.indexOf(b[0][0]) + 1 || 99)) || a[1] - b[1]).map((e) => e[0])].filter((b) => b.length);
-  const tam = w > 400 ? tam0 : tam0 - 0.6, lh = tam + 5.2, gap = w > 400 ? 14 : 10, cw = w - 24, wm = (cw - gap * 2) / 3, larg = (k) => k * wm + (k - 1) * gap, sep = 11;
-  const montados = blocos.map((B) => { const linhas = []; let col = 3;
-    B.forEach(([rot, val, forte]) => { const r = rot + ":", wr = largura(r + " ", tam, true), v = String(val || "").trim(), txt = v || vazio, b = !!forte && !!v, med = wr + largura(txt, tam, b);
-      let span = 1; while (span < 3 && med > larg(span)) span++;
-      const ls = med <= larg(span) ? [txt] : quebrar(txt, tam, b, Math.max(60, larg(span) - wr));
-      if (col + span > 3) { linhas.push([]); col = 0; }
-      linhas[linhas.length - 1].push({ r, wr, b, vazio: !v, ls, col }); col += span; });
-    return linhas.map((l) => ({ l, h: Math.max(...l.map((it) => it.ls.length)) * lh })); });
+  const DATAS = its3.filter((e) => !["Paciente", "Espécie", "Sexo", "Idade", "Raça", "Peso", "Microchip", "Tipo sanguíneo", "Doação", "Amostra", "Responsável", "CPF", "M.V. solicitante", "Clínica veterinária", "Clínica"].includes(e[0])).map((e) => e[0]);
+  const MODELO = [[[4, ["Paciente", "Espécie", "Sexo", "Idade"]], [3, ["Raça", "Peso", "Microchip"]], [3, ["Tipo sanguíneo", "Doação", "Amostra"]]], [[3, ["Responsável", "CPF"]]], [[3, ["M.V. solicitante", "Clínica veterinária", "Clínica"]], [3, DATAS]]];
+  const tam = w > 400 ? tam0 : tam0 - 0.6, lh = tam + 5.2, gap = w > 400 ? 14 : 10, cw = w - 24, sep = 11;
+  const mede = ([rot, val, forte]) => { const r = rot + ":", wr = largura(r + " ", tam, true), v = String(val || "").trim(), txt = v || vazio, b = !!forte && !!v; return { r, wr, b, vazio: !v, txt, n: wr + largura(txt, tam, b) }; };
+  // uma linha do modelo: colunas iguais quando todos cabem na sua; senão, um depois do outro com o espaço repartido; o que ainda não cabe desce
+  const arruma = (K, L) => { const out = []; let fila = L.slice();
+    while (fila.length) { let k = fila.length;
+      for (;;) { const P = fila.slice(0, k), col = (cw - gap * (K - 1)) / K, soma = P.reduce((a, it) => a + it.n, 0) + gap * (k - 1);
+        // nas colunas da linha: quem passa da sua coluna ocupa a seguinte também, e o próximo começa na coluna livre
+        { let c = 0; const pos = []; for (const it of P) { const sp = Math.max(1, Math.ceil((it.n + gap) / (col + gap) - 1e-6)); if (c + sp > K) { c = -1; break; } pos.push(c); c += sp; }
+          if (c >= 0) { out.push(P.map((it, q) => Object.assign({}, it, { dx: pos[q] * (col + gap), ls: [it.txt] }))); break; } }
+        if (soma <= cw) { const g = gap + (cw - soma) / k; let dx = 0; out.push(P.map((it) => { const o = Object.assign({}, it, { dx, ls: [it.txt] }); dx += it.n + g; return o; })); break; }
+        if (k === 1) { out.push([Object.assign({}, P[0], { dx: 0, ls: quebrar(P[0].txt, tam, P[0].b, Math.max(60, cw - P[0].wr)) })]); break; }
+        k--; }
+      fila = fila.slice(k); }
+    return out; };
+  const montados = MODELO.map((B) => B.flatMap(([K, rots]) => arruma(K, rots.map((r) => its3.find((e) => e[0] === r)).filter(Boolean).map(mede)))
+    .map((l) => ({ l, h: Math.max(...l.map((it) => it.ls.length)) * lh }))).filter((b) => b.length);
   const h = 13 + montados.reduce((a, L) => a + L.reduce((a2, ln) => a2 + ln.h, 0), 0) + sep * (montados.length - 1);
   el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
   let yy = y + 8 + tam;
   montados.forEach((L, bi) => {
     if (bi) { const yl = ((yy - lh + 3) + (yy + sep - tam)) / 2; el.push(E.lin(x + 12, yl, x + w - 12, yl, { s: COR.LINHA, lw: 0.6 })); yy += sep; }
-    L.forEach(({ l, h: hl }) => { l.forEach((it) => { const cx = x + 12 + it.col * (wm + gap);
+    L.forEach(({ l, h: hl }) => { l.forEach((it) => { const cx = x + 12 + it.dx;
         el.push(T(cx, yy, it.r, tam, { b: true, c: COR.OURO }));
         it.ls.forEach((t2, k) => el.push(T(cx + it.wr, yy + k * lh, t2, tam, { b: it.b, i: it.vazio, c: it.vazio ? COR.MARROM2 : it.b ? COR.BORDO : COR.TEXTO }))); });
       yy += hl; }); });
