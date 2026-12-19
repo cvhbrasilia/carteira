@@ -1923,7 +1923,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219030841">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261219032234">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3344,7 +3344,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261219030841';
+  var VERSAO = '20261219032234';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -14948,7 +14948,7 @@ async function lerDocArq(f, esp) {
   const arq = { nome: f.name && f.name !== 'image.png' ? f.name : 'Imagem colada', mime: f.type || (/\.pdf$/i.test(f.name || '') ? 'application/pdf' : 'image/jpeg'), b64: btoa(b) };
   if (arq.mime === 'application/pdf') { try { const tx = await textoDoPdfIdx(u8); if (tx.trim().length > 80) arq.texto = tx; } catch (_) {} }
   let P = null, V = null;
-  if (arq.texto) { P = pacienteDoTexto(arq.texto); V = valoresDoTexto(arq.texto); }
+  if (arq.texto) { P = pacienteDoTexto(arq.texto); V = valoresDoTexto(arq.texto); clinicaDoPedido(P); }
   else if (E.d.config.temGemini) { try { const r = await iaHemo({ soLer: true, especie: esp || 'Cão', mime: arq.mime, b64: arq.b64 }); V = r.valores || {}; P = pacDaIA(r); } catch (_) {} }
   return { arq, P: P || {}, V: V || {} };
 }
@@ -15303,7 +15303,7 @@ function telaHemoIA() {
     // PDF com texto (a maioria dos laboratórios): manda só o texto, bem mais rápido que o arquivo inteiro
     if (H.arq.mime === 'application/pdf') { try { const tx = await textoDoPdfIdx(u8); if (tx.trim().length > 80) H.arq.texto = tx; } catch (_) { } }
     let P = null, V = null; const T = E.tx = E.tx || {};
-    if (H.arq.texto) { P = H.pac = pacienteDoTexto(H.arq.texto); V = valoresDoTexto(H.arq.texto); }
+    if (H.arq.texto) { P = H.pac = pacienteDoTexto(H.arq.texto); V = valoresDoTexto(H.arq.texto); clinicaDoPedido(P); }
     // foto ou PDF escaneado (por exemplo, o que chega pelo Compartilhar): a IA lê os números na hora, como o PDF com texto
     else if (E.d.config.temGemini) {
       const st = $('#hiSt'); if (st) { st.textContent = 'Lendo os números da foto…'; st.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -15493,13 +15493,27 @@ function pacienteDoTexto(tx) {
   // documento assinado ("emitida ... por Dr(a) Fulana de Tal - CRMV-BA 4506"): o médico veterinário vem na assinatura, fora do cabeçalho
   if (!P.veterinario) { const m = String(tx || '').replace(/\u00a0/g, ' ').match(/\bpor\s+dr(?:\(a\)|a)?\.?\s+([A-Za-zÀ-ú][A-Za-zÀ-ú' ]{3,60}?)\s*-\s*crmv[\s-]*([A-Z]{2})[\s-]*(\d{2,6})/i); if (m) { P.veterinario = m[1].replace(/\s+/g, ' ').trim(); if (!P.crmv || P.crmv.replace(/\D/g, '') === m[3]) P.crmv = m[2].toUpperCase() + ' ' + m[3]; } }
   // documento do SimplesVet: a clínica não tem rótulo, é a primeira linha do cabeçalho (nome ao lado da logo, antes do endereço e dos telefones)
-  if (!P.clinica && /simples\s?vet|simples\.vet/i.test(String(tx || ''))) { const l0 = (t.split('\n').map(x => x.trim()).filter(Boolean)[0] || ''); if (l0.length >= 2 && l0.length <= 60 && !/[:\d]/.test(l0) && !/^(receita|requisi[çc][ãa]o|solicita[çc][ãa]o|pedido|atestado|exames?|prontu[áa]rio)\b/i.test(l0)) P.clinica = l0; }
+  if (!P.clinica && /simples\s?vet|simples\.vet/i.test(String(tx || ''))) { const l0 = (t.split('\n').map(x => x.trim()).filter(Boolean)[0] || ''); if (l0.length >= 2 && l0.length <= 60 && !/[:\d]/.test(l0) && !/^(receita|requisi[çc][ãa]o|solicita[çc][ãa]o|pedido|atestado|exames?|prontu[áa]rio)\b/i.test(l0)) { P.clinica = l0;
+      // linhas seguintes do cabeçalho, até o título: endereço, bairro e cidade com o CEP, telefones (vão para o cadastro da clínica)
+      const LS = t.split('\n').map(x => x.trim()).filter(Boolean);
+      for (let i = 1; i < LS.length && i <= 5; i++) { const x = LS[i]; if (/^(receita|requisi[çc][ãa]o|solicita[çc][ãa]o|pedido|atestado|exames?|prontu[áa]rio)\b/i.test(x) || /^(animal|paciente)\s*:/i.test(x)) break;
+        const tel = x.match(/\(\d{2}\)\s*\d{4,5}[-\s]?\d{4}/g), cep = x.match(/cep\s*:?\s*(\d{5})-?(\d{3})/i);
+        if (tel && !cep) { if (!P.clinicaTel) P.clinicaTel = tel.join(' / '); }
+        else if (cep) { P.clinicaCep = cep[1] + '-' + cep[2]; const bc = x.slice(0, cep.index).replace(/[\s.,-]+$/, '').trim(); if (bc && !P.clinicaBairro) P.clinicaBairro = bc; }
+        else if (!P.clinicaEnd && /[A-Za-zÀ-ú]/.test(x) && x.length <= 120) P.clinicaEnd = x; } } }
   { const a = t.match(/idade\s*:\s*(\d+)\s*ano\(?s?\)?[\s,e]*(\d+)?\s*m[eê]s?\(?e?s?\)?/i); if (a) { const an = +a[1], me = +(a[2] || 0); P.idade = (an ? an + (an === 1 ? ' ano' : ' anos') : '') + (an && me ? ' e ' : '') + (me ? me + (me === 1 ? ' mês' : ' meses') : '') || P.idade; } }
   { const m = String(P.idade || '').match(/^\d+(?:[.,]\d+)?\s*(?:anos?|meses|m[êe]s|dias?|semanas?|a|m)\b(?:\s*e?\s*\d+\s*(?:meses|m[êe]s|dias?|m)\b)?/i); if (m) P.idade = m[0]; }
   if (/^(other|outr[ao]s?|desconhecid[ao]|n[ãa]o informad[ao])$/i.test(P.raca || '')) P.raca = '';
   if (/^felin|^gat/i.test(P.especie)) P.esp = 'Gato'; else if (/^canin|^c[ãa]o|^cachorr/i.test(P.especie)) P.esp = 'Cão';
   Object.keys(P).forEach(k => { if (!P[k]) delete P[k]; });
   return P;
+}
+// pedido lido com o cabeçalho da clínica (endereço ou telefone): completa o cadastro da clínica (ou cadastra), uma vez por leitura
+async function clinicaDoPedido(P) {
+  if (!P || !P.clinica || !(P.clinicaEnd || P.clinicaTel || P.clinicaCep)) return;
+  const ch = [P.clinica, P.clinicaEnd, P.clinicaCep, P.clinicaTel, P.veterinario].join('|'); E.cliLidas = E.cliLidas || {}; if (E.cliLidas[ch]) return; E.cliLidas[ch] = 1;
+  try { const r = await api('clinicaDoPedido', E.sessao, { nome: P.clinica, endereco: P.clinicaEnd || '', bairro: P.clinicaBairro || '', cep: P.clinicaCep || '', telefone: P.clinicaTel || '', vet: P.veterinario || '', crmv: P.crmv || '' });
+    if (r && r.nova) toast('Clínica ' + r.nome + ' cadastrada com o endereço e o telefone do pedido.', 5000); else if (r && (r.completou || []).length) toast('Cadastro da clínica ' + r.nome + ' completado (' + r.completou.join(', ') + ').', 5000); } catch (_) { delete E.cliLidas[ch]; }
 }
 function pacDaIA(r) { const p = (r && r.paciente) || {}, P = {}; ['nome', 'raca', 'sexo', 'idade', 'responsavel', 'veterinario', 'clinica', 'crmv'].forEach(k => { if (p[k]) P[k] = String(p[k]); }); if (p.peso) P.peso = String(p.peso).replace('.', ','); const e = p.especie || (r && r.especie) || ''; if (/felin|gat/i.test(e)) P.esp = 'Gato'; else if (/canin|c[ãa]o/i.test(e)) P.esp = 'Cão'; return P; }
 // aplica o que foi lido do laudo no cálculo (o nome não precisa ser perguntado depois)
