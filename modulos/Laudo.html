@@ -28,6 +28,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(95,19,15,.25);bor
 .btn:disabled{opacity:.45;cursor:default}
 .btn.sec{background:#fff;color:var(--vinho);border:1px solid var(--areia2)}
 .btn.mini{font-size:13px;padding:7px 10px;border-radius:9px}
+.bts-chip{display:flex;gap:8px;margin-top:10px}.bts-chip .btn{flex:1 1 0;min-width:0;white-space:normal}
 .lnk{border:0;background:none;color:var(--verm);font-size:13px;text-decoration:underline;cursor:pointer}
 .nota{font-size:13px;color:var(--tinta2);margin:4px 0}
 .aviso{font-size:13px;background:#FFF2E0;color:#7a4a10;border-radius:10px;padding:8px 10px;margin:8px 0 0}
@@ -2320,7 +2321,9 @@ function aplicarLeitura(lidos) {
       else if (doa) av.push(`A doação ${c.codigo} do PDF é de outro doador (${(ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "outro cadastro"}), não deste animal.`);
       else av.push(`Não achei a doação ${c.codigo} nas fichas deste animal.`);
     } else avisoNome(c, an, av);
-    if (c.chip && an.microchip && c.chip !== String(an.microchip).replace(/\D/g, "")) av.push("O microchip do PDF é diferente do cadastro.");
+    // os dois números à vista para escolher o certo (Plínio, 21/12/2026)
+    estado.chipPdf = "";
+    if (c.chip && an.microchip && c.chip !== String(an.microchip).replace(/\D/g, "")) { estado.chipPdf = c.chip; av.push(`O microchip do PDF (${c.chip}) é diferente do cadastro (${an.microchip}).`); }
   }
   if (lidos.length > 1 && new Set(lidos.map((r) => r.data)).size > 1) av.push("Os PDFs escolhidos têm datas diferentes. Confira se são da mesma coleta.");
   // valor muito fora da referência (10 vezes, por exemplo): quase sempre é ponto ou vírgula lido errado no PDF
@@ -4360,7 +4363,7 @@ async function salvar() {
   const st = $("#st"), erro = validar(); if (erro) { st.textContent = erro; st.className = "st erro"; avisoSalvar(erro); return; }
   // laudo de outro animal (Plínio, 11/12/2026: o laudo do BU foi para a ISA e chegou à carteira): nome diferente pede a confirmação antes de assinar
   const nc = nomeConfirmar();
-  if (nc.length && estado.nomeOk !== JSON.stringify(nc)) { st.className = "st erro"; st.innerHTML = "<b>Confira se é o mesmo animal.</b> " + esc(nc.join(" ")) + ' <button type="button" class="btn mini" data-a="conf-nome">Tenho certeza, é o mesmo animal</button>'; st.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  if (nc.length && estado.nomeOk !== JSON.stringify(nc)) { st.className = "st erro"; st.innerHTML = "<b>Confira se é o mesmo animal.</b> " + esc(nc.join(" ")) + (estado.chipPdf && estado.animalId && nc.some((m) => /^O microchip do PDF/.test(m)) ? '<span class="bts-chip"><button type="button" class="btn mini sec" data-a="chip-cad">O do cadastro está certo</button><button type="button" class="btn mini" data-a="chip-pdf">O do PDF está certo</button></span>' : ' <button type="button" class="btn mini" data-a="conf-nome">Tenho certeza, é o mesmo animal</button>'); st.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
   const sus = suspeitos();
   if (sus.length && estado.alertaOk !== JSON.stringify(sus)) { st.className = "st erro"; st.innerHTML = "Resultado que pede atenção: " + esc(sus.join("; ")) + ". Confira a prévia antes de liberar. <button type=\"button\" class=\"btn mini\" data-a=\"conf-alerta\">Conferi, salvar e assinar</button>"; st.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
   if (estado.receptor) { const P = Object.assign({}, estado.paciente), ts = tipagemTxt(); if (ts) P.tipo = ts; else if (!P.tipo) delete P.tipo; ponte("receptorGuardar", { paciente: P, resp: { nome: estado.resp.nome }, exame: { clinica: estado.exame.clinica || "", solicitante: estado.exame.solicitante || "", solicitanteCrmv: estado.exame.solicitanteCrmv || "", amostra: estado.exame.amostra || "" } }).catch(() => {}); ponte("novaRaca", estado.paciente.especie, estado.paciente.raca).catch(() => {}); }
@@ -4520,6 +4523,13 @@ function ligar() {
     }
     if (a === "conf-alerta") { estado.alertaOk = JSON.stringify(suspeitos()); return salvar(); }
     if (a === "conf-nome") { estado.nomeOk = JSON.stringify(nomeConfirmar()); return salvar(); }
+    // microchip diferente: o do cadastro fica (só confirma) ou o do PDF passa para o cadastro e para o laudo
+    if (a === "chip-cad") { estado.nomeOk = JSON.stringify(nomeConfirmar()); return salvar(); }
+    if (a === "chip-pdf") { const ch = estado.chipPdf; b.disabled = true;
+      try { await ponte("trocarChip", estado.animalId, ch); } catch (e) { b.disabled = false; $("#st").textContent = "Não foi possível trocar o microchip no cadastro. " + (e.message || e); return; }
+      an.microchip = ch; estado.paciente.microchip = ch; estado.chipPdf = ""; estado.avisos = (estado.avisos || []).filter((m) => !/^O microchip do PDF/.test(m));
+      { const x = ANIMAIS.find((y) => y.id === estado.animalId); if (x) x.microchip = ch; }
+      montarForm(); renderPrevia(); return salvar(); }
     if (a === "tipo") { if (b.dataset.v === "compatExt") { iniciarTipo("compat"); estado.t.doadorExterno = true; } else iniciarTipo(b.dataset.v); montarForm(); renderPrevia(); marcarSujo(true); }
     if (a === "trocar-tipo") { estado.tipo = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); }
     if (a === "pdf") { $("#arq").dataset.somar = ""; $("#arq").click(); }
