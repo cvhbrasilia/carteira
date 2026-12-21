@@ -2017,9 +2017,10 @@ const acharDoacao = (cod) => { const c = codNorm(cod); return c ? DOACOES.find((
 const sexoTxt = (s) => /^m/i.test(s || "") ? "Macho" : /^f/i.test(s || "") ? "Fêmea" : s || "";
 function usarAnimal(id) {
   const a = ANIMAIS.find((x) => x.id === id); if (!a) return;
-  estado.animalId = a.id; an = a; rp = { nome: a.resp || "" }; delete estado.paciente.tipo;
+  estado.animalId = a.id; an = a; rp = { nome: a.resp || "", cpf: a.respCpf || "" }; delete estado.paciente.tipo;
   Object.assign(estado.paciente, { nome: a.nome || "", especie: a.especie || "", raca: a.raca || "", sexo: sexoTxt(a.sexo), idade: a.idade || "", peso: a.peso || "", microchip: a.microchip || "" });
-  estado.resp.nome = a.resp || "";
+  // CPF do responsável do cadastro também quando o doador é escolhido dentro do laudo (Plínio, 21/12/2026: o CPF não saía)
+  estado.resp.nome = a.resp || ""; estado.resp.cpf = a.respCpf || "";
   // animal escolhido depois de abrir o laudo: tipagem e FIV e FeLV pegam o número e a data da última doação, como quando o laudo abre pelo animal
   const ult = doacoesDoAnimal()[0]; if (ult && (estado.tipo === "tipagem" || estado.tipo === "fiv") && !estado.exame.doacao) { estado.exame.doacao = ult.numero; if (ult.data) estado.exame.data = ult.data; }
 }
@@ -2551,7 +2552,9 @@ function blocoIdent(x, y, w, tam0) {
   // Responsável e CPF. Médico veterinário e clínica; Coleta, Liberação e Laboratório na mesma linha (o que não cabe desce para a linha seguinte).
   const its3 = itens.map(([rot, val, forte]) => rot ? [rot, val, forte] : ["Clínica", val, false]);
   const DATAS = its3.filter((e) => !["Paciente", "Espécie", "Sexo", "Idade", "Raça", "Peso", "Microchip", "Tipo sanguíneo", "Doação", "Amostra", "Responsável", "CPF", "M.V. solicitante", "Clínica veterinária", "Clínica"].includes(e[0])).map((e) => e[0]);
-  const MODELO = [[[4, ["Paciente", "Espécie", "Sexo", "Idade"]], [3, ["Raça", "Peso", "Microchip"]], [3, ["Tipo sanguíneo", "Doação", "Amostra"]]], [[3, ["Responsável", "CPF"]]], [[3, ["M.V. solicitante", "Clínica veterinária", "Clínica"]], [3, DATAS]]];
+  // Raça, Peso, Microchip, Tipo sanguíneo e Doação nas mesmas 4 colunas da primeira linha, encaixados no espaço livre:
+  // o que não cabe na linha desce, e o seguinte que couber sobe para o espaço que sobrou (Plínio, 21/12/2026: sem buraco entre Microchip e Tipo sanguíneo)
+  const MODELO = [[[4, ["Paciente", "Espécie", "Sexo", "Idade"]], [4, ["Raça", "Peso", "Microchip", "Tipo sanguíneo", "Doação", "Amostra"], true]], [[3, ["Responsável", "CPF"]]], [[3, ["M.V. solicitante", "Clínica veterinária", "Clínica"]], [3, DATAS]]];
   const tam = w > 400 ? tam0 : tam0 - 0.6, lh = tam + 5.2, gap = w > 400 ? 14 : 10, cw = w - 24, sep = 11;
   const mede = ([rot, val, forte]) => { const r = rot + ":", wr = largura(r + " ", tam, true), v = String(val || "").trim(), txt = v || vazio, b = !!forte && !!v; return { r, wr, b, vazio: !v, txt, n: wr + largura(txt, tam, b) }; };
   // uma linha do modelo: colunas iguais quando todos cabem na sua; senão, um depois do outro com o espaço repartido; o que ainda não cabe desce
@@ -2566,7 +2569,16 @@ function blocoIdent(x, y, w, tam0) {
         k--; }
       fila = fila.slice(k); }
     return out; };
-  const montados = MODELO.map((B) => B.flatMap(([K, rots]) => arruma(K, rots.map((r) => its3.find((e) => e[0] === r)).filter(Boolean).map(mede)))
+  // encaixe: cada item vai para a primeira linha que ainda tem colunas livres à direita; sem lugar, abre linha nova
+  const encaixa = (K, L) => { const col = (cw - gap * (K - 1)) / K, rows = [];
+    for (const it of L) { const sp = Math.ceil((it.n + gap) / (col + gap) - 1e-6);
+      if (sp > K) { rows.push({ c: K, fim: cw, its: [Object.assign({}, it, { dx: 0, ls: quebrar(it.txt, tam, it.b, Math.max(60, cw - it.wr)) })] }); continue; }
+      // na coluna livre seguinte; se ali passa da margem, logo depois do último item da linha (ex.: "Doação: nº 611-4" depois do Peso)
+      const lugar = (x) => { if (!x.its.length) return 0; const g = x.c * (col + gap); if (x.c < K && g + it.n <= cw) return g; const d = x.fim + gap; return d + it.n <= cw ? d : -1; };
+      let r = rows.find((x) => lugar(x) >= 0), dx; if (!r) { r = { c: 0, fim: 0, its: [] }; rows.push(r); }
+      dx = lugar(r); r.its.push(Object.assign({}, it, { dx, ls: [it.txt] })); r.fim = dx + it.n; r.c = Math.max(r.c, Math.ceil((r.fim + gap) / (col + gap) - 1e-6)); }
+    return rows.map((x) => x.its); };
+  const montados = MODELO.map((B) => B.flatMap(([K, rots, enc]) => (enc ? encaixa : arruma)(K, rots.map((r) => its3.find((e) => e[0] === r)).filter(Boolean).map(mede)))
     .map((l) => ({ l, h: Math.max(...l.map((it) => it.ls.length)) * lh }))).filter((b) => b.length);
   const h = 13 + montados.reduce((a, L) => a + L.reduce((a2, ln) => a2 + ln.h, 0), 0) + sep * (montados.length - 1);
   el.push(E.selo(x, y, w, h, { f: COR.CLARO, r: 6 }));
@@ -4611,6 +4623,7 @@ function atualizarDoCadastro() {
   const P = estado.paciente, novo = { nome: an.nome || "", especie: an.especie || P.especie, raca: an.raca || P.raca, sexo: /^m/i.test(an.sexo || "") ? "Macho" : /^f/i.test(an.sexo || "") ? "Fêmea" : P.sexo, microchip: an.microchip || P.microchip }, mud = [];
   Object.keys(novo).forEach((k) => { if (novo[k] && novo[k] !== P[k]) { mud.push(k === "nome" ? "nome" : k === "raca" ? "raça" : k === "especie" ? "espécie" : k); P[k] = novo[k]; } });
   if (rp && rp.nome && rp.nome !== estado.resp.nome) { estado.resp.nome = rp.nome; mud.push("responsável"); }
+  if (rp && rp.cpf && rp.cpf !== estado.resp.cpf) { estado.resp.cpf = rp.cpf; mud.push("CPF"); }
   return mud;
 }
 async function guardarEdicao(silencioso) {
