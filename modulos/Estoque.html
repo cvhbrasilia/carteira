@@ -12,6 +12,7 @@ button{cursor:pointer}
 .wrap{max-width:1240px;margin:0 auto;padding:14px 14px 90px}
 .topo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
 .topo h1{margin:0;font-size:22px;color:var(--vinho)}
+.busca-b{display:flex;gap:8px;width:100%}.busca-b input{flex:1;min-width:0;font-size:16px;padding:11px 14px;border:1.5px solid var(--areia2);border-radius:12px;background:#fff;color:var(--tinta);-webkit-appearance:none;appearance:none}.busca-b .btn{flex:none;display:flex;align-items:center;justify-content:center;padding:8px 14px}
 .topo h1.com-esp{display:flex;align-items:center;gap:0}
 .esp-bts{display:inline-flex;gap:6px;vertical-align:middle;margin-right:10px}.esp-bt{width:44px;height:44px;border-radius:12px;border:1px solid #C6B098;background:#EEE5DB;color:#8a6a52;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}.esp-bt svg{width:28px;height:28px}.esp-bt.on{background:var(--verm-bt,#A83D3D);border-color:var(--verm-bt,#A83D3D);color:#fff}
 .topo h1 small{display:block;font-size:12px;font-weight:500;color:var(--tinta2)}
@@ -1618,10 +1619,25 @@ function pintar() {
   const abas = PROD ? aba("hoje", "Para fazer hoje", nP) + aba("prod", "Coletas") + aba("ch", "CH") + '<button data-a="fwNovo" data-v="ler">Fracionar</button>' + aba("frac", "Fracionamento") + aba("bal", "Fotos da balança") + aba("hist", "Histórico")
     : aba("hoje", "Resolver hoje", nP) + aba("estoque", "Bolsas") + '<button data-a="fwNovo" data-v="ler">Fracionar</button>' + aba("rem", "Remessas", S.rem.filter((r) => ["preparo", "transito", "entregue", "recebida"].includes(r.situacao)).length) + aba("desc", "Descartes", S.uni.filter((u) => u.situacao === "descartada" && ((u.dados || {}).descarte || {}).automatico).length) + (SEM_INT ? "" : aba("int", "Intensivet", S.uni.filter((u) => u.situacao === "transito" && /CVH/.test(u.local || "")).length)) + aba("conf", "Conferência") + aba("rel", "Relatórios") + aba("hist", "Histórico");
   const ok = PROD ? ["hoje", "prod", "ch", "frac", "bal", "hist"] : ["hoje", "estoque", "rem", "desc", "int", "conf", "rel", "hist"]; if (!ok.includes(S.aba) || (SEM_INT && S.aba === "int")) S.aba = "hoje";
-  $("#app").innerHTML = '<div class="topo"><h1 class="com-esp">' + espBts + '<span>' + (PROD ? "Produção<small>Bancada: coletas, fracionamento, CRIO, congelamento e etiquetas</small>" : (SEM_INT ? "Hemo Estoque<small>Bolsas prontas, liberação, validades e remessas</small>" : "Hemo Estoque<small>Bolsas prontas, liberação, validades, remessas e Intensivet</small>")) + '</span></h1><button class="btn sec peq" data-a="camera">Ler com a câmera</button></div>' + kpis() + '<nav class="abas">' + abas + "</nav>" +
+  $("#app").innerHTML = '<div class="topo"><h1 class="com-esp">' + espBts + '<span>' + (PROD ? "Produção<small>Bancada: coletas, fracionamento, CRIO, congelamento e etiquetas</small>" : (SEM_INT ? "Hemo Estoque<small>Bolsas prontas, liberação, validades e remessas</small>" : "Hemo Estoque<small>Bolsas prontas, liberação, validades, remessas e Intensivet</small>")) + '</span></h1>' + (PROD ? '<button class="btn sec peq" data-a="camera">Ler com a câmera</button>' : buscaCampo()) + '</div>' + (PROD ? "" : '<div id="buscaR"></div>') + kpis() + '<nav class="abas">' + abas + "</nav>" +
     ({ hoje: PROD ? telaHojeProd : telaHoje, prod: telaProd, ch: telaCHProd, estoque: telaEstoque, frac: telaFrac, bal: telaBalanca, rem: telaRemessas, desc: telaDescartes, int: telaIntensivet, conf: telaConf, rel: telaRel, hist: telaHist }[S.aba] || telaHoje)();
   } finally { S.uni = tudo; }
+  buscaPintar();
 }
+// pesquisa da bolsa pelo número, com o código de barras ao lado (Plínio, 22/12/2026): com ou sem hífen, cães e gatos, no estoque ou já fora dele
+const buscaCampo = () => '<div class="busca-b"><input type="search" id="buscaB" inputmode="numeric" autocomplete="off" enterkeyhint="search" placeholder="Número da bolsa" aria-label="Pesquisar pelo número da bolsa" value="' + esc(S.busca || "") + '"><button type="button" class="btn sec" data-a="camera" aria-label="Ler o código de barras com a câmera" title="Ler o código de barras"><svg viewBox="0 0 32 24" width="32" height="24" fill="currentColor" aria-hidden="true"><path d="M2 2h2.5v20H2zM6.5 2H8v20H6.5zM10 2h3v20h-3zM15 2h1.5v20H15zM18.5 2H21v20h-2.5zM23 2h1.5v20H23zM26.5 2H30v20h-3.5z"/></svg></button></div>';
+function buscaAchadas() {
+  const nz = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), q = nz(S.busca); if (!q) return [];
+  const fora = (u) => ["utilizada", "descartada"].includes(u.situacao) ? 1 : 0;
+  return S.uni.filter((u) => nz(u.id).startsWith(q)).sort((a, b) => fora(a) - fora(b) || a.id.localeCompare(b.id, "pt", { numeric: true }));
+}
+function buscaPintar() {
+  const cx = $("#buscaR"); if (!cx) return; if (!String(S.busca || "").trim()) { cx.innerHTML = ""; return; }
+  const L = buscaAchadas();
+  cx.innerHTML = '<div class="cx"><h2>' + (L.length ? L.length + (L.length === 1 ? " bolsa" : " bolsas") : "Nenhuma bolsa") + '</h2>' + (L.length ? listaAninhada(L.slice(0, 60)) + (L.length > 60 ? '<p class="nota">Digite mais um número para diminuir a lista.</p>' : "") : '<p class="vazio">Nenhuma bolsa com esse número no estoque nem entre as que saíram nos últimos 60 dias.</p>') + "</div>";
+}
+document.addEventListener("input", (e) => { if (e.target.id === "buscaB") { S.busca = e.target.value; buscaPintar(); } });
+document.addEventListener("keydown", (e) => { if (e.key !== "Enter" || e.target.id !== "buscaB") return; if (e.defaultPrevented) { S.busca = e.target.value; return buscaPintar(); } e.preventDefault(); e.target.blur(); const L = buscaAchadas(); if (L.length === 1) abrirUnidade(L[0].id); });
 
 /* ── etiquetas (Zebra 50 × 30 mm, Zebra 100 × 100 mm, Brother 100 × 100 mm) e leitor de código de barras ── */
 const C128 = "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(" ");
