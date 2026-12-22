@@ -1942,7 +1942,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222212041">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222214245">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3363,7 +3363,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261222212041';
+  var VERSAO = '20261222214245';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -12290,11 +12290,50 @@ async function novosResultadosHome() {
 // termos do Clube com os exames prontos que ainda esperam assinatura ou a decisão da adesão (Plínio, 22/12/2026)
 async function termosExHome() { if (!pode('admin') && !pode('tcle') && !pode('fichas')) return; let L; try { L = await api('termosComExames', E.sessao); } catch (_) { return; } E.termosEx = L || []; alHomePintar(); }
 function termosExFolha() {
-  const L = E.termosEx || [], dt = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }); };
-  // um quadro por termo: só entra quando saíram os exames de todos os animais dele
-  abrirFolha('Termos com os exames prontos', L.length ? L.map(g => '<h3 class="ld-h" style="margin:14px 0 2px">' + esc(g.resp || 'Responsável não informado') + '</h3><p class="nota" style="margin:0 0 4px"><b>' + (g.falta === 'cvh' ? 'Falta a assinatura do CVH' : g.falta === 'resp' ? 'Falta a assinatura do responsável' : 'Termo assinado. Falta efetivar ou não a adesão') + '</b>' + (g.dia ? ' · últimos exames em ' + esc(dt(g.dia)) : '') + '</p>' +
+  const L = E.termosEx || [], dt = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }); }, NM = a => esc(String(a.nome || '').toLocaleUpperCase('pt-BR'));
+  // um quadro por termo: só entra quando saíram os exames de todos os animais dele; a adesão é decidida para todos de uma vez (Plínio, 22/12/2026)
+  abrirFolha('Termos com os exames prontos', L.length ? L.map(g => { const D = g.animais.filter(a => a.decide), F = g.animais.filter(a => !a.decide && a.status !== 'pendente' && AD_ST[a.status]);
+    return '<h3 class="ld-h" style="margin:14px 0 2px">' + esc(g.resp || 'Responsável não informado') + '</h3><p class="nota" style="margin:0 0 4px"><b>' + (g.falta === 'cvh' ? 'Falta a assinatura do CVH' : g.falta === 'resp' ? 'Falta a assinatura do responsável' : D.length ? 'Termo assinado. Falta decidir a adesão' : 'Adesão decidida. Falta enviar ao responsável') + '</b>' + (g.dia ? ' · últimos exames em ' + esc(dt(g.dia)) : '') + '</p>' +
       (g.falta && g.token && pode('tcle') ? '<div class="acoes-form" style="margin:6px 0"><button class="btn" data-acao="termo-ex" data-t="' + esc(g.token) + '">Abrir o termo</button></div>' : '') +
-      g.animais.filter(a => a.decide || g.falta).map(a => '<button class="venc" data-acao="termo-ex" data-v="' + esc(a.id) + '"><span class="t"><b>' + esc(String(a.nome || '').toLocaleUpperCase('pt-BR')) + '</b><small>' + (a.decide ? 'Adesão por decidir' + (a.antes ? ' · coleta anterior ao sistema' : '') : 'Cadastro do animal') + '</small></span></button>').join('')).join('') : '<p class="nota">Nenhum termo com os exames de todos os animais prontos.</p>');
+      (g.assinado && g.token && (D.length || g.enviar) ? '<div class="acoes-form" style="margin:6px 0"><button class="btn" data-acao="termo-dec" data-t="' + esc(g.token) + '">' + (D.length > 1 ? 'Confirmar todos · ' + D.length + ' animais' : D.length ? 'Decidir a adesão' : 'Enviar ao responsável') + '</button></div>' : '') +
+      g.animais.filter(a => a.decide || g.falta).map(a => '<button class="venc" data-acao="termo-ex" data-v="' + esc(a.id) + '"><span class="t"><b>' + NM(a) + '</b><small>' + (a.decide ? 'Adesão por decidir' + (a.antes ? ' · coleta anterior ao sistema' : '') : 'Cadastro do animal') + '</small></span></button>').join('') +
+      (F.length && !g.falta ? '<p class="nota" style="margin:4px 0 0">Já decidido: ' + F.map(a => NM(a) + ' (' + AD_ST[a.status][1].toLowerCase() + ')').join(', ') + '.</p>' : ''); }).join('') : '<p class="nota">Nenhum termo com os exames de todos os animais prontos.</p>');
+}
+// termo com mais de um animal por decidir em que este animal está
+const termoDoGrupo = aid => (E.termosEx || []).find(g => g.assinado && g.token && g.animais.some(a => a.id === aid && a.decide) && g.animais.filter(a => a.decide).length > 1);
+function termoDecFolha(token) {
+  const g = (E.termosEx || []).find(x => x.token === token); if (!g) return termosExFolha(); const D = g.animais.filter(a => a.decide), F = g.animais.filter(a => !a.decide && a.status !== 'pendente' && AD_ST[a.status]); if (!D.length) return termoEnvFolha(token);
+  abrirFolha('Adesão ao Clube do Doador', '<p class="nota"><b>' + esc(g.resp) + '</b>. Todos já vêm marcados para efetivar. Toque em Deixar de fora só no animal que for exceção.</p>' +
+    D.map(a => '<section class="cartao td-a" data-id="' + esc(a.id) + '"><b>' + esc(String(a.nome || '').toLocaleUpperCase('pt-BR')) + '</b><small class="nota" style="display:block;margin:0">' + (a.antes ? 'Coleta anterior ao sistema.' : 'Exames da primeira coleta prontos.') + '</small><div class="fx-bts"><button type="button" class="btn peq" data-acao="td-op" data-v="efetivar">Efetivar</button><button type="button" class="btn sec2 peq" data-acao="td-op" data-v="fora">Deixar de fora</button></div><div class="ad-f td-f" hidden><label>Situação</label><select data-td="acao"><option value="">Decidir depois</option><option value="suspender">Suspender (temporário)</option><option value="nao_efetivar">Não efetivar (definitivo)</option></select><div class="ad-f td-m" hidden style="margin:0"><label>Motivo</label><textarea data-td="motivo" rows="2"></textarea><div class="ad-f td-r" style="margin:0"><label>Previsão de reavaliação (opcional)</label><input type="date" data-td="reavaliar"></div></div></div></section>').join('') +
+    (F.length ? '<p class="nota">Já decidido: ' + F.map(a => esc(String(a.nome || '').toLocaleUpperCase('pt-BR')) + ' (' + AD_ST[a.status][1].toLowerCase() + ')').join(', ') + '.</p>' : '') +
+    '<div class="acoes-form"><button class="btn sec2" data-acao="termos-ex">Voltar</button><button class="btn" data-acao="td-ok" data-t="' + esc(token) + '">' + (D.length > 1 ? 'Confirmar todos' : 'Confirmar') + '</button></div>');
+}
+// um envio só ao responsável, com todos os animais do termo e o link do termo assinado
+function termoEnvTexto(x) {
+  const N = st => { const q = x.animais.filter(a => st.includes(a.status)).map(a => a.nome); return q.length > 1 ? q.slice(0, -1).join(', ') + ' e ' + q.slice(-1) : q[0] || ''; }, vs = st => x.animais.filter(a => st.includes(a.status)).length > 1;
+  const ef = N(['efetivada']), su = N(['suspensa']), ne = N(['nao_efetivada']), P = ['Olá, ' + nomePessoa(String(x.nome || '').split(' ')[0]) + '!'];
+  if (ef) P.push('A triagem terminou e ' + ef + (vs(['efetivada']) ? ' foram aprovados' : ' foi aprovado') + ' para o Clube do Doador do CVH. 💜');
+  if (su) P.push(su + (vs(['suspensa']) ? ' ainda não podem doar' : ' ainda não pode doar') + ' por enquanto. O CVH combina a data da reavaliação com você.');
+  if (ne) P.push('Infelizmente, ' + ne + (vs(['nao_efetivada']) ? ' não poderão' : ' não poderá') + ' fazer parte do Clube do Doador. Agradecemos de coração pelo carinho e pela disponibilidade.');
+  P.push('O termo assinado, com o resultado, está neste link:\n' + x.link, 'Equipe CVH'); return P.join('\n\n');
+}
+// cópia assinada para o anexo do e-mail: o PDF final (com o resultado) é montado pela página do termo, aberta escondida, e o servidor confirma quando ficou pronto
+async function termoPdfPreparar(token, x) {
+  const p = $('#tePdf'), bt = document.querySelector('[data-acao=te-mail]'), diz = t => { if (p && p.isConnected) p.textContent = t; }; if (!p || !x.email) return;
+  if (x.pdfPronto) return diz('A cópia assinada do termo vai anexa no e-mail.');
+  if (!x.final) return diz('Ainda há animal por decidir neste termo. O e-mail vai com o link; a cópia em PDF sai depois da decisão de todos.');
+  bt.disabled = true; diz('Preparando a cópia assinada para o e-mail…');
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:-9999px;top:0;width:390px;height:800px;border:0'; f.setAttribute('aria-hidden', 'true'); f.src = 'termo.html?t=' + encodeURIComponent(token); document.body.appendChild(f);
+  let ok = false; try { for (let i = 0; i < 20 && !ok && p.isConnected; i++) { await new Promise(r => setTimeout(r, 2500)); try { ok = (await api('termoEnvio', E.sessao, token)).pdfPronto; } catch (_) {} } } finally { f.remove(); if (bt) bt.disabled = false; }
+  diz(ok ? 'A cópia assinada do termo vai anexa no e-mail.' : 'A cópia em PDF não ficou pronta agora. O e-mail vai com o link do termo assinado.');
+}
+async function termoEnvFolha(token, x) {
+  try { x = x || await api('termoEnvio', E.sessao, token); } catch (e) { return toast(e.message, 6000); }
+  const ev = (x.decisao || {}).enviado; E.termoEnv = x;
+  abrirFolha('Enviar ao responsável', '<p class="nota"><b>' + esc(x.nome) + '</b>. ' + (ev ? 'Já enviado em ' + esc(brHora(new Date(Date.parse(ev) - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16))) + ' por ' + ((x.decisao || {}).via === 'email' ? 'e-mail' : 'WhatsApp') + '.' : 'Adesão registrada. Uma mensagem só, com todos os animais e o link do termo.') + '</p><p class="nota" id="tePdf"></p><textarea id="teMsg" rows="12" style="width:100%;box-sizing:border-box">' + esc(termoEnvTexto(x)) + '</textarea>' +
+    '<div class="acoes-form"><a class="btn" id="teZap" target="_blank" rel="noopener" style="text-decoration:none;text-align:center" data-acao="te-zap" data-t="' + esc(token) + '">WhatsApp</a>' + (x.email ? '<button class="btn sec2" data-acao="te-mail" data-t="' + esc(token) + '">Enviar por e-mail</button>' : '') + '</div>');
+  termoPdfPreparar(token, x);
+  const m = $('#teMsg'), z = () => { $('#teZap').href = (zapTel(x.tel) || 'https://wa.me/') + '?text=' + encodeURIComponent(m.value); }; z(); m.oninput = z;
 }
 // Alertas laboratoriais em abas de pasta, como Pendências: Alertas (administrador) e uma aba por laboratório com resultado novo (Plínio, 09/12/2026)
 function alHomePintar() {
@@ -19716,11 +19755,13 @@ const ACOES = {
   },
   escolha: telaEscolha,
   'quest-editar': b => questEditar(b.dataset.id),
-  'ad-acao': b => adesaoForm(b.dataset.id, b.dataset.v),
+  'ad-acao': b => { const g = b.dataset.v === 'efetivar' && termoDoGrupo(b.dataset.id); if (g) return termoDecFolha(g.token); adesaoForm(b.dataset.id, b.dataset.v); },
   'ad-cancela': () => { const f = document.getElementById('adForm'); if (f) f.innerHTML = ''; },
   'ad-ok': async b => { const v = id => (document.getElementById(id) || {}).value || ''; b.disabled = true;
     try { const r = await api('animalAdesao', E.sessao, b.dataset.id, { acao: b.dataset.v, motivo: v('adMot'), etapa: v('adEt'), reavaliar: v('adRe') }); const i = E.d.animais.findIndex(x => x.id === b.dataset.id); if (i >= 0) E.d.animais[i] = Object.assign({}, E.d.animais[i], r.animal);
-      toast('Adesão atualizada.'); const box = document.querySelector('.ad-box'); if (box) box.outerHTML = adesaoHtml(E.d.animais[i]); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+      toast('Adesão atualizada.'); const box = document.querySelector('.ad-box'); if (box) box.outerHTML = adesaoHtml(E.d.animais[i]);
+      // último animal do termo decidido por aqui: já abre o envio ao responsável; a aba Termos acompanha na hora
+      api('termosComExames', E.sessao).then(L => { E.termosEx = L || []; alHomePintar(); const g = E.termosEx.find(x => x.enviar && x.animais.some(a => a.id === b.dataset.id) && !x.animais.some(a => a.decide)); if (g && document.querySelector('.ad-box')) termoEnvFolha(g.token); }).catch(() => {}); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   'quest-arq': async b => { try { const r = await api('lerArquivoDrive', E.sessao, b.dataset.id), m = r.mime || 'application/pdf', nome = b.dataset.v || 'exame'; await entregarDados(/\.(pdf|jpe?g|png|webp)$/i.test(nome) ? nome : nome + (/pdf/.test(m) ? '.pdf' : '.jpg'), bytesDeB64(r.base64), m); } catch (e) { toast(e.message, 5000); } },
   'ag-doalink': b => doaLinkFolha(b.dataset.id),
   'abrir-animal': b => {
@@ -20273,8 +20314,16 @@ const ACOES = {
   'laudos-todos': () => telaLaudos(null),
   'laudos-lista': () => { E.modulo = 'laudos'; telaInicio(); },
   'laudos-painel': () => telaPainelLaudos(true),
-  'termos-ex': () => termosExFolha(),
+  'termos-ex': async () => { termosExFolha(); try { const L = await api('termosComExames', E.sessao) || [], mudou = JSON.stringify(L) !== JSON.stringify(E.termosEx || []); E.termosEx = L; if (mudou) { alHomePintar(); if (($('#folha h2') || {}).textContent === 'Termos com os exames prontos') termosExFolha(); } } catch (_) {} },
   'termo-ex': b => { fecharFolha(); if (b.dataset.t && pode('tcle')) return abrirDestino('tcle', 'termo', b.dataset.t); abrirDestino('animal', 'adesao', b.dataset.v); },
+  'termo-dec': b => termoDecFolha(b.dataset.t),
+  'td-op': b => { const c = b.closest('.td-a'), fora = b.dataset.v === 'fora'; c.dataset.fora = fora ? '1' : ''; c.querySelector('.td-f').hidden = !fora; const s = c.querySelector('[data-td=acao]'); s.onchange = () => { c.querySelector('.td-m').hidden = !s.value; c.querySelector('.td-r').hidden = s.value !== 'suspender'; }; c.querySelectorAll('[data-acao=td-op]').forEach(x => x.classList.toggle('sec2', x !== b)); },
+  'td-ok': async b => { const L = [...document.querySelectorAll('.td-a')].map(c => { const v = k => c.querySelector('[data-td=' + k + ']').value; return c.dataset.fora ? { id: c.dataset.id, acao: v('acao'), motivo: v('motivo').trim(), reavaliar: v('acao') === 'suspender' ? v('reavaliar') : '', el: c } : { id: c.dataset.id, acao: 'efetivar' }; });
+    const f = L.find(x => x.acao && x.acao !== 'efetivar' && !x.motivo); if (f) { const m = f.el.querySelector('[data-td=motivo]'); m.focus(); return toast('Escreva o motivo de quem ficou de fora.', 5000); }
+    if (!L.some(x => x.acao)) return toast('Todos ficaram para decidir depois.', 5000);
+    b.disabled = true; try { const x = await api('termoDecidir', E.sessao, b.dataset.t, L.filter(x => x.acao).map(({ el, ...y }) => y)); api('termosComExames', E.sessao).then(r => { E.termosEx = r || []; alHomePintar(); }).catch(() => {}); try { const d = await api('painelDados', E.sessao); d.laudosReceptor = d.laudosReceptor || E.d.laudosReceptor || []; E.d = d; } catch (_) {} toast('Adesão registrada.'); await termoEnvFolha(b.dataset.t, x); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
+  'te-zap': b => { api('termoEnviar', E.sessao, b.dataset.t, { por: 'whatsapp' }).then(() => termosExHome()).catch(() => {}); },
+  'te-mail': async b => { b.disabled = true; try { await api('termoEnviar', E.sessao, b.dataset.t, { por: 'email', texto: $('#teMsg').value }); toast('E-mail enviado.'); termosExHome(); fecharFolha(); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   'al-pasta': b => { E.alPasta = b.dataset.v; alHomePintar(); },
   'ld-prova': b => laudoDoPedido(b.dataset.v, 'compat'),
   'pl-atualizar': () => telaPainelLaudos(true),
