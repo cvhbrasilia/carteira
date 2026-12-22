@@ -29,7 +29,7 @@ self.addEventListener('message', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil((async () => {
-    await marcarIcone();
+    marcarIcone();   // sem esperar: nada pode atrasar a abertura do aviso
     const abertos = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // abre o assunto do aviso: com o app já aberto, pede para ele ir até lá; fechado, abre direto no módulo
     const url = new URL((e.notification.data || {}).url || 'painel.html', self.registration.scope).href, pag = url.replace(/[?#].*$/, '');
@@ -40,7 +40,9 @@ self.addEventListener('notificationclick', (e) => {
     pend = { url, t: Date.now() };
     try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {}
     const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|carteira|orcamento|acompanhar)\b/i.test(c.url));
-    if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} try { await mesma.focus(); return; } catch (_) {} }
+    if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} 
+      // no iPhone o focus às vezes não traz o app para a frente e o toque não faz nada (Plínio, 22/12/2026): confere e, se ele continuar escondido, abre pelo endereço
+      try { await mesma.focus(); for (let i = 0; i < 6; i++) { const c = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((x) => x.id === mesma.id); if (c && c.visibilityState === 'visible') return; await new Promise((r) => setTimeout(r, 200)); } } catch (_) {} }
     // sem janela aberta, ou o iPhone não deixou trazer a janela para a frente: abre pelo endereço do aviso
     try { await self.clients.openWindow(url); } catch (_) {}
   })());
