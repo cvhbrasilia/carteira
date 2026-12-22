@@ -26,6 +26,9 @@ self.addEventListener('message', (e) => {
   if (d.tipo === 'cvh-abrir-ok') pend = null;
   if (d.tipo === 'cvh-pendente' && pend && Date.now() - pend.t < 60000 && e.source) { e.source.postMessage({ tipo: 'cvh-abrir', url: pend.url }); pend = null; }
 });
+// diário do toque no aviso (Plínio, 22/12/2026): o que o iPhone fez em cada passo; a página manda para a auditoria quando abre
+let passos = [];
+async function rastro(p) { passos.push(p); try { const c = await caches.open('cvh-rastro'); await c.put('/toque', new Response(JSON.stringify({ t: Date.now(), p: passos }))); } catch (_) {} }
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil((async () => {
@@ -40,11 +43,12 @@ self.addEventListener('notificationclick', (e) => {
     pend = { url, t: Date.now() };
     try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {}
     const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|carteira|orcamento|acompanhar)\b/i.test(c.url));
+    passos = []; await rastro(url.replace(/^.*\?/, '').slice(0, 60) + ' janelas=' + abertos.length + (mesma ? ' visível=' + mesma.visibilityState : ''));
     if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} 
       // no iPhone o focus às vezes não traz o app para a frente e o toque não faz nada (Plínio, 22/12/2026): confere e, se ele continuar escondido, abre pelo endereço
-      try { await mesma.focus(); for (let i = 0; i < 6; i++) { const c = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((x) => x.id === mesma.id); if (c && c.visibilityState === 'visible') return; await new Promise((r) => setTimeout(r, 200)); } } catch (_) {} }
+      try { await mesma.focus(); for (let i = 0; i < 6; i++) { const c = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((x) => x.id === mesma.id); if (c && c.visibilityState === 'visible') { await rastro('veio para a frente'); return; } await new Promise((r) => setTimeout(r, 200)); } await rastro('continuou escondido'); } catch (x) { await rastro('focus falhou: ' + (x && x.message)); } }
     // sem janela aberta, ou o iPhone não deixou trazer a janela para a frente: abre pelo endereço do aviso
-    try { await self.clients.openWindow(url); } catch (_) {}
+    try { const w = await self.clients.openWindow(url); await rastro('abriu pelo endereço' + (w ? '' : ' (sem janela)')); } catch (x) { await rastro('não abriu: ' + (x && x.message)); }
   })());
 });
 
