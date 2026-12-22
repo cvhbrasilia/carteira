@@ -2639,8 +2639,8 @@ document.addEventListener("click", async (ev) => {
   if (a === "rlGerar") { b.disabled = true; try { S.rel.d = await est("estRelatorio", S.rel.ini, S.rel.fim); pintar(); } catch (e) { toast(e.message, 6000); } b.disabled = false; return; }
   // corrigir um fracionamento: o peso da mãe (antes e depois) e o de cada fração ou alíquota (Plínio, 16/12 e 22/12/2026)
   if (a === "fracCorr") { const [uid, em] = v.split("|"), u = S.uni.find((x) => x.id === uid), F = (u && u.dados.fracionamentos) || [], c = F.find((x) => x.em === em), box = (b.closest(".t") || b.closest("dd") || document).querySelector('[data-fc="' + v + '"]'); if (!c || !box) return;
-    const P = fcPode(u, c), cp = (id, rot, val, ok, pq) => '<label>' + rot + '</label><input type="text" inputmode="decimal" data-fcp="' + esc(id) + '" value="' + esc(String(val).replace(".", ",")) + '"' + (ok ? "" : ' disabled style="opacity:.6"') + '>' + (ok ? "" : '<p class="nota" style="margin:2px 0 6px">' + pq + '</p>'), pqM = c !== F[F.length - 1] ? "A mãe foi fracionada de novo depois: o peso dela é corrigido no último fracionamento." : "A bolsa mãe já saiu do estoque.";
-    box.innerHTML = '<div class="cx" style="margin:8px 0 0"><p class="nota" style="margin:0 0 6px">Corrija só o peso que ficou errado, em qualquer uma das bolsas. O volume é refeito pela tara de cada uma (mãe ' + fmt(c.taraMae, 1) + ' g).</p>' +
+    const P = fcPode(u, c), cp = (id, rot, val, ok, pq) => { const nid = "fcp" + (++FC_N); return '<label>' + rot + '</label><div style="display:flex;gap:8px"><input type="text" inputmode="decimal" id="' + nid + '" data-fcp="' + esc(id) + '" value="' + esc(String(val).replace(".", ",")) + '" style="flex:1;min-width:0' + (ok ? '"' : ';opacity:.6" disabled') + '>' + (ok ? '<button type="button" class="btn sec peq" data-a="foto" data-v="' + nid + '">Foto</button>' : "") + '</div>' + (ok ? "" : '<p class="nota" style="margin:2px 0 6px">' + pq + '</p>'); }, pqM = c !== F[F.length - 1] ? "A mãe foi fracionada de novo depois: o peso dela é corrigido no último fracionamento." : "A bolsa mãe já saiu do estoque.";
+    box.innerHTML = '<div class="cx" style="margin:8px 0 0"><p class="nota" style="margin:0 0 6px">Corrija só o peso que ficou errado, em qualquer uma das bolsas: digite ou pese de novo e leia o visor da balança com a foto. O volume é refeito pela tara de cada uma (mãe ' + fmt(c.taraMae, 1) + ' g).</p>' +
       cp("pI", "Peso da bolsa mãe antes do fracionamento (g)", c.pesoInicial, P.mae, pqM) + cp("pF", "Peso da bolsa mãe depois do fracionamento (g)", c.pesoFinalMae, P.mae, pqM) +
       c.fracoes.map((f) => cp(f.id, "Peso da " + esc(f.id.replace(/^.* /, "")) + " (g) · tara " + fmt(f.tara, 1) + " g", f.peso, P.fr[f.id], "Esta bolsa já saiu do estoque.")).join("") +
       '<label>Motivo da correção</label><input type="text" data-fcp="mot" placeholder="ex.: peso digitado errado"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button class="btn sec" style="width:100%" data-a="fracCorrX" data-v="' + esc(v) + '">Cancelar</button><button class="btn" style="width:100%" data-a="fracCorrOk" data-v="' + esc(v) + '">Corrigir</button></div></div>';
@@ -2711,7 +2711,7 @@ document.addEventListener("click", async (ev) => {
   } catch (e) { toast(e.message || String(e), 6000); } finally { b.disabled = false; }
 });
 // peso pela foto do visor da balança: a foto vai reduzida (rápida) e o número entra no campo para conferir
-let ALVO_FOTO = "";
+let ALVO_FOTO = "", FC_N = 0;
 async function lerPesoFoto(file) {
   const campo = $("#" + ALVO_FOTO); if (!campo || !file) return;
   const t0 = Date.now(); toast("Lendo o peso…", 20000);
@@ -2723,10 +2723,10 @@ async function lerPesoFoto(file) {
     const r = await ponte("iaRapida", "balanca", "image/jpeg", b64);
     // a foto fica guardada 30 dias na aba Fotos da balança da Produção, com o peso lido (Plínio, 16/12/2026)
     try { const lb = campo.closest("div") && campo.closest("div").previousElementSibling, rotulo = lb && lb.tagName === "LABEL" ? lb.textContent : ALVO_FOTO;
-      est("estBalancaFoto", { b64, campo: rotulo, ref: (S.fw && S.fw.mae) || S.prodAberta || S.uniAberta || "", peso: r && r.peso != null ? +String(r.peso).replace(",", ".") * (/kg/i.test(r.unidade || "") ? 1000 : 1) : null }).catch(() => {}); } catch (_) {}
+      est("estBalancaFoto", { b64, campo: rotulo, ref: ((campo.closest("[data-fc]") || { dataset: {} }).dataset.fc || "").split("|")[0] || (S.fw && S.fw.mae) || S.prodAberta || S.uniAberta || "", peso: r && r.peso != null ? +String(r.peso).replace(",", ".") * (/kg/i.test(r.unidade || "") ? 1000 : 1) : null }).catch(() => {}); } catch (_) {}
     let g = num(r && r.peso); if (g != null && /kg/i.test(r.unidade || "")) g = g * 1000;
     if (!r || !r.legivel || g == null) throw new Error("Não deu para ler o visor. Tire outra foto, de frente e sem reflexo, ou digite o peso.");
-    campo.value = Math.round(g * 10) / 10; campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
+    campo.value = campo.dataset.fcp ? String(Math.round(g * 10) / 10).replace(".", ",") : Math.round(g * 10) / 10; campo.dispatchEvent(new Event("input", { bubbles: true })); campo.focus();
     toast("Peso identificado: " + fmt(g, g % 1 ? 1 : 0) + " g (" + fmt((Date.now() - t0) / 1000, 1) + " s). Confira antes de confirmar.", 6000);
   } catch (e) { toast(e.message || String(e), 6000); }
 }
@@ -3014,7 +3014,7 @@ document.addEventListener("input", (ev) => { if (["pPesoCH", "pHtCH"].includes(e
   window.tSagCalc = setTimeout(() => { if (S.prodAberta !== p.coleta) return; const y = $("#gvC").scrollTop; abrirProducao(S.prodAberta); $("#gvC").scrollTop = y; const n = $("#" + el); if (n) { n.focus(); const v = n.value; try { n.value = ""; n.value = v; } catch (_) {} } }, 600); } } });
 window.CVH_VOLTAR = () => { if ($("#gaveta").classList.contains("on")) { fecharGaveta(); return true; } if (S.aba !== "hoje") { S.aba = "hoje"; pintar(); return true; } return false; };
 
-function podeAtualizar() { const ae = document.activeElement; return !document.hidden && !$("#gaveta").classList.contains("on") && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) && !(CAM && CAM.vivo) && S.intVista !== "registros"; }
+function podeAtualizar() { const ae = document.activeElement; return !document.hidden && !$("#gaveta").classList.contains("on") && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) && !(CAM && CAM.vivo) && S.intVista !== "registros" && !document.querySelector("[data-fc] [data-fcp]"); }   // correção do fracionamento aberta: a tela não se refaz (a volta da câmera apagava o que já estava preenchido)
 async function atualizarSozinho() { if (!podeAtualizar()) return; try { const y = window.scrollY; await recarregar(); window.scrollTo(0, y); } catch (e) {} }
 setInterval(atualizarSozinho, 25000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarSozinho(); });
