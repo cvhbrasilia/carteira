@@ -1944,7 +1944,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261222205445">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261222211052">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3367,7 +3367,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261222205445';
+  var VERSAO = '20261222211052';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -18804,13 +18804,33 @@ function idexxBat(chave) {
     "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*leitor-idexx.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
     "Start-Sleep -Seconds 1",
     "Set-Content -Path $ps -Value $leitor -Encoding UTF8",
-    "$vbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'DEA+ leitor IDEXX.vbs'",
-    "Set-Content -Path $vbs -Value ('CreateObject(\"WScript.Shell\").Run \"powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"\"' + $ps + '\"\"\", 0, False') -Encoding Default",
-    "Start-Process wscript.exe -ArgumentList ('\"' + $vbs + '\"')",
+    // liga com o Windows, sem ninguém entrar com a senha e sem monitor (Plínio, 22/12/2026, servidor da DEA+): tarefa do Windows na conta de quem instala, que também religa sozinha se cair.
+    // precisa de administrador e das pastas neste mesmo computador (sem a senha, a tarefa não abre pasta da rede); senão continua no Inicializar, que só liga quando a pessoa entra no Windows
+    "$vbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'DEA+ leitor IDEXX.vbs'; $nomeT = 'DEA+ leitor IDEXX'; $semLogin = $false; $motivo = ''",
+    "$adm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+    "$hpS = ''; if (Test-Path $hpTxt) { $hpS = (Get-Content $hpTxt -Raw).Trim() }",
+    "$rede = $false; foreach ($c in @($padrao, $hpS)) { if (-not $c) { continue }; if ($c.StartsWith('\\\\')) { $rede = $true } elseif ($c -match '^[A-Za-z]:') { try { if ((New-Object IO.DriveInfo $c.Substring(0, 1)).DriveType -eq 'Network') { $rede = $true } } catch {} } }",
+    "if ($rede) { $motivo = 'uma das pastas esta em outro computador da rede' } elseif (-not $adm) { $motivo = 'o instalador nao foi aberto como administrador (clique com o botao direito nele e escolha Executar como administrador)' }",
+    "if (-not $motivo) { try {",
+    "  $eu = [Security.Principal.WindowsIdentity]::GetCurrent().Name; $log = Join-Path $dir 'leitor.log'; $antes = Get-Date",
+    "  $ac = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $ps + '\"')",
+    "  $g1 = New-ScheduledTaskTrigger -AtStartup; $g2 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)",
+    "  $pr = New-ScheduledTaskPrincipal -UserId $eu -LogonType S4U -RunLevel Highest",
+    "  $cf = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable",
+    "  Register-ScheduledTask -TaskName $nomeT -Action $ac -Trigger @($g1, $g2) -Principal $pr -Settings $cf -Force -ErrorAction Stop | Out-Null",
+    "  Start-ScheduledTask -TaskName $nomeT -ErrorAction Stop",
+    // só vale se o leitor ligou de verdade pela tarefa (linha nova no registro dele)
+    "  for ($i = 0; $i -lt 30 -and -not $semLogin; $i++) { Start-Sleep -Seconds 1; if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -ge $antes -and (Get-ScheduledTask -TaskName $nomeT).State -eq 'Running') { $semLogin = $true } }",
+    "  if (-not $semLogin) { $motivo = 'a tarefa do Windows nao iniciou' }",
+    "} catch { $motivo = $_.Exception.Message } }",
+    "if ($semLogin) { Remove-Item $vbs -Force -ErrorAction SilentlyContinue } else {",
+    "  if ($adm) { Unregister-ScheduledTask -TaskName $nomeT -Confirm:$false -ErrorAction SilentlyContinue }",
+    "  Set-Content -Path $vbs -Value ('CreateObject(\"WScript.Shell\").Run \"powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"\"' + $ps + '\"\"\", 0, False') -Encoding Default",
+    "  Start-Process wscript.exe -ArgumentList ('\"' + $vbs + '\"') }",
     "$pasta = $padrao",
     "Write-Host ''",
     "if (Test-Path $pasta) { Write-Host 'Pronto. O leitor da IDEXX esta ligado e vigia a pasta:' -ForegroundColor Green; Write-Host $pasta } else { Write-Host ('Atencao: a pasta nao foi encontrada: ' + $pasta) -ForegroundColor Yellow }",
-    "Write-Host 'Ele liga sozinho sempre que o Windows iniciar. Pode fechar esta janela.'"].join('\r\n');
+    "if ($semLogin) { Write-Host 'Ele liga sozinho junto com o Windows, sem ninguem entrar com a senha. Pode fechar esta janela.' -ForegroundColor Green } else { Write-Host ('Atencao: ele so liga quando alguem entra no Windows, porque ' + $motivo + '.') -ForegroundColor Yellow }"].join('\r\n');
   return ['@echo off', 'echo Instalando o leitor da IDEXX da DEA+...',
     "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$t = Get-Content -LiteralPath '%~f0' -Raw; $m = '#PS-' + 'INICIO'; Invoke-Expression $t.Substring($t.LastIndexOf($m))\"",
     'pause', 'exit /b', '#PS-INICIO', inst, ''].join('\r\n');
