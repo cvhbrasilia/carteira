@@ -1943,7 +1943,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222181436">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222182331">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3365,7 +3365,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261222181436';
+  var VERSAO = '20261222182331';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -14312,12 +14312,21 @@ function fxOrigemHtml(a, o) {
     h += '<br>Cálculo da HemoCalculadora' + (o.por ? ' feito por ' + esc(o.por) : '') + (o.criado ? ' em ' + esc(dh(o.criado)) : '') + ' (orçamento ' + esc(o.id) + ')' + (calc ? ': ' + esc(calc) : '') + '.'; }
   return h + '</p>';
 }
+// plaquetas do orçamento (Plínio, 22/12/2026): quantas foram pagas, quais estão reservadas e a escolha das que faltam
+function fxCpHtml(a, d, R) {
+  const M = R.plaquetas || [], q = (d.itensOrcamento || []).filter(x => x && (x.k === 'xcp' || x.cod === 'CP') && !x.removido && !x.estornado).reduce((t, x) => t + (+x.qtd || 1), 0); if (!q && !M.length) return '';
+  const saiu = R.remessa && !['preparo', 'cancelada'].includes(R.remessa.situacao), fim = saiu || a.entregue_em || ['entregue', 'concluido', 'cancelado'].includes(a.etapa), falta = Math.max(0, q - M.length), pago = ['pago', 'liberado'].includes((d.pagamento || {}).situacao);
+  return '<div id="fxCpBox" style="margin-top:12px;padding-top:10px;border-top:1px solid #f0e8de"><p style="margin:0 0 6px"><b>' + (q ? 'Orçamento com ' + q + (q > 1 ? ' plaquetas' : ' plaqueta') : 'Plaquetas') + '</b>' + (!q ? '' : falta ? ' · falta reservar ' + falta : ' · todas reservadas ✓') + '</p>' +
+    M.map(x => '<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0"><span><b>' + esc(x.id) + ' · ' + Math.round(x.volume_ml) + ' mL</b> · ' + (x.situacao === 'reservada' ? 'reservada ✓' : 'saiu da Erívia') + '<br><small>vence ' + esc(br(String(x.validade).slice(0, 10))) + (x.aguarda ? ' · <b>aguardando liberação dos exames</b>' : '') + '</small></span>' + (fim || x.situacao !== 'reservada' ? '' : '<button class="mini" data-acao="fx-cp-tirar" data-v="' + esc(x.id) + '">Retirar</button>') + '</div>').join('') +
+    (fim || !falta ? '' : !pago ? '<p class="nota">As plaquetas são reservadas depois do pagamento.</p>' : '<div class="fx-bts" style="grid-template-columns:1fr;margin-top:6px"><button class="btn" data-acao="fx-cp-ver" data-n="' + falta + '">Escolher as plaquetas</button></div><div id="fxCp"></div>') +
+    (M.length && !fim ? '<p class="nota">Saem do estoque junto com a caixa do atendimento. Embalagem separada, sem gelo (20 a 24 °C).</p>' : '') + '</div>';
+}
 // bolsas a mais do atendimento (Plínio, 19/12/2026): o orçamento com 2 bolsas ou mais; a equipe escolhe cada uma aqui e elas saem junto com a principal
 function fxMaisHtml(a, d, R, principal) {
   const M = R.bolsasMais || [], bo = (d.itensOrcamento || []).find(x => x && x.k === 'bolsa' && !x.removido && !x.estornado), q = Math.max(1, +((bo || {}).qtd) || 1), saiu = R.remessa && R.remessa.situacao !== 'preparo';
   if (!principal && !M.length) return '';
   const sit = x => x.nossa ? (saiu ? 'saiu da Erívia' : d.liberadaFx ? 'liberada ✓' : 'reservada ✓') : x.situacao === 'disponivel' ? 'escolhida e disponível (reserva com o pagamento)' : x.situacao === 'utilizada' || x.situacao === 'transito' ? 'saiu da Erívia' : 'não está mais disponível';
-  const falta = q - 1 - M.length;
+  const falta = q - 1 - M.length; if (q < 2 && !M.length) return '';
   // com câmara e mais de uma bolsa: uma vai na câmara e as outras na caixa; a escolha vale também para a principal
   const camFixa = R.camara && (saiu || ['entregue', 'devolvida'].includes(R.camara.situacao)), dest = id => !R.camara || !M.length ? '' : camFixa ? '<p class="nota" style="margin:0 0 6px">' + (d.bolsaCamara === id ? 'Vai na câmara.' : 'Vai na caixa.') + '</p>'
     : '<div class="fx-bts" style="margin:0 0 8px"><button class="btn' + (d.bolsaCamara === id ? ' sec2' : '') + '" data-acao="fx-mais-dest" data-v="' + esc(id) + '" data-d="caixa">' + (d.bolsaCamara === id ? '' : '✓ ') + 'Na caixa</button><button class="btn' + (d.bolsaCamara === id ? '' : ' sec2') + '" data-acao="fx-mais-dest" data-v="' + esc(id) + '" data-d="camara">' + (d.bolsaCamara === id ? '✓ ' : '') + 'Na câmara</button></div>';
@@ -14357,6 +14366,7 @@ function fxCronoHtml(urg, desde, etapa) { return urg === 'emergencia' && desde &
 function fxCronoTxt(desde) { const s = Math.max(0, Math.floor((Date.now() - Date.parse(desde)) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60, d2 = n => String(n).padStart(2, '0');
   return '⏱ ' + (h ? h + ':' + d2(m) : m) + ':' + d2(ss) + ' desde o pagamento'; }
 setInterval(() => { document.querySelectorAll('.fx-crono[data-desde]').forEach(el => { el.textContent = fxCronoTxt(el.dataset.desde); }); }, 1000);
+document.addEventListener('change', ev => { const t = ev.target; if (!t || !t.classList || !t.classList.contains('fx-cp-i') || !t.checked) return; const n = +t.dataset.n || 0; if (document.querySelectorAll('.fx-cp-i:checked').length > n) { t.checked = false; toast(n > 1 ? 'Faltam só ' + n + ' plaquetas do orçamento.' : 'Falta só 1 plaqueta do orçamento.', 4000); } });
 async function telaFx(id) {
   // mesmo atendimento já aberto: atualiza no lugar, sem voltar para o topo da tela
   const m0 = raiz.querySelector('main.fx-tela'), mesmo = m0 && E.fxAt === id && E.modulo === 'fx' && m0.dataset.at === id, sc = mesmo ? m0.scrollTop : ((E.fxSc || {})[id] || 0), sw = mesmo ? window.scrollY : 0;
@@ -14413,7 +14423,7 @@ async function telaFx(id) {
     // cão sem tipagem e com uma bolsa só: separar a do DEA 1 oposto até o resultado
     (res && !R.bolsaPre2 && !d.liberadaFx && !(d.testesFx || {}).tipagem && !/gat|felin/i.test(String(((d.pedido || {}).paciente || {}).especie || ((d.pedido || {}).paciente || {}).esp || (d.calculo || {}).esp || '')) ? '<div class="fx-bts" style="margin-top:8px"><button class="btn sec2" data-acao="fx-segunda-ver">Separar outra bolsa até a tipagem</button></div><div id="fxSegunda"></div>' : '') +
     (R.bolsaPre2 ? '<p class="nota" style="margin-top:8px"><b>Também separada até a tipagem:</b> ' + esc(R.bolsaPre2.id + ' · ' + Math.round(R.bolsaPre2.volume_ml) + ' mL' + (R.bolsaPre2.tipagem ? ' · ' + R.bolsaPre2.tipagem : '')) + '. Com o resultado da tipagem, o atendimento fica com a certa e a outra volta ao estoque.</p>' : '') +
-    '<div id="fxTroca"></div>' + fxMaisHtml(a, d, R, res || (bp && bp.disponivel ? bp : null)) + '</section>';
+    '<div id="fxTroca"></div>' + fxMaisHtml(a, d, R, res || (bp && bp.disponivel ? bp : null)) + fxCpHtml(a, d, R) + '</section>';
   const rq = d.requisicao || {}, rqOk = rq.tipo === 'pdf' || rq.assinadoEm || rq.tipo === 'assinada';
   // termo de responsabilidade (testes que não vão ser feitos no CVH): vai para assinar junto com a requisição, na mesma aba (Plínio, 12/12/2026).
   // O médico veterinário assina o termo dentro da requisição; o responsável, pelo link dele
@@ -19347,6 +19357,10 @@ const ACOES = {
   'fx-mais-add': b => { const box = $('#fxMais'), v = b.dataset.v, vb = +b.dataset.vol || 0; if (!box) return;
     box.innerHTML = '<p style="margin:10px 0 6px"><b>' + esc(v) + ' · ' + vb + ' mL</b></p><label class="rot">Volume para o paciente (mL)<input type="text" inputmode="decimal" id="fxMaisVolN" placeholder="' + vb + '"></label><p class="nota" id="fxMaisVolT">Só esse volume fica reservado. O restante da bolsa continua no estoque.</p><div class="fx-bts"><button class="btn sec2" data-acao="fx-mais-ver2">Voltar</button><button class="btn" data-acao="fx-mais-ok" data-v="' + esc(v) + '" data-vol="' + vb + '">Reservar</button></div>';
     const i = $('#fxMaisVolN'); if (i) { i.focus(); i.oninput = () => { const n = Math.round(numTx(i.value) || 0), t = $('#fxMaisVolT'); if (t) t.textContent = !n ? 'Só esse volume fica reservado. O restante da bolsa continua no estoque.' : n > vb ? 'A bolsa tem ' + vb + ' mL.' : vb - n >= 5 ? 'Reserva de ' + n + ' mL para o paciente. Sobram cerca de ' + (vb - n) + ' mL no estoque, e o fracionamento fica programado.' : 'A bolsa inteira fica para o paciente.'; }; } },
+  'fx-cp-ver': async b => { const box = $('#fxCp'), n = +b.dataset.n || 0; if (!box) return; if (box.innerHTML) { box.innerHTML = ''; return; } let L; try { L = await api('fxAtPlaquetasOpcoes', E.sessao, E.fxAt); } catch (e) { return toast(e.message, 6000); }
+    box.innerHTML = !L.length ? '<p class="nota">Nenhuma bolsa de plaquetas no estoque.</p>' : '<p style="margin:10px 0 6px">Toque nas que vão para o paciente (' + (n > 1 ? 'até ' + n : '1') + ').</p>' + L.map(x => '<label class="venc" style="display:flex;gap:10px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0"><input type="checkbox" class="fx-cp-i" data-n="' + n + '" value="' + esc(x.id) + '" style="width:22px;height:22px;flex:none"><span class="t"><b>' + esc(x.id) + ' · ' + Math.round(x.volume_ml) + ' mL</b><small>' + (String(x.validade).slice(0, 10) === hoje() ? '<b>vence hoje</b>' : 'vence ' + esc(br(String(x.validade).slice(0, 10)))) + ' · ' + (x.situacao === 'quarentena' ? 'aguardando liberação dos exames' : 'disponível') + '</small></span></label>').join('') + '<div class="fx-bts" style="margin-top:8px"><button class="btn sec2" data-acao="fx-cp-ver">Voltar</button><button class="btn" data-acao="fx-cp-ok">Reservar</button></div>'; },
+  'fx-cp-ok': async b => { const L = [...document.querySelectorAll('.fx-cp-i:checked')].map(x => x.value); if (!L.length) return toast('Toque nas plaquetas que vão para o paciente.', 5000); b.disabled = true; try { await api('fxAtPlaquetas', E.sessao, E.fxAt, L, false); toast(L.length > 1 ? L.length + ' plaquetas reservadas para o atendimento.' : L[0] + ' reservada para o atendimento.', 5000); telaFx(E.fxAt); } catch (e) { toast(e.message, 7000); b.disabled = false; } },
+  'fx-cp-tirar': async b => { b.disabled = true; try { await api('fxAtPlaquetas', E.sessao, E.fxAt, [b.dataset.v], true); toast(b.dataset.v + ' saiu do atendimento e voltou ao estoque.', 5000); telaFx(E.fxAt); } catch (e) { toast(e.message, 7000); b.disabled = false; } },
   'fx-mais-ver2': () => { const box = $('#fxMais'); if (box) box.innerHTML = ''; ACOES['fx-mais-ver'](); },
   'fx-mais-ok': async b => { const n = Math.round(numTx(($('#fxMaisVolN') || {}).value) || 0), vb = +b.dataset.vol || 0; if (!(n > 0)) { const i = $('#fxMaisVolN'); if (i) i.focus(); return toast('Escreva o volume que vai para o paciente.', 5000); } if (n > vb) return toast('A bolsa tem ' + vb + ' mL.', 5000);
     b.disabled = true; try { const r = await api('fxAtBolsaMais', E.sessao, E.fxAt, b.dataset.v, false, n); toast(b.dataset.v + (r.reservada ? (r.fracionar ? ' · ' + r.fracionar + ' mL reservados para o atendimento. Sobram ' + r.sobra + ' mL no estoque.' : ' reservada para o atendimento.') : ' escolhida. Ela é reservada com o pagamento.') + (r.naCamara ? ' Vai na câmara.' : ''), 7000); telaFx(E.fxAt); } catch (e) { toast(e.message, 7000); b.disabled = false; } },
@@ -19440,7 +19454,10 @@ const ACOES = {
     b.disabled = true; try { await api('fxAtTermoDispensar', E.sessao, E.fxAt); toast('Atendimento encerrado sem a assinatura do termo. Ele sai do quadro.', 5000); telaFx(E.fxAt); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fx-encerrar-adm': async b => { if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Encerrar mesmo, sem o termo?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Encerrar sem o termo de entrega'; } }, 5000); return; }
     b.disabled = true; try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: 'encerrarAdm' }); E.txEst = null; toast('Atendimento encerrado sem o termo de entrega.', 5000); telaFx(E.fxAt); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
-  'fx-etapa': async b => { const v = b.dataset.v; if (Date.now() - (E.fxEtapaT || 0) < 900) return; E.fxEtapaT = Date.now();
+  'fx-etapa': async b => { const v = b.dataset.v; if (Date.now() - (E.fxEtapaT || 0) < 900) return;
+    // plaquetas reservadas sem os exames liberados: pergunta antes de liberar (Plínio, 22/12/2026); não impede
+    if (v === 'liberar') { const Q = ((E.fxR || {}).plaquetas || []).filter(x => x.aguarda && x.situacao === 'reservada').map(x => x.id); if (Q.length && !confirm((Q.length > 1 ? 'As plaquetas ' + Q.join(', ') + ' ainda aguardam' : 'A plaqueta ' + Q[0] + ' ainda aguarda') + ' a liberação dos exames. Liberar mesmo assim?')) return; }
+    E.fxEtapaT = Date.now();
     if (v === 'entregue' && !confirm('A bolsa chegou à clínica? O atendimento continua aberto e só será encerrado depois de confirmar que a bolsa foi transfundida.')) return;
     if (v === 'concluir' && !confirm('A bolsa foi transfundida? O atendimento será encerrado, sai da lista de atendimentos abertos e continua no módulo Transfusão.')) return; b.disabled = true;
     try { await api('fxAtEtapa', E.sessao, E.fxAt, { acao: v }); E.txEst = null; if (v === 'liberar' && E.fxR && E.fxR.a) alertaGelo(E.fxR.a); if (v === 'concluir') { toast('Atendimento encerrado. Ele continua no módulo Transfusão, em Encerradas.', 6000); telaHome(); } else { if (v === 'entregue') toast('Entrega concluída. O atendimento continua aberto até a transfusão.', 6000); telaFx(E.fxAt); } } catch (e) { toast(e.message, 7000); b.disabled = false; } },
