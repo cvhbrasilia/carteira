@@ -2141,9 +2141,10 @@ function caixaKit(k) {
   return `<div class="kit${r <= 3 ? " pouco" : ""}"><p>Lote ${esc(K.lote)}${K.validade ? ", validade " + esc(K.validade) : ""}. ${r === 1 ? "Resta 1 teste" : "Restam " + r + " testes"} de ${K.total}.</p>${aberto ? form : `<button type="button" class="lnk" data-a="kit-novo" data-k="${k}">começar um lote novo</button>`}</div>`;
 }
 // conta os testes usados uma vez só por laudo
+// corrigir o laudo não baixa as fitas de novo (22/12/2026): o servidor desconta só a diferença do que este laudo já baixou
 async function contarKits() {
   if (estado.kitContado) return; const L = kitsDoLaudo().filter((k) => KITS[k] && !kitAntigo(k)); if (!L.length) return;
-  try { KITS = await ponte("kitUsar", L, estado.kitFitas || {}); estado.kitContado = true; } catch (e) {}
+  try { KITS = await ponte("kitUsar", L, estado.kitFitas || {}, estado.regId || "", estado.kitsAntes || null); estado.kitContado = true; } catch (e) {}
 }
 function comTip0() { const g = [estado.t, estado.tipo]; estado.tipo = "tipagem"; estado.t = novaTipagem(); estado.t.nota = notaTipagem(); const r = estado.t; estado.t = g[0]; estado.tipo = g[1]; return r; }
 function tituloPadrao() {
@@ -2175,7 +2176,7 @@ function sairSub() { if (!subGuardado) return; estado.t = subGuardado[0]; estado
 const tipAtual = () => (estado.tipo === "tipagem" ? estado.t : estado.tipo === "compat" ? estado.tip : null);
 function iniciarTipo(k) {
   sairSub(); estado.tip = null; if (estado.assinadoAntes) { estado.regId = ""; estado.assinadoAntes = false; } estado.alertaOk = "";
-  estado.tipo = k; estado.obs = ""; estado.fotos = {}; estado.fotoSo = {}; AMOSTRA_IMG.tubo = null; AMOSTRA_IMG.gel = []; AMOSTRA_IMG.cache = {}; salvo = null; estado.kitContado = false; estado.kitForm = ""; estado.emitido = null;
+  estado.tipo = k; estado.obs = ""; estado.fotos = {}; estado.fotoSo = {}; AMOSTRA_IMG.tubo = null; AMOSTRA_IMG.gel = []; AMOSTRA_IMG.cache = {}; salvo = null; estado.kitContado = false; estado.kitFitas = {}; estado.kitsAntes = null; estado.kitForm = ""; estado.emitido = null;
   const g = felino(), tsA = semAc(an.tipoSanguineo || ""), dalA = semAc(an.dal || "");
   estado.exame = { titulo: "", data: hojeISO(), hora: "", equip: "", solicitante: estado.vet && !estado.receptor ? estado.vet.nome : "", clinica: "", amostra: "", doacao: "" };
   const ult = doacoesDoAnimal()[0]; if (ult && (k === "tipagem" || k === "fiv")) { estado.exame.doacao = ult.numero; if (ult.data) estado.exame.data = ult.data; }
@@ -4877,6 +4878,8 @@ if (CTX.edicao && CTX.edicao.texto) {
     restaurar(CTX.edicao.texto);
     // laudo com a tipagem e a prova juntas que ficou com o título só da prova: o título passa a dizer as duas
     if (estado.tipo === "compat" && estado.tip && /^prova de compatibilidade$/i.test(String((estado.exame || {}).titulo || "").trim())) estado.exame.titulo = tituloPadrao();
+    // correção de laudo salvo (ou tipagem reaberta para a prova): as fitas da versão anterior já saíram do estoque
+    estado.kitContado = false; estado.kitsAntes = null; try { if (CTX.edicao.regId || CTX.edicao.comProva) estado.kitsAntes = Object.fromEntries(kitsDoLaudo().map((k) => [k, Math.max(1, +((estado.kitFitas || {})[k]) || 1)])); } catch (e) {}
     if (CTX.edicao.regId) { estado.regId = CTX.edicao.regId; estado.rascunhoId = ""; const mud = atualizarDoCadastro(); avisoAbertura = "Laudo salvo reaberto para correção." + (mud.length ? " Atualizei pelo cadastro: " + mud.join(", ") + "." : "") + (/"antigo":true/.test(CTX.edicao.texto.slice(0, 60)) ? (estado.tipo === "idexx" ? " Como ele é de antes da correção de laudos, os gráficos da IDEXX precisam ser lidos de novo do PDF original." : " Como ele é de antes da correção de laudos, as fotos precisam ser anexadas de novo.") : "") + " Ao salvar, ele substitui o anterior."; }
     else { estado.rascunhoId = CTX.edicao.id || ""; estado.regId = ""; avisoAbertura = "Laudo em edição reaberto."; }
     // laudo de tipagem do atendimento reaberto para acrescentar a prova de compatibilidade: vira um laudo só, com as duas
