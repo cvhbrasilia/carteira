@@ -62,7 +62,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261222211110';
+  var VERSAO = '20261222212105';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2034,7 +2034,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222211110">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Orçamento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261222212105">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Orçamento · Erívia</title>
 <style>
@@ -2112,6 +2112,8 @@ const trValor = (x, comTeste) => O.regraTransp ? (x.manual ? +x.valor || 0 : x.i
 // item abonado (Plínio, 19/12/2026): aparece com o valor cheio riscado e não entra no total
 const abDe = (x) => x && +x.abonado > 0 && !(+x.valor) && x.k !== "transporte" ? +x.abonado : 0;
 function abonado() { let t = 0; for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; t += abDe(x); } return Math.round(t * 100) / 100; }
+// com o termo "sem os testes", o teste que a equipe manteve no orçamento continua à vista (o que soma no total sempre aparece)
+const testeFeito = (k) => (O.itens || []).some((x) => x.k === k && x.fixo && !x.removido);
 function total() {
   const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k)); let t = 0;
   for (const x of O.itens) { if (x.removido || x.k === "desconto" || !(x.fixo || M.has(x.k))) continue; if (x.k === "transporte") t += trValor(x, comTeste); else t += +x.valor || 0; }
@@ -2140,7 +2142,7 @@ async function abrir() {
   try { O = await srv("fxOrcVer", K, { abrir: 1, equipe: eq }); } catch (e) { $("#app").innerHTML = '<h1>Orçamento Erívia</h1><div class="cx"><p class="erro">' + esc(e.message || e) + "</p></div>"; return; }
   M = new Set((O.resposta.marcados || O.itens.filter((x) => x.marcado).map((x) => x.k)));
   // tipagem e prova são obrigatórias; só saem pelo caminho do termo de responsabilidade
-  ["tipagem", "prova"].forEach((k) => { if (O.semTestes) M.delete(k); else if (O.itens.some((x) => x.k === k)) M.add(k); });
+  ["tipagem", "prova"].forEach((k) => { if (O.semTestes && !testeFeito(k)) M.delete(k); else if (O.itens.some((x) => x.k === k)) M.add(k); });
   tela = O.resposta.recusadoEm ? "recusado" : O.resposta.pagamento ? "pago" : O.resposta.aceitoEm ? "pagamento" : "orcamento";
   pintar();
 }
@@ -2165,7 +2167,7 @@ function pintarOrcamento() {
   const comTeste = ["tipagem", "prova", "coombs"].some((k) => M.has(k));
   const linha = (x) => {
     if (x.removido) return "";
-    if (["tipagem", "prova"].includes(x.k)) { if (O.semTestes) return ""; x = Object.assign({}, x, { fixo: true }); }
+    if (["tipagem", "prova"].includes(x.k)) { if (O.semTestes && !testeFeito(x.k)) return ""; x = Object.assign({}, x, { fixo: true }); }
     if (x.opcional && !M.has(x.k)) return '<button class="add" data-a="add" data-v="' + x.k + '">+ Adicionar: ' + esc(x.nome) + "</button>";
     let v = +x.valor || 0, nota = "";
     if (x.k === "transporte") { v = trValor(x, comTeste);
@@ -2211,7 +2213,7 @@ const linkTermo = (p) => new URL("termo-testes.html?t=" + O.termo.token + "&p=" 
 function caixaTermo() {
   const T = O.termo || {}, ok = (x) => x ? ' <span class="ok">✓ assinado</span>' : ' <span style="color:var(--tinta2)">aguardando</span>';
   const msgVet = "Olá! O responsável por " + (O.paciente || "o paciente") + " decidiu seguir a transfusão sem os testes pré-transfusionais. Para a Erívia continuar, falta a sua assinatura no termo de responsabilidade, pelo link:\n\n" + (T.token ? linkTermo("vet") : "");
-  return '<div class="aviso verm" style="text-align:left">Orçamento sem a tipagem sanguínea e sem a prova de compatibilidade. Ele só segue depois que o responsável e o médico veterinário assinarem o termo de responsabilidade.<br><br><b>Sem a tipagem antes da transfusão, a tipagem do paciente só poderá ser feita ' + diasTipagem() + " dias depois da transfusão.</b></div>" +
+  return '<div class="aviso verm" style="text-align:left">Orçamento ' + (testeFeito("tipagem") ? "sem a prova de compatibilidade" : testeFeito("prova") ? "sem a tipagem sanguínea" : "sem a tipagem sanguínea e sem a prova de compatibilidade") + '. Ele só segue depois que o responsável e o médico veterinário assinarem o termo de responsabilidade.' + (testeFeito("tipagem") ? "" : '<br><br><b>Sem a tipagem antes da transfusão, a tipagem do paciente só poderá ser feita ' + diasTipagem() + " dias depois da transfusão.</b>") + "</div>" +
     '<div class="termo"><p><b>Responsável</b>' + ok(T.resp) + "</p>" + (T.resp ? "" : '<a class="btn mini" target="_blank" rel="noopener" href="' + esc(T.token ? linkTermo("resp") : "#") + '">Assinar o termo</a>') +
     "<p><b>Médico veterinário</b>" + ok(T.vet) + "</p>" + (T.vet ? "" : '<a class="btn mini sec" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msgVet) + '">Mandar o termo ao médico veterinário</a>') +
     '<p><button class="btn mini sec" data-a="comTestes">Prefiro fazer os testes</button></p></div>';
