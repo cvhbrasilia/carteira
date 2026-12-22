@@ -1942,7 +1942,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261222180258">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261222181417">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3365,7 +3365,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261222180258';
+  var VERSAO = '20261222181417';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -12240,7 +12240,7 @@ async function ldrAbrir(id) {
   if (!E.ldr || !E.ldr.lista.some(x => x.id === id)) { try { E.ldr = await api('ldrListar', E.sessao); } catch (e) { return toast(e.message); } }
   const R = E.ldr, x = R.lista.find(y => y.id === id); if (!x) return toast('Este laudo não está mais na lista de conferência e envio.');
   const arq = (i, t) => i ? '<a class="btn sec2" href="' + esc(CVH_SERVIDOR.arquivo(i)) + '" target="_blank" rel="noopener">' + t + '</a>' : '';
-  const reg = (E.d.laudosReceptor || []).find(r => r.id === x.id), ed = reg && ((reg.dados || {}).edicao || {}).id && pode('laudos');
+  const reg = (E.d.laudosReceptor || []).find(r => r.id === x.id), ed = pode('laudos') && (!reg || !!((reg.dados || {}).edicao || {}).id); // laudo que outra pessoa acabou de salvar ainda não está nos dados deste aparelho: o Corrigir aparece e busca na hora (Plínio, 22/12/2026)
   // prova de compatibilidade com a tipagem do mesmo paciente em outro laudo a enviar: botão para juntar as duas num laudo só
   const jt = x.situacao === 'conferido' && /compatib/i.test(x.titulo || '') && !!ldrParTipagem(R, x);
   const hm = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); };
@@ -20247,7 +20247,10 @@ const ACOES = {
   'hj-tipagem': b => { fecharFolha(); E.laudoTipo = 'tipagem'; E.modulo = 'laudos'; abrirModulo('laudos', b.dataset.id); },
   'laudo-ed-abrir': async b => { b.disabled = true; try { const r = await api('laudoRascunhoAbrir', E.sessao, b.dataset.id), m = (E.rascunhos || []).find(x => x.id === b.dataset.id) || {}; E.laudoEdicao = { id: r.id, texto: r.texto }; if (m.receptor || !animalDe(m.animalId)) { E.laudoReceptor = !!m.receptor; abrirModulo('laudos', null); } else abrirModulo('laudos', m.animalId); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
   'laudo-ed-apagar': async b => { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Apagar mesmo?'; return; } try { await api('laudoRascunhoApagar', E.sessao, b.dataset.id); E.rascunhos = null; pintarRascunhos(E.animal); } catch (e) { toast(e.message, 5000); } },
-  'laudo-corrigir': async b => { const r = (E.d.registros || []).concat(E.d.laudosReceptor || []).find(x => x.id === b.dataset.id); if (!r) return; b.disabled = true; try { const ed = (r.dados || {}).edicao, t = ed && ed.id ? await api('laudoEdicaoLer', E.sessao, ed.id) : { texto: edicaoDeAntigo(r.dados) }; E.laudoEdicao = { regId: r.id, texto: t.texto }; if (!$('#folha').hidden) fecharFolha(); if (r.animalId === 'receptor') { E.laudoReceptor = true; abrirModulo('laudos', null); } else abrirModulo('laudos', r.animalId); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
+  'laudo-corrigir': async b => { const ach = () => (E.d.registros || []).concat(E.d.laudosReceptor || []).find(x => x.id === b.dataset.id); let r = ach();
+    // salvo ou corrigido em outro aparelho depois que este abriu: busca os dados novos antes de abrir a correção
+    { const nv = ((E.ldr || {}).lista || []).find(x => x.id === b.dataset.id); if (!r || (nv && nv.a4 && ((r.dados || {}).a4 || {}).id !== nv.a4)) { b.disabled = true; try { E.d = await api('painelDados', E.sessao); E.u = E.d.usuario; r = ach(); } catch (e) { b.disabled = false; return toast(e.message, 5000); } if (!r) { b.disabled = false; return toast('Laudo não encontrado.', 5000); } } }
+    b.disabled = true; try { const ed = (r.dados || {}).edicao, t = ed && ed.id ? await api('laudoEdicaoLer', E.sessao, ed.id) : { texto: edicaoDeAntigo(r.dados) }; E.laudoEdicao = { regId: r.id, texto: t.texto }; if (!$('#folha').hidden) fecharFolha(); if (r.animalId === 'receptor') { E.laudoReceptor = true; abrirModulo('laudos', null); } else abrirModulo('laudos', r.animalId); } catch (e) { b.disabled = false; toast(e.message, 5000); } },
   'laudo-tecsa': () => { E.laudoVolta = $('#labRec') ? 'inicio' : 'todos'; E.laudoTipo = 'tecsa'; abrirModulo('laudos', null); },
   'lab-todos': () => pintarLaboratorios(true),
   'lab-marcar': async b => { try { for (const id of String(b.dataset.id).split(',').filter(Boolean)) await api('laboratorioMarcar', E.sessao, id, { situacao: b.dataset.v }); pintarLaboratorios(); } catch (e) { toast(e.message, 4000); } },
