@@ -1942,7 +1942,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261223010714">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261223145903">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3363,7 +3363,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261223010714';
+  var VERSAO = '20261223145903';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -6772,6 +6772,38 @@ async function telaNovaSenha(token) {
       try { history.replaceState(null, '', location.pathname); } catch (_) {} toast('Senha nova salva.', 4000); await carregarPainel(); } catch (e) { $('#erro').textContent = e.message; bt.disabled = false; } };
 }
 // Manter conectado só em aparelho pessoal: celular, ou computador marcado pelo administrador como dele. Computador de uso comum nunca guarda a sessão.
+// ── Brother QL (rolo contínuo de 62 mm) pelo celular: a etiqueta vira pontos no comando da impressora e sai pelo computador do consultório, como nas Zebras ──
+// c: canvas deitado (comprimento × 62 mm) a 300 dpi; imprime 696 pontos na largura do rolo, sem os 3 mm de cada ponta que a impressora deixa em branco
+function brotherRaster(c) {
+  const W = c.width, H = c.height, px = c.getContext('2d').getImageData(0, 0, W, H).data, MG = 35, N = W - 2 * MG, y0 = Math.round((H - 696) / 2);
+  const cab = new Array(200).fill(0).concat([0x1b, 0x40, 0x1b, 0x69, 0x61, 1, 0x1b, 0x69, 0x7a, 0xce, 0x0a, 62, 0, N & 255, (N >> 8) & 255, 0, 0, 0, 0, 0x1b, 0x69, 0x4d, 0x40, 0x1b, 0x69, 0x41, 1, 0x1b, 0x69, 0x4b, 8, 0x1b, 0x69, 0x64, MG, 0, 0x4d, 0]);
+  const b = new Uint8Array(cab.length + N * 93 + 1); b.set(cab); let k = cab.length;
+  // girada 90° (o começo da etiqueta sai primeiro): cada linha do raster é uma coluna do desenho
+  for (let l = 0; l < N; l++) { b[k++] = 0x67; b[k++] = 0; b[k++] = 90; const x = MG + l;
+    for (let i = 0; i < 696; i++) { const y = y0 + i, q = (y * W + x) * 4; if (y >= 0 && y < H && px[q + 3] > 127 && px[q] * 0.299 + px[q + 1] * 0.587 + px[q + 2] * 0.114 < 140) { const p = 12 + i; b[k + (p >> 3)] |= 0x80 >> (p & 7); } }
+    k += 90; }
+  b[k] = 0x1a; return b;
+}
+async function brotherImprimir(html, n, rot) {
+  if (!ehCelular()) return false;
+  if (!window.htmlToImage) await carregarScript(LIB_IMG);
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:-10000px;top:0;background:#fff'; box.innerHTML = html; document.body.appendChild(box); let c;
+  try { const el = box.querySelector('.ent'), W = 1417, H = 732, op = { width: 454, height: 234, canvasWidth: W, canvasHeight: H, pixelRatio: 1, backgroundColor: '#ffffff' };
+    await Promise.all([...box.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(ok => { i.onload = i.onerror = ok; })));
+    // no Safari a primeira passada pode sair sem as letras e a logo
+    try { await htmlToImage.toCanvas(el, op); } catch (_) {}
+    c = await htmlToImage.toCanvas(el, op); } finally { box.remove(); }
+  try {
+    const r = await api('estBrotherImprimir', E.sessao, { dados: b64DeBytes(brotherRaster(c)), copias: Math.max(1, n || 1), rotulo: rot || 'Entrega' });
+    toast('Etiqueta enviada para a Brother…', 5000);
+    for (let i = 0; i < 22; i++) { await new Promise(ok => setTimeout(ok, 1500));
+      const s = await api('estZebraSituacao', E.sessao, [r.id]), T = (s.trabalhos || [])[0] || {};
+      if (T.situacao === 'impresso') { toast('Etiqueta entregue à Brother.', 4000); return true; }
+      if (T.situacao === 'erro') throw new Error('A Brother não imprimiu (' + (T.erro || 'erro') + ').');
+      if (i === 5 && !s.ligado) { toast('O computador do consultório não está respondendo. A etiqueta sai quando ele voltar.', 9000); return true; } }
+    toast('A etiqueta ainda não saiu. Confira se o computador do consultório está ligado.', 9000); return true;
+  } catch (e) { toast(e.message + ' Abrindo o PDF.', 7000); return false; }
+}
 const ehCelular = () => /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent) && innerWidth < 1100);
 const aparelhoPessoal = () => { try { return ehCelular() || localStorage.getItem('cvh_pessoal') === '1'; } catch (_) { return ehCelular(); } };
 async function telaLogin() {
@@ -17428,6 +17460,8 @@ const PONTE = {
   baixar: (nome, b64) => entregarArquivo(nome, b64),
   // exames acrescentados aos protocolos do TECSA (código por doador), para o laudo lembrar quando o resultado chegar
   reqTecsaExtras: async () => { const L = await api('reqListar', E.sessao); return (L || []).filter(r => r.lab === 'tecsa').flatMap(r => (r.animais || []).filter(a => String(a.codExame || '').trim()).map(a => ({ data: r.data, numero: a.numero || '', animalId: a.animalId || '', codExame: String(a.codExame).trim() }))); },
+  // etiqueta de 120 × 62 mm na Brother pelo celular (Plínio, 23/12/2026); false = segue pelo caminho de antes
+  brother: (html, n, rot) => brotherImprimir(html, n, rot),
   // imprimir: no computador abre direto a janela de impressão do PDF (sem salvar o arquivo); no celular, a folha de compartilhar (que tem Imprimir)
   // no app Android (versão com a impressão), abre a tela de imprimir do sistema em vez de compartilhar (Plínio, 08/12/2026)
   imprimirPdf: (nome, b64) => { try { if (window.CVHApp && typeof CVHApp.imprimir === 'function') { CVHApp.imprimir(b64, nome); return true; } } catch (_) {} if (ehCelular()) return entregarArquivo(nome, b64);
