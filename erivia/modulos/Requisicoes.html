@@ -882,6 +882,14 @@ function encaixeCito(r) {
   FOLHA_ANT = !P.some((a) => a.impresso === 2);
   try { return encaixeCitoCalc(r, P, N); } finally { FOLHA_ANT = false; }
 }
+// folha já impressa e ainda sem animal novo: a escolha de onde imprimir aparece logo no alto (Plínio, 23/12/2026: "não tem botão nenhum")
+function encaixeCitoVazio(r) {
+  if (ehProt(r) || !r.impressoEm || encaixeCito(r)) return null; const P = jaImpressos(r); if (!P.length) return null;
+  const x = Object.assign({}, P[0]); delete x.impresso; delete x.soEx; delete x.cito; x.incluidoEm = "1";
+  const ec = encaixeCito(Object.assign({}, r, { animais: P.map((a) => a.impresso ? a : Object.assign({}, a, { impresso: true })).concat(x) }));
+  return { cabe: !!(ec && ec.cabe), pagina: ec ? ec.pagina : 1 };
+}
+const semNovoCito = (r) => r.encaixeCito && !encaixeCito(r) && !!encaixeCitoVazio(r);
 function encaixeCitoCalc(r, P, N) {
   const ASS = 72, ORD = ordemReq(P); let y0 = 0, i = 0, pg = 0;
   do { let y = PG.Y; const tt = "Requisição de exames", tam = 20, tb = tuboTitulo(PGX + largura(tt, tam, true) + 12, y, PGX + PGW, tam, 88); y += tb.dy; y += Math.max(tam * 0.86 + 12, tb.h + 4);
@@ -993,6 +1001,7 @@ function telaEditor() {
   const faltam = ehSel(r) ? [] : doacoesDoDia(r.data).filter((d) => !r.animais.some((a) => a.animalId === d.animalId));
   $("#app").innerHTML = `<div class="wrap"><div>
     <div class="topo-ed"><button type="button" class="btn sec mini" data-a="voltar">‹ Requisições</button>${r.id ? `<span class="nota">${r.impressoEm ? "Impressa em " + br(r.impressoEm) + " às " + r.impressoEm.slice(11, 16) : "Salva, ainda não impressa"}</span>` : ""}</div>
+    ${(() => { const v = encaixeCitoVazio(r); if (!v) return ""; if (!v.cabe) r.encaixeCito = false; return `<div class="cx" id="ondeCito"><p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b></p><div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixeCito}" data-a="encaixe-cito" data-v="">Folha nova com todos</button><button type="button" aria-pressed="${!!r.encaixeCito}" data-a="encaixe-cito" data-v="1"${v.cabe ? "" : " disabled"}>Acrescentar na folha já impressa${v.pagina > 1 ? " (folha " + v.pagina + ")" : ""}</button></div>${v.cabe ? (r.encaixeCito ? `<p class="nota">Escreva o animal novo em Animais e toque em Acrescentar. Depois, em Imprimir, sai só ele, embaixo dos que já estão na folha.</p>` : "") : `<p class="nota">A folha já impressa está cheia. Imprima numa folha nova.</p>`}</div>`; })()}
     ${ehSel(r) ? `<div class="cx"><h3>Amostras por data</h3>${blocoBusca()}</div>` : ""}
     <div class="cx"><h3>Requisição</h3><div class="grade">
       <label>Laboratório<select data-c="lab"${/^[a-z0-9]+(-sel)?:/.test(r.origem || "") ? " disabled" : ""}>${labsEscolha().map(([k, v]) => `<option value="${k}"${k === r.lab ? " selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>
@@ -1012,7 +1021,7 @@ function telaEditor() {
         return `<label class="ex"><input type="checkbox" data-ex="${it[0]}"${x ? " checked" : ""}><span>${esc(it[1])}</span></label>${it[2] && x ? `<input class="loc" data-loc="${it[0]}" placeholder="Local da coleta" value="${esc(exParte(x).local)}">` : ""}`; }).join("")}</div></details>`).join("")}
       <label style="margin-top:10px">Observações (outros exames ou recados para o laboratório)<textarea data-c="obs" rows="2" maxlength="600">${esc(r.obs)}</textarea></label>
     </div>`}
-    ${(() => { const ec = encaixeCito(r); if (!ec) { r.encaixeCito = false; return ""; } if (!ec.cabe) r.encaixeCito = false; return `<div class="cx"><p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b> · ${esc(ec.novos.map((a) => a.nome).join(", "))} ${ec.novos.length > 1 ? "foram acrescentados" : "foi acrescentado"} depois da impressão</p><div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixeCito}" data-a="encaixe-cito" data-v="">Folha nova com todos</button><button type="button" aria-pressed="${!!r.encaixeCito}" data-a="encaixe-cito" data-v="1"${ec.cabe ? "" : " disabled"}>Embaixo, na folha já impressa${ec.pagina > 1 ? " (folha " + ec.pagina + ")" : ""}</button></div>${ec.cabe ? (r.encaixeCito ? `<p class="nota">Coloque na impressora a folha já impressa, na mesma posição. Sai só ${ec.novos.length > 1 ? "os animais novos" : "o animal novo"}, embaixo dos que já estão nela.</p>` : "") : `<p class="nota">Não cabe embaixo na folha já impressa. Imprima numa folha nova.</p>`}</div>`; })()}
+    ${(() => { const ec = encaixeCito(r); if (!ec) { if (!encaixeCitoVazio(r)) r.encaixeCito = false; return ""; } if (!ec.cabe) r.encaixeCito = false; return `<div class="cx"><p class="nota" style="margin:0 0 6px"><b>Onde imprimir</b> · ${esc(ec.novos.map((a) => a.nome).join(", "))} ${ec.novos.length > 1 ? "foram acrescentados" : "foi acrescentado"} depois da impressão</p><div class="enc-op" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" aria-pressed="${!r.encaixeCito}" data-a="encaixe-cito" data-v="">Folha nova com todos</button><button type="button" aria-pressed="${!!r.encaixeCito}" data-a="encaixe-cito" data-v="1"${ec.cabe ? "" : " disabled"}>Acrescentar na folha já impressa${ec.pagina > 1 ? " (folha " + ec.pagina + ")" : ""}</button></div>${ec.cabe ? (r.encaixeCito ? `<p class="nota">Coloque na impressora a folha já impressa, na mesma posição. Sai só ${ec.novos.length > 1 ? "os animais novos" : "o animal novo"}, embaixo dos que já estão nela.</p>` : "") : `<p class="nota">Não cabe embaixo na folha já impressa. Imprima numa folha nova.</p>`}</div>`; })()}
     <div class="cx acoes-fim">
       <button type="button" class="btn" data-a="imprimir">${ehProt(r) ? "Imprimir no papel azul" : "Imprimir"}</button>
       ${ehProt(r) ? `<button type="button" class="btn sec" data-a="digital">PDF digital</button>` : `<button type="button" class="btn sec" data-a="a5">Imprimir A5</button><button type="button" class="btn sec" data-a="digital">PDF digital</button>`}
@@ -1049,7 +1058,7 @@ async function salvar(impresso) {
   return s;
 }
 async function baixar(imp, a5) {
-  const r = estado.r, st = $("#st"), erro = validar(r); if (erro) { st.className = "st erro"; st.textContent = erro; return; }
+  const r = estado.r, st = $("#st"), erro = validar(r) || (imp && semNovoCito(r) ? "Acrescente o animal novo em Animais. Para imprimir todos de novo, escolha Folha nova com todos, no alto." : ""); if (erro) { st.className = "st erro"; st.textContent = erro; return; }
   st.className = "st"; st.textContent = "Gerando o PDF…";
   try {
     const prot = ehProt(r);
@@ -1090,7 +1099,8 @@ function ligar() {
     if (a === "txTodos") { const x = TX.find((t) => t.c === b.dataset.v); if (!x) return; const caes = r.animais.filter((an) => !ehGato(an.especie)), on = !caes.every((an) => txTem(an, x.c)); caes.forEach((an) => txPoe(an, x, on)); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "soex") { const an = r.animais[+b.dataset.i]; if (!an) return; if (soEx(an)) delete an.soEx; else an.soEx = []; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "cset") { const an = r.animais[+b.dataset.i]; if (!an) return; const c = an.cito = an.cito || {}, f = b.dataset.cf, v = b.dataset.v; c[f] = c[f] === v ? "" : v; marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
-    if (a === "encaixe-cito") { r.encaixeCito = !!b.dataset.v; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
+    if (a === "encaixe-cito") { r.encaixeCito = !!b.dataset.v; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc);
+      if (semNovoCito(r)) { const c = $("#addAn"); if (c) { c.scrollIntoView({ block: "center" }); c.focus({ preventScroll: true }); } } return; }
     if (a === "encaixe") { r.encaixe = b.dataset.v; r.juntar = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "prioridade") { const P = prioL(r), n = b.dataset.v; r.prioridade = (P.includes(n) ? P.filter((x) => x !== n) : P.concat([n])).join(","); marcarSujo(true); const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
     if (a === "juntar") { r.juntar = b.dataset.v; r.encaixe = ""; const sc = window.scrollY; telaEditor(); window.scrollTo(0, sc); return; }
