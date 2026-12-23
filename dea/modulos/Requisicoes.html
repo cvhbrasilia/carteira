@@ -542,7 +542,7 @@ function campos(x, y, max, pares, tam) {
 // exames dentro do quadro de cada animal, um na frente do outro (Plínio, 23/12/2026); o alto da folha ficou só com quem pede
 // FOLHA_ANT: medidas da folha impressa antes desta mudança, só para acrescentar animal embaixo do que já está no papel
 let FOLHA_ANT = false;
-// a.justo: cartão mais baixo (exames na linha do rótulo), só quando os animais novos não cabem na folha já impressa do jeito normal
+// a.justo: cartão mais baixo, com os exames na linha do rótulo, para caber sempre 4 por folha (Plínio, 23/12/2026); sem ele, a medida das folhas impressas antes
 function enfileirar(nomes, tam, max, recuo) {
   const sep = "   •   ", L = []; let cur = ""; const mx = () => max - (L.length ? 0 : recuo || 0);
   nomes.forEach((n) => { const t = cur ? cur + sep + n : n; if (largura(t, tam, true) <= mx()) { cur = t; return; }
@@ -893,9 +893,7 @@ function encaixeCito(r) {
   // exame marcado na lista depois da impressão não está no papel: vale só para os animais novos, que saem em vermelho (Plínio, 23/12/2026)
   const base = examesDaFolha(r, P), dif = r.exames.length && r.exames.slice().sort().join() !== base.slice().sort().join();
   const NV = dif ? N.map((a) => soEx(a) ? a : Object.assign({}, a, { soEx: r.exames.slice() })) : N;
-  const R0 = Object.assign({}, r, { exames: base }); let ec = encaixeCitoCalc(R0, P, NV), justo = false;
-  if (!ec.cabe) { const e2 = encaixeCitoCalc(R0, P, NV.map((a) => Object.assign({}, a, { justo: 1 }))); if (e2.cabe) { ec = e2; justo = true; } }
-  ec.justo = justo; return Object.assign(ec, { novos: N, soNovos: dif ? r.exames.slice() : null, base });
+  const ec = encaixeCitoCalc(Object.assign({}, r, { exames: base }), P, NV.map((a) => Object.assign({}, a, { justo: 1 }))); return Object.assign(ec, { novos: N, soNovos: dif ? r.exames.slice() : null, base });
 }
 // exames que estão no papel: guardados na impressão (exFolha); nas de antes, os da requisição salva
 function examesDaFolha(r, P) {
@@ -926,7 +924,7 @@ function paginasReq(r, imprimir) {
   if (ehProt(r)) return paginasTecsa(r, imprimir);
   // embaixo dos já impressos: só os cartões novos, sem cabeçalho nem assinatura, na posição da folha já impressa
   if (r.encaixeCito) { const ec = encaixeCito(r); if (ec && ec.cabe) return [ec.els]; }
-  if (r.animais.some((a) => a.justo)) r = Object.assign({}, r, { animais: r.animais.map((a) => { const b = Object.assign({}, a); delete b.justo; return b; }) });
+  r = Object.assign({}, r, { animais: r.animais.map((a) => Object.assign({}, a, { justo: 1 })) });
   const pags = [], ASS = 72;
   let i = 0;
   if (!r.animais.length) r = Object.assign({}, r, { animais: [] });
@@ -939,8 +937,8 @@ function paginasReq(r, imprimir) {
     el.push(T(PGX, y + 8, "ANIMAIS" + (n ? " (" + n + ")" : ""), 8, { b: true, c: COR.VERMELHO })); y += 14;
     // cartões de altura variável (com a citologia ficam maiores): entram enquanto couberem; o primeiro da folha entra sempre
     // animais com exames só deles vão para o fim, separados por uma faixa vermelha
-    for (let k = 0; i < n; k++, i++) { const a = ORD[i], sep = soEx(a) && (!i || !soEx(ORD[i - 1])) ? 30 : 0, c = cardAnimal(a, i, y + sep, r); if (k && y + sep + c.h > PG.YMAX - ASS) break;
-      if (sep) { const l1 = E.lin(PGX, y + 12, PGX + PGW, y + 12, { s: COR.VERMELHO, lw: 1.2, d: [4, 3] }), t1 = T(PGX + PGW / 2, y + 16, "  EXAMES DIFERENTES · FAZER SÓ O QUE ESTÁ INDICADO NO ANIMAL  ", 8.5, { b: true, c: COR.VERMELHO, a: "m" }), fd = E.ret(PGX + PGW / 2 - 175, y + 5, 350, 15, { f: "#FFFFFF" });
+    for (let k = 0; i < n; k++, i++) { const a = ORD[i], sep = soEx(a) && (!i || !soEx(ORD[i - 1])) ? 22 : 0, c = cardAnimal(a, i, y + sep, r); if (k && y + sep + c.h > PG.YMAX - ASS) break;
+      if (sep) { const l1 = E.lin(PGX, y + 8, PGX + PGW, y + 8, { s: COR.VERMELHO, lw: 1.2, d: [4, 3] }), t1 = T(PGX + PGW / 2, y + 12, "  EXAMES DIFERENTES · FAZER SÓ O QUE ESTÁ INDICADO NO ANIMAL  ", 8.5, { b: true, c: COR.VERMELHO, a: "m" }), fd = E.ret(PGX + PGW / 2 - 175, y + 3, 350, 13, { f: "#FFFFFF" });
         [l1, t1].forEach((o) => o.cor = 1); el.push(l1, fd, t1); }
       el.push(...c.el); y += sep + c.h + CARD_G; }
     if (!n) { el.push(E.selo(PGX, y, PGW, CARD_H, { s: COR.LINHA, lw: 0.8, r: 7 })); el.push(T(PGX + PGW / 2, y + CARD_H / 2 + 4, "Nenhum animal nesta requisição", 10, { c: COR.MARROM2, a: "m" })); }
@@ -1093,8 +1091,8 @@ async function baixar(imp, a5) {
     const nome = (prot ? "Protocolo " : "Requisição ") + LABS[r.lab].nome + " " + br(r.data).replace(/\//g, "-") + (a5 ? " A5" : imp && !prot ? " impressão" : "") + ".pdf";
     // marca quem saiu nesta impressão (para acrescentar embaixo depois)
     if (imp && !prot) { const ec = r.encaixeCito ? encaixeCito(r) : null, P0 = jaImpressos(r); const emb = ec && ec.cabe;
-      if (emb) { P0.forEach((a) => { if (!a.impresso) a.impresso = true; a.exFolha = ec.base; }); ec.novos.forEach((a) => { a.impresso = 2; a.exFolha = ec.base; if (ec.justo) a.justo = 1; if (ec.soNovos && !soEx(a)) a.soEx = ec.soNovos.slice(); }); r.exames = ec.base.slice(); }
-      else r.animais.forEach((a) => { a.impresso = 2; a.exFolha = r.exames.slice(); delete a.justo; });
+      if (emb) { P0.forEach((a) => { if (!a.impresso) a.impresso = true; a.exFolha = ec.base; }); ec.novos.forEach((a) => { a.impresso = 2; a.exFolha = ec.base; a.justo = 1; if (ec.soNovos && !soEx(a)) a.soEx = ec.soNovos.slice(); }); r.exames = ec.base.slice(); }
+      else r.animais.forEach((a) => { a.impresso = 2; a.exFolha = r.exames.slice(); a.justo = 1; });
       r.encaixeCito = false; }
     await salvar(imp);
     if (imp) { try { await ponte("imprimirPdf", nome, b64De(bytes)); } catch (_) { await ponte("baixar", nome, b64De(bytes)); } } else await ponte("baixar", nome, b64De(bytes));
