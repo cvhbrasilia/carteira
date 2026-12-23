@@ -1985,7 +1985,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261223173220">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261223174345">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3407,7 +3407,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261223173220';
+  var VERSAO = '20261223174345';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -6847,6 +6847,56 @@ async function brotherImprimir(html, n, rot) {
       if (i === 5 && !s.ligado) { toast('O computador do consultório não está respondendo. A etiqueta sai quando ele voltar.', 9000); return true; } }
     toast('A etiqueta ainda não saiu. Confira se o computador do consultório está ligado.', 9000); return true;
   } catch (e) { toast(e.message + ' Abrindo o PDF.', 7000); return false; }
+}
+// caminho de sempre: app Android, folha de compartilhar do celular ou janela de imprimir do computador
+function PONTE_IMPRIMIR(nome, b64) { try { if (window.CVHApp && typeof CVHApp.imprimir === 'function') { CVHApp.imprimir(b64, nome); return true; } } catch (_) {} if (ehCelular()) return entregarArquivo(nome, b64);
+    const url = URL.createObjectURL(new Blob([bytesDeB64(b64)], { type: 'application/pdf' })), f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0'; f.src = url; document.body.appendChild(f);
+    f.onload = () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (_) { window.open(url, '_blank'); } }, 400);
+    setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 300000); return true; }
+// ── folhas A4 e A5 (laudo, requisição, termo) na HP pelo computador do consultório, de qualquer lugar (Plínio, 23/12/2026) ──
+// tamanho da folha pelo próprio PDF: só A4 e A5 inteiros entram (etiqueta e página contínua de celular seguem o caminho de antes)
+function pdfDeFolha(u8) { const t = new TextDecoder('latin1').decode(u8), M = [...t.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/g)]; return M.length > 0 && M.every(m => (Math.abs(m[1] - 595) < 3 && Math.abs(m[2] - 842) < 3) || (Math.abs(m[1] - 420) < 3 && Math.abs(m[2] - 595) < 3)) ? (M[0][1] < 500 ? 'A5' : 'A4') : ''; }
+// fonte: bytes do PDF ou função que monta (a folha abre na hora e o PDF é montado ao imprimir); outra: o caminho de antes
+async function imprimirFolha(nome, fonte, outra, papel) {
+  let imp = null; try { imp = await api('estFolhaImpressora', E.sessao); } catch (_) { imp = null; }
+  if (!imp || !imp.nome) return outra ? outra() : toast('A impressora não aparece no computador do consultório.', 6000);
+  const pap = papel || (typeof fonte === 'function' ? 'A4' : pdfDeFolha(fonte)) || 'A4', X = { n: 1, cor: true }, maq = imp.hp ? 'HP' : 'impressora';
+  return new Promise(res => { abrirFolha('Imprimir na ' + maq + ' do consultório', '<div id="hpCx"><p><b>' + esc(nome.replace(/\.pdf$/i, '')) + '</b></p><p class="nota">Confira se a bandeja está com o papel certo, em ' + pap + '.</p>' + (imp.ligado ? '' : '<p class="nota" style="color:#B43E49"><b>O computador do consultório não está respondendo.</b> A folha sai se ele voltar em até 30 minutos.</p>') +
+    '<div class="campo"><label>Cópias</label><div class="fx-bts" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:center"><button type="button" class="btn sec2" data-hp="-">−</button><b id="hpN" style="text-align:center;font-size:20px">1</b><button type="button" class="btn sec2" data-hp="+">+</button></div></div>' +
+    '<div class="campo"><label>Cor</label><div class="fx-bts"><button type="button" class="btn" data-hp="cor">Colorida</button><button type="button" class="btn sec2" data-hp="pb">Preto e branco</button></div></div>' +
+    '<div class="fx-bts" style="margin-top:14px;grid-template-columns:' + (outra ? 'repeat(2,minmax(0,1fr))' : '1fr') + '">' + (outra ? '<button type="button" class="btn sec2" data-hp="outra">Outra impressora</button>' : '') + '<button type="button" class="btn" data-hp="ok">Imprimir</button></div><p class="nota" id="hpSt" aria-live="polite"></p></div>', () => {
+    const cx = document.getElementById('hpCx'), q = t => cx.querySelector(t), st = t => { q('#hpSt').textContent = t; };
+    cx.addEventListener('click', async ev => { const b = ev.target.closest('[data-hp]'); if (!b || b.disabled) return; const v = b.dataset.hp;
+      if (v === '-' || v === '+') { X.n = Math.max(1, Math.min(20, X.n + (v === '+' ? 1 : -1))); q('#hpN').textContent = X.n; return; }
+      if (v === 'cor' || v === 'pb') { X.cor = v === 'cor'; q('[data-hp=cor]').className = 'btn' + (X.cor ? '' : ' sec2'); q('[data-hp=pb]').className = 'btn' + (X.cor ? ' sec2' : ''); return; }
+      if (v === 'outra') { fecharFolha(); return res(outra()); }
+      if (v !== 'ok') return; b.disabled = true; st('Enviando…');
+      try {
+        const u8 = typeof fonte === 'function' ? await fonte() : fonte, r = await api('estFolhaImprimir', E.sessao, { dados: b64DeBytes(u8), copias: X.n, cor: X.cor, rotulo: nome });
+        st('Na fila da ' + maq + '…'); res(true);
+        for (let i = 0; i < 40; i++) { await new Promise(ok => setTimeout(ok, 1500)); const s = await api('estZebraSituacao', E.sessao, [r.id]).catch(() => null), T = ((s || {}).trabalhos || [])[0] || {};
+          if (T.situacao === 'impresso') { const d = T.erro === 'desligada'; if (cx.isConnected) fecharFolha(); toast(d ? 'A ' + maq + ' aparece desligada. A folha sai quando ela ligar.' : 'Folha entregue à ' + maq + '.', d ? 9000 : 5000); return; }
+          if (T.situacao === 'erro') throw new Error('A ' + maq + ' não imprimiu (' + (T.erro || 'erro') + ').'); }
+        toast('A folha ainda não saiu. Confira se o computador do consultório está ligado.', 9000); st('A folha ainda está na fila. Ela sai se o computador voltar em até 30 minutos.');
+      } catch (e) { toast(e.message, 8000); st(e.message); b.disabled = false; } }); }); });
+}
+// onde a impressão pela HP é oferecida: celular e computador marcado como pessoal (no computador de uso comum continua a janela de imprimir)
+const podeHp = u8 => (ehCelular() || aparelhoPessoal()) && !!pdfDeFolha(u8);
+// PDF digital guardado (laudo): sai sem o timbrado, porque o papel do CVH já vem timbrado
+async function pdfSemTimbrado(u8) {
+  if (!window.PDFLib) await carregarScript(LIB_PDF); const N = PDFLib.PDFName.of, d = await PDFLib.PDFDocument.load(u8, { updateMetadata: false }); let tirou = 0;
+  const vazio = d.context.register(d.context.stream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1] }));
+  d.getPages().forEach(p => { const R = p.node.Resources(), X = R && R.lookupMaybe(N('XObject'), PDFLib.PDFDict); if (X && X.has(N('Tim'))) { X.set(N('Tim'), vazio); tirou++; } });
+  return tirou ? d.save({ useObjectStreams: false }) : null;
+}
+// documento montado na tela (termo de entrega, requisição): refeito sem o timbrado
+async function htmlParaFolha(html, titulo) {
+  if (!window.htmlToImage) await carregarScript(LIB_IMG); if (!window.PDFLib) await carregarScript(LIB_PDF);
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-30000px;top:0'; box.innerHTML = '<style>.req-pdf.sem-tb{background-image:none!important}</style>' + html; document.body.appendChild(box);
+  try { box.querySelectorAll('.req-pdf').forEach(x => x.classList.add('sem-tb'));
+    if (document.fonts) await document.fonts.ready; await Promise.all([...box.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+    return await docPdfBytes(box, titulo); } finally { box.remove(); }
 }
 const ehCelular = () => /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent) && innerWidth < 1100);
 const aparelhoPessoal = () => { try { return ehCelular() || localStorage.getItem('cvh_pessoal') === '1'; } catch (_) { return ehCelular(); } };
@@ -14088,13 +14138,15 @@ function fxEntregaCard(a, rm) {
   const envTxt = (ultEnv ? 'Link enviado ' + quando(ultEnv.em) + (ultEnv.por ? ' por ' + ultEnv.por : '') + (ultEnv.via === 'whatsapp' ? ' (WhatsApp' + (ultEnv.para ? ', ' + String(ultEnv.para).replace(/\D/g, '').replace(/^(\d\d)(\d{4,5})(\d{4})$/, '($1) $2-$3') : '') + ')' : ' (mensagem copiada)') : '') +
     (ultAb ? (ultEnv ? '. ' : '') + 'Link aberto ' + (ABe.length > 1 ? ABe.length + ' vezes, a última ' : '') + quando(ultAb.em) + (ultAb.ip ? ' pelo IP ' + ultAb.ip : '') + ', não assinado' : '');
   // atendimento encerrado sem o termo assinado: ainda dá para mandar o link (Plínio, 14/12/2026)
-  if (a.etapa === 'concluido' && en.token) { const msgC = fxEntregaMsg(a, en.token); return '<section class="cartao fx-c ok"><h3>Termo de entrega</h3><div class="fx-cads ok"><div><b>Não assinado</b><small>' + esc(envTxt || 'Quem recebeu a bolsa não confirmou pelo link.') + '</small></div></div><div class="fx-bts" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec2" data-acao="fx-entrega-copiar" data-v="' + esc(msgC) + '">Copiar a mensagem</button><a class="btn" target="_blank" rel="noopener" data-acao="fx-entrega-enviado" href="https://wa.me/?text=' + encodeURIComponent(msgC) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-entrega-ver">Ver o termo</button></div></section>'; }
+  if (a.etapa === 'concluido' && en.token) { const msgC = fxEntregaMsg(a, en.token); return '<section class="cartao fx-c ok"><h3>Termo de entrega</h3><div class="fx-cads ok"><div><b>Não assinado</b><small>' + esc(envTxt || 'Quem recebeu a bolsa não confirmou pelo link.') + '</small></div></div><div class="fx-bts" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec2" data-acao="fx-entrega-copiar" data-v="' + esc(msgC) + '">Copiar a mensagem</button><a class="btn" target="_blank" rel="noopener" data-acao="fx-entrega-enviado" href="https://wa.me/?text=' + encodeURIComponent(msgC) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-entrega-ver">Ver o termo</button></div><div class="fx-bts" style="grid-template-columns:1fr;margin-top:8px"><button class="btn sec2" data-acao="fx-entrega-papel">Imprimir o termo</button></div></section>'; }
   if (!en.token) { if (!(E.fxEntTk || {})[a.id]) { (E.fxEntTk = E.fxEntTk || {})[a.id] = 1; api('fxEntregaLink', E.sessao, a.id).then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => {}); } return '<section class="cartao fx-c"><h3>Termo de entrega</h3><p class="nota">Preparando o link do termo…</p></section>'; }
   const msg = fxEntregaMsg(a, en.token);
   return '<section class="cartao fx-c"><h3>Termo de entrega</h3><p class="nota">Mande o link para quem recebe a bolsa. Ela confere e toca em <b>Recebido</b>, que vale como assinatura eletrônica. O termo volta para a OS sozinho.</p>' + (envTxt ? '<p class="nota" style="margin-top:-4px">' + esc(envTxt) + '.</p>' : '') +
-    '<div class="fx-bts" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec2" data-acao="fx-entrega-copiar" data-v="' + esc(msg) + '">Copiar a mensagem</button><a class="btn" target="_blank" rel="noopener" data-acao="fx-entrega-enviado" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-entrega-ver">Ver o termo</button></div></section>';
+    '<div class="fx-bts" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec2" data-acao="fx-entrega-copiar" data-v="' + esc(msg) + '">Copiar a mensagem</button><a class="btn" target="_blank" rel="noopener" data-acao="fx-entrega-enviado" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a><button class="btn sec2" data-acao="fx-entrega-ver">Ver o termo</button></div><div class="fx-bts" style="grid-template-columns:1fr;margin-top:8px"><button class="btn sec2" data-acao="fx-entrega-papel">Imprimir o termo</button></div></section>';
 }
 // PDF do termo recebido guardado na OS (A4, com o timbrado) e a via impressa da DEA+
+// via de papel do termo: já assinado pelo link sai com a assinatura eletrônica; sem assinatura, com as linhas para assinar à mão
+const fxEntregaImpHtml = doc => CVH_TERMO_ENTREGA.html(doc, { banco: entregaBanco(), impresso: !(doc.recebido || {}).em });
 async function fxEntregaPdf(a, impresso) {
   const doc = await api('fxEntregaDoc', E.sessao, a.id), html = CVH_TERMO_ENTREGA.html(doc, { banco: entregaBanco(), impresso: !!impresso });
   await fxDocPdfGuardar(a, html, 'Termo de entrega ' + (a.paciente || doc.animal.nome || ''), 'entrega', { pdfDe: (doc.recebido || {}).em || (impresso ? 'impresso' : doc.naoAssinado ? 'nao' : ''), pdfV: 8 });
@@ -14111,14 +14163,17 @@ async function fxVerArquivo(id, nome, op) {
   if (ehEnt && (!E.fxEntDoc || E.fxEntDoc.atendimento !== aR.id)) { try { E.fxEntDoc = await api('fxEntregaDoc', E.sessao, aR.id); } catch (_) { E.fxEntDoc = null; } }
   const celHtml = () => ehEnt ? CVH_TERMO_ENTREGA.html(E.fxEntDoc, { cel: true, banco: entregaBanco() }) : ehReq ? fxReqHtml(aR, true) : fxTermoHtml(aR, true);
   // requisição: ver em A4 ou no modo celular (página única contínua); Baixar leva o que está na tela
-  ov.innerHTML = '<div class="fx-visor-t"><b>' + esc(nome || 'Arquivo') + '</b>' + (duas ? '<button type="button" class="mini" data-x="ver-a4">A4</button><button type="button" class="mini on" data-x="ver-cel">Celular</button>' : '') + (op && op.corrigir ? '<button type="button" class="mini" data-x="corrigir">Corrigir o laudo</button>' : '') + (ehEnt && enR.token && !enR.recebido ? '<button type="button" class="mini" data-x="enviar">Enviar</button>' : '') + '<button type="button" class="mini" data-x="baixar">Baixar</button><button type="button" class="mini" data-x="fechar">Fechar</button></div><div class="fx-visor-c"><p class="nota">Abrindo…</p></div>' + (duas ? '<div class="fx-visor-c fx-visor-cel"></div>' : '');
-  document.body.appendChild(ov); const out = ov.querySelector('.fx-visor-c'), cel = ov.querySelector('.fx-visor-cel'); let blob = null, modo = 'a4'; visorZoom(out); if (cel) { cel.style.overflowX = 'hidden'; cel.style.touchAction = 'pan-y'; } // versão para celular: já cabe na tela, sem zoom e sem andar para os lados (Plínio, 10/12/2026)
+  ov.innerHTML = '<div class="fx-visor-t"><b>' + esc(nome || 'Arquivo') + '</b>' + (duas ? '<button type="button" class="mini" data-x="ver-a4">A4</button><button type="button" class="mini on" data-x="ver-cel">Celular</button>' : '') + (op && op.corrigir ? '<button type="button" class="mini" data-x="corrigir">Corrigir o laudo</button>' : '') + (ehEnt && enR.token && !enR.recebido ? '<button type="button" class="mini" data-x="enviar">Enviar</button>' : '') + '<button type="button" class="mini" data-x="hp"' + (duas ? '' : ' hidden') + '>Imprimir</button><button type="button" class="mini" data-x="baixar">Baixar</button><button type="button" class="mini" data-x="fechar">Fechar</button></div><div class="fx-visor-c"><p class="nota">Abrindo…</p></div>' + (duas ? '<div class="fx-visor-c fx-visor-cel"></div>' : '');
+  document.body.appendChild(ov); const out = ov.querySelector('.fx-visor-c'), cel = ov.querySelector('.fx-visor-cel'); let blob = null, modo = 'a4', semTb = null; visorZoom(out); if (cel) { cel.style.overflowX = 'hidden'; cel.style.touchAction = 'pan-y'; } // versão para celular: já cabe na tela, sem zoom e sem andar para os lados (Plínio, 10/12/2026)
   const pintaCel = () => { if (cel.firstChild) return; cel.innerHTML = '<div style="margin:0 auto;width:430px;box-shadow:0 2px 12px rgba(0,0,0,.15)">' + celHtml() + '</div>'; const k = Math.min(1, ((cel.clientWidth || innerWidth) - 16) / 430); if (k < 1) cel.firstChild.style.zoom = k.toFixed(3); };
   if (duas) { modo = 'cel'; out.hidden = true; pintaCel(); }
   ov.addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (!x) return; if (x.dataset.x === 'fechar') return ov.remove(); if (x.dataset.x === 'corrigir') { ov.remove(); return op.corrigir(); } if (x.dataset.x === 'enviar') { window.open('https://wa.me/?text=' + encodeURIComponent(fxEntregaMsg(aR, enR.token)), '_blank'); api('fxEntregaEnviado', E.sessao, aR.id, 'whatsapp').catch(() => {}); return; }
     if (x.dataset.x === 'ver-a4' || x.dataset.x === 'ver-cel') { modo = x.dataset.x === 'ver-cel' ? 'cel' : 'a4'; ov.querySelectorAll('[data-x^="ver-"]').forEach(y => y.classList.toggle('on', y === x)); out.hidden = modo === 'cel'; cel.hidden = modo !== 'cel';
       if (modo === 'cel') pintaCel();
       return; }
+    // imprimir em papel timbrado: sempre o A4 sem o timbrado (termo e requisição refeitos; laudo guardado sem a imagem do fundo)
+    if (x.dataset.x === 'hp') { const tit = nome || 'Documento', sem = async () => ehEnt ? htmlParaFolha(fxEntregaImpHtml(E.fxEntDoc), tit) : ehReq ? htmlParaFolha(fxReqHtml(aR), tit) : ehTermo ? htmlParaFolha(fxTermoHtml(aR), tit) : semTb;
+      return imprimirFolha(tit, sem, async () => { const u8 = await sem(); return PONTE_IMPRIMIR(tit + ' impressão.pdf', b64DeBytes(u8)); }, 'A4').catch(er => toast(er.message, 7000)); }
     if (x.dataset.x === 'baixar' && modo === 'cel') { x.disabled = true; return fxReqCelBaixar(aR, ehEnt ? celHtml() : ehTermo ? fxTermoHtml(aR, true) : null, ehEnt ? 'Termo de entrega' : ehTermo ? 'Termo de responsabilidade' : null).catch(er => toast('Não consegui gerar a versão para celular: ' + er.message, 7000)).finally(() => { x.disabled = false; }); }
     if (x.dataset.x === 'baixar' && blob) { const ext = /pdf/.test(blob.type) ? '.pdf' : ''; blob.arrayBuffer().then(b => entregarDados((nome || 'arquivo') + (ext && !/\.pdf$/i.test(nome || '') ? ext : ''), new Uint8Array(b), blob.type || 'application/pdf')).catch(er => toast(er.message, 6000)); } });
   try {
@@ -14126,6 +14181,7 @@ async function fxVerArquivo(id, nome, op) {
     if (id && typeof id === 'object' && typeof id.arrayBuffer === 'function') blob = id; else { const res = await fetch(urlFoto(id)); if (!res.ok) throw new Error('Não consegui abrir o arquivo.'); blob = await res.blob(); }
     const u8 = new Uint8Array(await blob.arrayBuffer()), pdf = u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46;
     if (!pdf) { out.innerHTML = '<img alt="" src="' + URL.createObjectURL(blob) + '">'; return; }
+    if (!duas && /\/Tim \d+ 0 R/.test(new TextDecoder('latin1').decode(u8))) pdfSemTimbrado(u8).then(b => { semTb = b; if (b) ov.querySelector('[data-x=hp]').hidden = false; }).catch(() => {});
     // sem o leitor de PDF (internet lenta): o próprio navegador mostra o PDF aqui dentro
     const noNavegador = () => { out.innerHTML = '<iframe title="' + esc(nome || 'PDF') + '" src="' + URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })) + '" style="width:100%;height:100%;min-height:70vh;border:0;background:#fff"></iframe>'; };
     try { if (!window.pdfjsLib) await carregarScript(LIB_PDFJS); } catch (_) { return noNavegador(); }
@@ -17522,18 +17578,15 @@ const PONTE = {
     return pr;
   },
   cep: c => api('apiCep', c),
-  baixar: (nome, b64) => entregarArquivo(nome, b64),
+  // a versão de impressão (sem timbrado) dos laudos, receitas e cartão oferece a HP do consultório
+  baixar: (nome, b64) => { if (/impressão\)?\.pdf$| A5\.pdf$/i.test(nome)) { const u8 = bytesDeB64(b64); if (podeHp(u8)) return imprimirFolha(nome, u8, () => entregarArquivo(nome, b64)); } return entregarArquivo(nome, b64); },
   // exames acrescentados aos protocolos do TECSA (código por doador), para o laudo lembrar quando o resultado chegar
   reqTecsaExtras: async () => { const L = await api('reqListar', E.sessao); return (L || []).filter(r => r.lab === 'tecsa').flatMap(r => (r.animais || []).filter(a => String(a.codExame || '').trim()).map(a => ({ data: r.data, numero: a.numero || '', animalId: a.animalId || '', codExame: String(a.codExame).trim() }))); },
   // etiqueta de 120 × 62 mm na Brother pelo celular (Plínio, 23/12/2026); false = segue pelo caminho de antes
   brother: (html, n, rot) => brotherImprimir(html, n, rot),
   // imprimir: no computador abre direto a janela de impressão do PDF (sem salvar o arquivo); no celular, a folha de compartilhar (que tem Imprimir)
   // no app Android (versão com a impressão), abre a tela de imprimir do sistema em vez de compartilhar (Plínio, 08/12/2026)
-  imprimirPdf: (nome, b64) => { try { if (window.CVHApp && typeof CVHApp.imprimir === 'function') { CVHApp.imprimir(b64, nome); return true; } } catch (_) {} if (ehCelular()) return entregarArquivo(nome, b64);
-    const url = URL.createObjectURL(new Blob([bytesDeB64(b64)], { type: 'application/pdf' })), f = document.createElement('iframe');
-    f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0'; f.src = url; document.body.appendChild(f);
-    f.onload = () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (_) { window.open(url, '_blank'); } }, 400);
-    setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 300000); return true; },
+  imprimirPdf: (nome, b64) => { const u8 = bytesDeB64(b64); return podeHp(u8) ? imprimirFolha(nome, u8, () => PONTE_IMPRIMIR(nome, b64)) : PONTE_IMPRIMIR(nome, b64); },
   baixarAntigo: (nome, b64) => { const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([bytesDeB64(b64)], { type: /\.csv$/i.test(nome) ? 'text/csv;charset=utf-8' : /\.png$/i.test(nome) ? 'image/png' : 'application/pdf' })); l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 30000); return true; },
   voltarReceitas: () => { E.modSujo = false; sairModulo(); return true; },
   voltarLaudos: () => { E.modSujo = false; sairModulo(); return true; },
@@ -19475,6 +19528,9 @@ const ACOES = {
   'fx-copiar': async b => toast(await copiar(b.dataset.v) ? 'Copiado.' : 'Não consegui copiar.'),
   'fx-entrega-enviado': () => { const a = (E.fxR || {}).a; if (a) api('fxEntregaEnviado', E.sessao, a.id, 'whatsapp').then(() => { if (E.fxAt === a.id && E.modulo === 'fx') setTimeout(() => telaFx(a.id), 800); }).catch(() => {}); },
   'fx-entrega-copiar': b => { ACOES['fx-copiar'](b); const a = (E.fxR || {}).a; if (a) api('fxEntregaEnviado', E.sessao, a.id, 'copiada').then(() => { if (E.fxAt === a.id && E.modulo === 'fx') telaFx(a.id); }).catch(() => {}); },
+  'fx-entrega-papel': async b => { const a = (E.fxR || {}).a; if (!a) return; b.disabled = true;
+    try { const doc = await api('fxEntregaDoc', E.sessao, a.id), tit = 'Termo de entrega ' + (a.paciente || ''), pdf = () => htmlParaFolha(fxEntregaImpHtml(doc), tit);
+      await imprimirFolha(tit, pdf, async () => PONTE_IMPRIMIR(tit + ' impressão.pdf', b64DeBytes(await pdf())), 'A4'); } catch (e) { toast(e.message, 6000); } finally { b.disabled = false; } },
   'fx-entrega-ver': async b => { const a = (E.fxR || {}).a; if (!a) return; b.disabled = true;
     try { const en = (a.dados || {}).entrega || {}; E.fxEntDoc = await api('fxEntregaDoc', E.sessao, a.id);
       if (en.pdf) return fxVerArquivo(en.pdf, 'Termo de entrega');
