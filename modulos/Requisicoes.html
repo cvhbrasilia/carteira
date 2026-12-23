@@ -532,8 +532,31 @@ function campos(x, y, max, pares, tam) {
   }
   return E.txt(x, y, segs);
 }
-// topo da folha: quem pede (à esquerda) e os exames (à direita), lado a lado para sobrar espaço para os animais
+// exames dentro do quadro de cada animal, um na frente do outro (Plínio, 23/12/2026); o alto da folha ficou só com quem pede
+// FOLHA_ANT: medidas da folha impressa antes desta mudança, só para acrescentar animal embaixo do que já está no papel
+let FOLHA_ANT = false;
+function enfileirar(nomes, tam, max) {
+  const sep = "   •   ", L = []; let cur = "";
+  nomes.forEach((n) => { const t = cur ? cur + sep + n : n; if (largura(t, tam, true) <= max) { cur = t; return; }
+    if (cur) L.push(cur); const q = quebrar(n, tam, true, max); cur = q.pop(); L.push(...q); });
+  if (cur) L.push(cur); return L;
+}
 function blocoTopo(r, y) {
+  if (FOLHA_ANT) return blocoTopoAnt(r, y);
+  const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, el = [], tam = 9, x1 = PGX + 11, fim = PGX + PGW - 11;
+  const lp = (rot, val, b) => largura(rot + "  ", tam * 0.82, true) + largura(val, tam, b), CLI = "CVH - Centro Veterinário de Hemoterapia", labN = LABS[r.lab].completo;
+  const x2 = x1 + Math.max(lp("LABORATÓRIO", labN, true), lp("CLÍNICA", CLI)) + 20, w2 = fim - x2, w1 = x2 - x1 - 8;
+  const crmv = v.crmv || "", junto = [v.nome || "", crmv].filter(Boolean).join(" · "), cabe = lp("MÉDICO VETERINÁRIO", junto) <= w2;
+  el.push(campos(x1, y + 19, w1, [["LABORATÓRIO", labN, { b: true }]], tam), campos(x2, y + 19, w2, [["DATA DA COLETA", dataColetaTxt(r), { b: true }]], tam));
+  el.push(campos(x1, y + 35, w1, [["CLÍNICA", CLI]], tam), campos(x2, y + 35, w2, [["MÉDICO VETERINÁRIO", cabe ? junto : v.nome || ""]], tam));
+  let yy = y + 35; if (!cabe && crmv) { yy += 13; el.push(T(x2, yy, crmv, tam, { c: COR.TEXTO })); }
+  const obs = String(r.obs || "").trim() ? quebrar("Observações: " + r.obs.trim(), 9, false, PGW - 22) : [];
+  if (obs.length) { yy += 5; obs.forEach((l) => { yy += 11.5; el.push(T(x1, yy, l, 9, { c: COR.TEXTO })); }); }
+  const h = yy + 12 - y; el.unshift(E.selo(PGX, y, PGW, h, { s: COR.LINHA, lw: 0.8, r: 6 }));
+  return { el, h };
+}
+// topo da folha antiga: quem pede (à esquerda) e os exames (à direita)
+function blocoTopoAnt(r, y) {
   const v = VETS.find((x) => x.id === r.vetId) || vetPadrao() || {}, el = [], g = 12, wE = (PGW - g) * 0.47, wD = PGW - g - wE, xD = PGX + wE + g, tam = 9;
   const L = [["LABORATÓRIO", LABS[r.lab].completo, { b: true }], ["DATA DA COLETA", dataColetaTxt(r), { b: true }], ["CLÍNICA", "CVH - Centro Veterinário de Hemoterapia"], ["MÉDICO VETERINÁRIO", v.nome || ""], ["", v.crmv || ""]];
   // exames: uma coluna, nome longo quebra na própria linha
@@ -602,11 +625,16 @@ function cardAnimal(a, i, y, r) {
   linhas.forEach((L, k) => el.push(campos(tx, y + 33 + k * 14.25, max, L, 9.5)));
   // com citologia, o quadro da lesão começa logo depois da última linha de dados do animal
   // exames só deste animal: em vermelho, logo abaixo dos dados (sai colorido também na folha timbrada)
-  const exL = so ? a.soEx.flatMap((id) => quebrar(exNomeSo(r.lab, id), 10.5, true, max - 14)) : [], y0 = y + 33 + linhas.length * 14.25 + 4;
-  if (so) { const t0 = T(tx, y0 + 6, "EXAMES SÓ DESTE ANIMAL", 7.5, { b: true, c: COR.VERMELHO }); t0.cor = 1; el.push(t0);
+  const novo = !FOLHA_ANT, exs = so ? a.soEx.map((id) => exNomeSo(r.lab, id)) : ((r && r.exames) || []).map((id) => exNome(r.lab, id));
+  const fila = novo ? enfileirar(exs, 10, max) : [];
+  const exL = so && !novo ? a.soEx.flatMap((id) => quebrar(exNomeSo(r.lab, id), 10.5, true, max - 14)) : [], y0 = y + 33 + linhas.length * 14.25 + 4;
+  if (fila.length) { const cr = so ? COR.VERMELHO : COR.TEXTO, cc = (o) => { if (so) o.cor = 1; el.push(o); };
+    el.push(E.lin(tx, y0 - 5, x + w - 12, y0 - 5, { s: COR.BEGE, lw: 0.8 })); cc(T(tx, y0 + 7, so ? "EXAMES SÓ DESTE ANIMAL" : "EXAMES SOLICITADOS", 7.5, { b: true, c: COR.VERMELHO }));
+    fila.forEach((l, k) => cc(T(tx, y0 + 21 + k * 14, l, 10, { b: true, c: cr }))); }
+  if (so && !novo) { const t0 = T(tx, y0 + 6, "EXAMES SÓ DESTE ANIMAL", 7.5, { b: true, c: COR.VERMELHO }); t0.cor = 1; el.push(t0);
     exL.forEach((l, k) => { const c = E.circ(tx + 3, y0 + 18 + k * 13 - 3.4, 1.8, { f: COR.VERMELHO }), t = T(tx + 10, y0 + 18 + k * 13, l, 10.5, { b: true, c: COR.VERMELHO }); c.cor = 1; t.cor = 1; el.push(c, t); }); }
-  const base0 = so ? Math.max(CARD_H0, y0 - y + 18 + exL.length * 13) : CARD_H0;
-  const base = ci.h ? Math.max(44, (so ? base0 : 33 + linhas.length * 14.25 - 4)) : base0, CARD_H = base + ci.h;
+  const base0 = novo ? Math.max(CARD_H0, y0 - y + (fila.length ? 15 + fila.length * 14 + (ci.h ? 5 : 0) : 4)) : so ? Math.max(CARD_H0, y0 - y + 18 + exL.length * 13) : CARD_H0;
+  const base = ci.h ? Math.max(44, (novo || so ? base0 : 33 + linhas.length * 14.25 - 4)) : base0, CARD_H = base + ci.h;
   const borda = E.selo(x, y, w, CARD_H, { s: so ? COR.VERMELHO : COR.BORDO, lw: so ? 2.2 : 1.4, r: 7 }); if (so) borda.cor = 1;
   el.unshift(borda, E.lin(x + nw, y + 6, x + nw, y + CARD_H - 6, { s: COR.BEGE, lw: 0.8 }), T(x + nw / 2, y + base / 2 + 7, String(i + 1), 20, { b: true, c: COR.BORDO, a: "m" }));
   if (ci.h) {
@@ -850,6 +878,10 @@ function ordemReq(L) { return [...L.filter((a) => !soEx(a)), ...L.filter(soEx)];
 // onde terminou a última folha dos já impressos e se os novos cabem embaixo dela
 function encaixeCito(r) {
   if (ehProt(r) || !r.impressoEm) return null; const P = jaImpressos(r), N = (r.animais || []).filter((a) => !P.includes(a)); if (!P.length || !N.length) return null;
+  FOLHA_ANT = !P.some((a) => a.impresso === 2);
+  try { return encaixeCitoCalc(r, P, N); } finally { FOLHA_ANT = false; }
+}
+function encaixeCitoCalc(r, P, N) {
   const ASS = 72, ORD = ordemReq(P); let y0 = 0, i = 0, pg = 0;
   do { let y = PG.Y; const tt = "Requisição de exames", tam = 20, tb = tuboTitulo(PGX + largura(tt, tam, true) + 12, y, PGX + PGW, tam, 88); y += tb.dy; y += Math.max(tam * 0.86 + 12, tb.h + 4);
     const to = blocoTopo(r, y); y += to.h + 10 + 14;
@@ -1028,7 +1060,7 @@ async function baixar(imp, a5) {
     const bytes = await gerarPDF(imp && !prot ? emCinza(pags) : pags, !imp && !prot, (prot ? "Protocolo de envio de amostras " : "Requisição de exames ") + LABS[r.lab].nome + " " + br(r.data), a5 ? { W: PG.W, H: PG.H, escala: 0.70711 } : { W: PG.W, H: PG.H });
     const nome = (prot ? "Protocolo " : "Requisição ") + LABS[r.lab].nome + " " + br(r.data).replace(/\//g, "-") + (a5 ? " A5" : imp && !prot ? " impressão" : "") + ".pdf";
     // marca quem saiu nesta impressão (para acrescentar embaixo depois)
-    if (imp && !prot) { const ec = r.encaixeCito ? encaixeCito(r) : null, P0 = jaImpressos(r); (ec && ec.cabe ? P0.concat(ec.novos) : r.animais).forEach((a) => { a.impresso = true; }); r.encaixeCito = false; }
+    if (imp && !prot) { const ec = r.encaixeCito ? encaixeCito(r) : null, P0 = jaImpressos(r); const emb = ec && ec.cabe, marca = !emb || P0.some((a) => a.impresso === 2) ? 2 : true; (emb ? P0.concat(ec.novos) : r.animais).forEach((a) => { a.impresso = marca; }); r.encaixeCito = false; }
     await salvar(imp);
     if (imp) { try { await ponte("imprimirPdf", nome, b64De(bytes)); } catch (_) { await ponte("baixar", nome, b64De(bytes)); } } else await ponte("baixar", nome, b64De(bytes));
     st.textContent = a5 ? "Pronta em A5. Imprima no papel timbrado A5, com A5 escolhido como papel na impressora e escala 100% (tamanho real), sem ajustar à página." : ehProt(r) ? (!imp ? "PDF digital pronto, na cor do papel azul." : prioL(r).length ? "Pronto. Imprima no papel azul, em cores, para a PRIORIDADE sair em vermelho." : "Pronto. Imprima no papel azul, em preto e branco.") : imp ? "Pronta. Imprima no papel timbrado, em preto e branco." : "PDF digital pronto.";
