@@ -78,6 +78,7 @@ button{cursor:pointer}
 
 /* ---------- formulário ---------- */
 .intro{margin:0 0 18px}
+.fa-n{display:none!important}.so-falta .intro{display:none}.falta-topo{border:1px solid #B8CBC5;background:#F7F1EA;border-radius:12px;padding:12px 14px;margin:0 0 12px}.falta-topo b{display:block;color:#123B40;font-size:17px;margin-bottom:2px}.falta-topo span{font-size:14.5px;color:var(--ink2)}.falta-topo[hidden],.falta-fim[hidden]{display:none}.falta-fim{display:flex;justify-content:center;padding:14px 0 6px}
 .intro h1{margin:0;font-size:24px;line-height:1.15;color:var(--head);font-weight:700;letter-spacing:-.005em}
 .intro p{margin:4px 0 0;color:var(--ink2);font-size:14px;max-width:60ch}
 .banner{display:none;border:1px solid var(--dourado);background:var(--lido);border-radius:12px;padding:12px 14px;margin:0 0 18px;font-size:14px}
@@ -762,6 +763,7 @@ function txa(k,label,ph){
 function buildForm(){
   $('#form').innerHTML=`
   <div class="intro"><h1 id="introT">Ficha de doação de sangue canina</h1><p>Preencha direto aqui ou leia uma ficha em papel. A prévia mostra o documento exatamente como sai no PDF. Campo em branco ou marcado como NI não aparece na ficha.</p></div>
+  <div class="falta-topo" id="faltaTopo" hidden></div>
   <div class="inap-banner" id="inapBanner" hidden></div>
   <div class="qstrip" id="qstrip"><span id="qtx"></span><button class="btn" id="qFoto">Ver foto</button><button class="btn pri" id="qProx">Próxima ficha</button></div>
   <div class="banner" id="banner"><b>Ficha lida da foto.</b> Os campos com fundo dourado vieram da leitura. Os destacados em vermelho ficaram com leitura duvidosa. Confira cada um com a foto e toque em “Conferido” para liberar a assinatura.<div class="row"><button class="btn" id="bConfTudo">Marcar tudo como conferido</button><span class="hint" id="nConf" style="align-self:center"></span></div></div>
@@ -895,7 +897,9 @@ function buildForm(){
       </div>
       <div class="signed" id="signed"><img src="${IMG.selo}" alt=""><div class="tx" id="signedTx"></div></div>
     </div>
-  </section>`;
+  </section>
+  <div class="falta-fim" id="faltaFim" hidden><button type="button" class="btn" id="bFaltaTudo">Abrir e editar a ficha completa</button></div>`;
+  $('#bFaltaTudo').onclick=()=>{modoFalta(false);window.scrollTo({top:0});};
 }
 
 /* ================= desenho do cão ================= */
@@ -946,6 +950,39 @@ function pintarClinico(){const c=!!S.clinico,b=document.getElementById('bClinico
   document.querySelectorAll('.sec').forEach(s=>{const h=s.querySelector('h2');if(h&&/Coleta$/.test(h.textContent.trim()))s.hidden=c;});
   const t1=document.querySelector('.tt .t1');if(t1)t1.textContent=c?'Ficha de atendimento clínico':'Ficha de doação';const it=document.getElementById('introT');if(it)it.textContent=c?'Ficha de atendimento clínico':'Ficha de doação de sangue '+(gato()?'felina':'canina');}
 // sem coleta não há autocontrole (ACD) do doador (Plínio, 16/12/2026)
+/* continuar a ficha (Plínio, 23/12/2026): abre só o que falta preencher e a assinatura; a ficha pronta fica embaixo e "Abrir e editar a ficha completa" mostra tudo */
+const FALTA_ROT={numero:'Número da doação',animal:'Animal',idade:'Idade',sexo:'Sexo',peso:'Peso',raca:'Raça',responsavel:'Responsável',microchip:'Microchip',dea1:'DEA 1',grupo:'Grupo sanguíneo',an:'Anamnese',mucosas:'Mucosas',linf:'Linfonodos',ausc:'Ausculta cardíaca',ps:'PS',pd:'PD',fc:'FC',fr:'FR',spo2:'SpO₂',temp:'Temperatura',tpc:'TPC',pele:'Lesões corporais',hemo:'HemoCX',plasma:'PPT e plasma',gel:'Autocontrole',inicio:'Início da triagem',fim:'Fim da triagem',tempo:'Tempo de coleta',volume:'Volume coletado',lote:'Lote da bolsa',validade:'Validade da bolsa',seguimento:'Seguimento'};
+function faltaNaFicha(){
+  const vz=k=>!String(S[k]==null?'':S[k]).trim(),nc=S.tempo==='NC',F=[],fs=S.acFotos||{};
+  for(const k of ['numero','animal','idade','sexo','peso','raca','responsavel','microchip'])if(vz(k)&&!(k==='numero'&&S.clinico))F.push(k);
+  if(gato()){if(vz('grupo'))F.push('grupo');}else if(vz('dea1'))F.push('dea1');
+  if(AN_PERG.some(([k])=>!(S.an||{})[k]))F.push('an');
+  if(vz('mucosas'))F.push('mucosas');if(!(S.linf||{}).modo)F.push('linf');
+  for(const k of ['ausc','ps','pd','fc','fr','spo2','temp','tpc'])if(vz(k))F.push(k);
+  if(vz('pele')&&!(S.lesoes||[]).length)F.push('pele');
+  if(vz('hb')||vz('ht'))F.push('hemo');
+  if(['ppt','plCor','plAsp','plHem','plLip'].some(vz)||(!S.clinico&&!S.plasmaImg&&!fs.pla))F.push('plasma');
+  if(!S.clinico&&!nc&&(vz('acDoa')||(!S.gelImg&&!fs.gel)))F.push('gel');
+  if(!S.clinico)for(const k of ['inicio','fim','tempo','volume','lote','validade','seguimento'])if(vz(k)&&!(nc&&NC_DEP.includes(k)))F.push(k);
+  return F;
+}
+// ficha só começada (sem nada do exame clínico) abre inteira
+const fichaComecada=()=>['mucosas','ausc','fc','temp','hb','ht'].filter(k=>String(S[k]||'').trim()).length>=2;
+function modoFalta(liga){
+  const f=$('#form'),bx=$('#faltaTopo'),fim=$('#faltaFim');if(!f)return;
+  f.querySelectorAll('.fa-n').forEach(e=>e.classList.remove('fa-n'));
+  document.body.classList.toggle('so-falta',!!liga);if(bx)bx.hidden=!liga;if(fim)fim.hidden=!liga;
+  if(!liga){aplicarEspecie();schedule();return;}
+  // o que veio da foto da ficha e ainda falta conferir também aparece
+  const F=faltaNaFicha(),V=new Set([...F,...Object.keys(S.lidos||{}),...Object.keys(S.duvidas||{})]);if(['hb','ht'].some(k=>V.has(k)))V.add('hemo');if(['ppt','plasma','plCor','plAsp','plHem','plLip'].some(k=>V.has(k)))V.add('plasma');if(V.has('acDoa'))V.add('gel');if(V.has('lesoes'))V.add('pele');
+  const chave=e=>e.classList.contains('an-box')?'an':e.id==='monBox'?(['ps','pd','fc','spo2'].some(k=>V.has(k))?'*':''):e.querySelector('#i_hb')?'hemo':e.querySelector('#i_ppt')?'plasma':e.querySelector('[data-wrap=acDoa]')?'gel':e.dataset.wrap==='lesoes'?'pele':e.classList.contains('subt')?'pele':e.querySelector('#bSalvarDepois')?'*':e.dataset.wrap||'';
+  f.querySelectorAll('section.sec').forEach(sc=>{if(sc.id==='secAss'||sc.id==='pvFim')return;let tem=false;
+    [...sc.children].forEach(c=>{if(c.tagName==='H2')return;if(!c.classList.contains('grid'))return c.classList.add('fa-n');
+      [...c.children].forEach(e=>{const k=chave(e),v=k&&(k==='*'||V.has(k));e.classList.toggle('fa-n',!v);if(v&&k!=='*')tem=true;});});
+    sc.classList.toggle('fa-n',!tem);});
+  if(bx)bx.innerHTML=F.length?`<b>Falta preencher</b><span>${esc(F.map(k=>FALTA_ROT[k]).join(', '))}.</span>`:'<b>Tudo preenchido</b><span>'+(S.ass?'A ficha já está assinada.':'Falta só assinar.')+'</span>';
+  aplicarEspecie();schedule();
+}
 function acVisivel(){const ac=document.querySelector('[data-wrap="acDoa"]');if(ac&&ac.closest('.grp'))ac.closest('.grp').hidden=!!S.clinico||S.tempo==='NC';}
 function syncAll(){pintarClinico();try{pintarAn();}catch(_){}
   _numBusca=S.numero||'';
@@ -3330,7 +3367,7 @@ function renderLista(){
   if(db){const D=listaCache.filter(ok);$('#savedList').innerHTML=D.length?D.map(f=>itemLista(f,'data-open','data-del','')).join(''):`<li class="empty">${listaCache.length?'Nenhuma ficha encontrada.':'Nenhuma ficha salva no app ainda. Use “Salvar” no topo para guardar a ficha aberta.'}</li>`;}
 }
 function abrirComDados(d,lsId){
-  S=Object.assign(blank(),d);dirty=false;fotoAtual=null;fila={itens:[],idx:-1,feitos:new Set()};$('#bSalvar').classList.remove('dirty');
+  modoFalta(false);S=Object.assign(blank(),d);dirty=false;fotoAtual=null;fila={itens:[],idx:-1,feitos:new Set()};$('#bSalvar').classList.remove('dirty');
   if(lsId)lsSet(LS_ATUAL,lsId);$('[data-tab="foto"]').hidden=true;$('#mFoto').hidden=true;tab('doc');
   syncAll();schedule();atualizarFila();window.scrollTo({top:0});
 }
@@ -3381,7 +3418,7 @@ function confirmar(msg,btns){return new Promise(res=>{$('#confTx').innerHTML=`<p
 
 /* ================= inicialização ================= */
 function novaFicha(){
-  const go=()=>{$('#assCk').checked=false;$('#assDH').hidden=true;$('#assData').value='';$('#assHora').value='';S=blank();dirty=false;fotoAtual=null;$('#bSalvar').classList.remove('dirty');$('[data-tab="foto"]').hidden=true;$('#mFoto').hidden=true;tab('doc');syncAll();schedule();atualizarFila();window.scrollTo({top:0});};
+  const go=()=>{modoFalta(false);$('#assCk').checked=false;$('#assDH').hidden=true;$('#assData').value='';$('#assHora').value='';S=blank();dirty=false;fotoAtual=null;$('#bSalvar').classList.remove('dirty');$('[data-tab="foto"]').hidden=true;$('#mFoto').hidden=true;tab('doc');syncAll();schedule();atualizarFila();window.scrollTo({top:0});};
   const tinha=temConteudo(S);guardarLocal();lsSet(LS_ATUAL,null);go();if(tinha)toast('A ficha anterior ficou guardada em “Fichas”.');
 }
 function init(){
@@ -3717,12 +3754,13 @@ init();
     S = blank(); lsSet(LS_ATUAL, null); dirty = false;
     // fichas em andamento ficam no painel (planilha), para abrir de qualquer computador
     const srv = (ctx.rascunhos || []).slice().sort((x, y) => String(y.atualizadoEm).localeCompare(String(x.atualizadoEm)))[0];
-    if (ctx.abrir) { S = Object.assign(blank(), ctx.abrir.ficha || {}); if (ctx.abrir.id) S.srvId = ctx.abrir.id; }
+    let continua = false;
+    if (ctx.abrir) { S = Object.assign(blank(), ctx.abrir.ficha || {}); if (ctx.abrir.id) { S.srvId = ctx.abrir.id; continua = true; } }
     else if (srv && await confirmar(`Há uma ficha de ${esc(a.nome)} em andamento${srv.numero ? " (doação " + esc(srv.numero) + ")" : ""}, salva por ${esc(srv.usuario || "")} em ${esc(isoBR(String(srv.atualizadoEm).slice(0, 10)))}. Continuar nela?`, [["Começar outra", false], ["Continuar", true, "pri"]])) {
-      S = Object.assign(blank(), srv.ficha || {}); S.srvId = srv.id;
+      S = Object.assign(blank(), srv.ficha || {}); S.srvId = srv.id; continua = true;
     }
     else if (pend && await confirmar(`Há uma ficha de ${esc(a.nome)} em andamento neste aparelho${pend.numero ? " (doação " + esc(pend.numero) + ")" : ""}. Continuar nela?`, [["Começar outra", false], ["Continuar", true, "pri"]])) {
-      S = Object.assign(blank(), pend); lsSet(LS_ATUAL, pend.id);
+      S = Object.assign(blank(), pend); lsSet(LS_ATUAL, pend.id); continua = true;
     }
     // nota da revisão do cadastro: alerta para quem faz a coleta
     try { const rv = await ponte("revisaoAlerta"); if (rv && rv.nota) { ctx.revisaoNota = rv.nota; await confirmar(`<b>Alerta da revisão do cadastro de ${esc(a.nome)}</b><br><br>${esc(rv.nota).replace(/\n/g, "<br>")}`, [["Entendi", true, "pri"]]); } } catch (e) {}
@@ -3756,6 +3794,7 @@ init();
     $("#bSalvar").onclick = () => salvar(); $("#bSalvarDepois").onclick = () => salvar(); { const m0 = $("#mSalvar"); if (m0) m0.onclick = () => salvar(); }
     preencher(false);
     travarAssinante();
+    if (continua && fichaComecada()) setTimeout(() => modoFalta(true), 0);
 
     // "Nova ficha" e a leitura da ficha em papel completam os dados do animal pelo cadastro
     const novaOrig = novaFicha; novaFicha = function () { novaOrig(); preencher(false); travarAssinante(); };
