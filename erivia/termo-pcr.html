@@ -61,7 +61,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224022102';
+  var VERSAO = '20261224023230';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2134,12 +2134,64 @@ window.CVH_DOCX = (() => {
   var t = 0;
   function todas() { t = 0; try { document.querySelectorAll(SEL).forEach(ver); } catch (_) { /* segue */ } }
   function pedir() { if (!t) t = setTimeout(todas, 60); }
-  function ligar() { (document.head || document.documentElement).appendChild(st); new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] }); window.addEventListener('resize', function () { document.querySelectorAll('.ab-rolo').forEach(function (el) { el.__abSig = ''; }); pedir(); }); pedir(); }
+  // barra recém-criada (troca de aba redesenha a tela): entra no padrão antes de aparecer, sem piscar o desenho antigo
+  function novas() { try { document.querySelectorAll(SEL).forEach(function (el) { if (!el.__abVisto) { el.__abVisto = 1; ver(el); } }); } catch (_) { /* segue */ } pedir(); }
+  function ligar() { (document.head || document.documentElement).appendChild(st); new MutationObserver(novas).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] }); window.addEventListener('resize', function () { document.querySelectorAll('.ab-rolo').forEach(function (el) { el.__abSig = ''; }); pedir(); }); pedir(); }
+  if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
+})();
+
+// Cabeçalho de documento na tela no padrão dos laudos (Plínio, 23/12/2026): um quadro só, "Rótulo: valor" em colunas,
+// cada campo numa linha (sem quebrar nome, CNPJ nem telefone). Quem não cabe na sua coluna ocupa a seguinte; o que não cabe na linha desce.
+(function () {
+  if (window.cvhCab) return;
+  var css = '.cab-l{display:flex;flex-wrap:wrap;gap:5px 14px;background:#F7F1EA;border-radius:10px;padding:10px 12px;margin:8px 0 12px;font-size:13px;line-height:1.35;color:#3b2a22;text-align:left}' +
+    '.cab-l>.cab-i{min-width:0;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}@media (max-width:480px){.cab-l{font-size:12.5px;column-gap:12px;padding:9px 10px}}.cab-l>.cab-i>b{color:#9A6B3F;font-weight:700}.cab-l>.cab-i>span{font-weight:600}.cab-l>.cab-i.lg{flex:0 0 100%;white-space:pre-wrap}' +
+    '.cab-l>.cab-f{flex:0 0 100%;height:0;border-top:1px solid #E2D6C8;margin:3px 0}' +
+    '.cab-l>.cab-s{flex:0 0 100%;color:#123B40;font-weight:800;font-size:13px;border-top:1px solid #E2D6C8;padding-top:7px;margin-top:3px}.cab-l>.cab-s:first-child{border-top:0;padding-top:0;margin-top:0}' +
+    '.cab-l>.cab-t{flex:0 0 100%;text-align:justify;font-weight:500}';
+  var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
+  var BLOCO = /^(Reserva|Respons[aá]vel)/i;
+  window.cvhCab = function (cab, esc) {
+    esc = esc || function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var h = '', n = 0;
+    (cab || []).forEach(function (c) {
+      if (c.sub) { h += '<div class="' + (c.sub.length > 60 ? 'cab-t' : 'cab-s') + '">' + esc(c.sub) + '</div>'; n = 0; return; }
+      if (n && BLOCO.test(c.rot || '')) h += '<div class="cab-f"></div>';
+      h += '<div class="cab-i' + (c.larga ? ' lg' : '') + '">' + (c.rot ? '<b>' + esc(c.rot) + ':</b> ' : '') + '<span>' + esc(c.val) + '</span></div>'; n++;
+    });
+    return h ? '<div class="cab-l">' + h + '</div>' : '';
+  };
+  function arruma(el) {
+    var w = el.clientWidth; if (!w) return;
+    var its = [].slice.call(el.children).filter(function (c) { return c.classList.contains('cab-i') || c.classList.contains('cab-f') || c.classList.contains('cab-s') || c.classList.contains('cab-t'); });
+    var sig = w + '|' + its.length + '|' + (el.textContent || '').length;
+    if (el.__cabSig === sig) return; el.__cabSig = sig;
+    var cs = getComputedStyle(el), K = w >= 620 ? 4 : 3, gap = parseFloat(cs.columnGap) || 14, cw = w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), col = (cw - gap * (K - 1)) / K;
+    var m = document.createElement('span'); m.className = 'cab-i'; m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px;top:0;font:inherit;max-width:none;flex:none'; el.appendChild(m);
+    var fila = [];
+    // uma linha: colunas iguais quando cada campo cabe nas suas; senão, um depois do outro; campo maior que a linha inteira quebra sozinho
+    function fecha() { if (!fila.length) return; var c = 0, ok = true;
+      fila.forEach(function (f) { f.sp = Math.max(1, Math.ceil((f.n + gap) / (col + gap) - 1e-6)); c += f.sp; }); if (c > K) ok = false;
+      fila.forEach(function (f) { var larg = ok ? f.sp * col + (f.sp - 1) * gap : f.n; f.it.style.flex = '0 0 ' + (Math.floor(larg * 100) / 100) + 'px'; f.it.style.whiteSpace = 'nowrap'; }); fila = []; }
+    var soma = 0;
+    its.forEach(function (it) {
+      if (!it.classList.contains('cab-i') || it.classList.contains('lg')) { fecha(); soma = 0; return; }
+      it.style.fontSize = ''; m.innerHTML = it.innerHTML; var n = Math.ceil(m.offsetWidth) + 2;
+      // passa pouco da linha: a letra daquele campo diminui um pouco para ficar numa linha só
+      if (n > cw && cw / n >= 0.84) { it.style.fontSize = (Math.floor(parseFloat(cs.fontSize) * (cw - 2) / n * 10) / 10) + 'px'; m.style.fontSize = it.style.fontSize; m.innerHTML = it.innerHTML; n = Math.min(cw, Math.ceil(m.offsetWidth) + 2); m.style.fontSize = ''; }
+      if (n > cw) { fecha(); soma = 0; it.style.flex = '0 0 100%'; it.style.whiteSpace = 'normal'; return; }
+      if (fila.length && soma + gap + n > cw) { fecha(); soma = 0; }
+      soma += (fila.length ? gap : 0) + n; fila.push({ it: it, n: n });
+    });
+    fecha(); el.removeChild(m);
+  }
+  function todas() { try { document.querySelectorAll('.cab-l').forEach(arruma); } catch (_) { /* segue */ } }
+  function ligar() { (document.head || document.documentElement).appendChild(st); new MutationObserver(todas).observe(document.body, { childList: true, subtree: true }); window.addEventListener('resize', todas); if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { document.querySelectorAll('.cab-l').forEach(function (e) { e.__cabSig = ''; }); todas(); }); todas(); }
   if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224022102">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224023230">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo de consentimento · Erívia</title>
 <style>
