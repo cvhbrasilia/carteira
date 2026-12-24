@@ -389,29 +389,34 @@ function cropLigar(d) {
     var m = v.match(/CRMV\s*[-/]?\s*([A-Z]{2})\b/) || v.match(/\b([A-Z]{2})\b/), uf = m && UFS.indexOf(m[1]) >= 0 ? m[1] : '';
     return { uf: uf, num: v.replace(/CRMV/g, '').replace(/\D/g, '') };
   }
+  // CRMV de verdade (Plínio, 24/12/2026): o número, sem os zeros da frente, tem de 2 a 6 algarismos (0000 e 00000001 ficam de fora). A mesma regra do servidor
+  window.cvhCrmvOk = function (v) { return /^\d{2,6}$/.test(String(v == null ? '' : v).replace(/CRMV/gi, '').replace(/\D/g, '').replace(/^0+/, '')); };
   function eh(el) {
     if (!el || el.tagName !== 'INPUT' || el.__crmv || PULAR[el.id] || /^(hidden|checkbox|radio|button|submit)$/i.test(el.type || '')) return false;
     return /crmv/i.test([el.id, el.name, el.getAttribute('data-x'), el.getAttribute('data-p'), el.getAttribute('data-k')].join(' '));
   }
   function montar(el) {
     el.__crmv = 1;
-    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;gap:6px;align-items:stretch;width:100%';
+    var cx = document.createElement('span'); cx.className = 'crmv-cx'; cx.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;width:100%';
+    var av = document.createElement('small'); av.className = 'crmv-av'; av.textContent = 'Esse CRMV não é válido.'; av.style.cssText = 'display:none;flex:0 0 100%;color:#7E287F;font-weight:700;font-size:13px;line-height:1.3;text-align:left';
+    // número escrito e inválido: o aviso aparece ao sair do campo (ou quando o campo já vem preenchido) e some assim que o número fica certo
+    function conferir(sair) { var num = n.value.replace(/\D/g, ''), ruim = !!num && !window.cvhCrmvOk(num); if (!ruim) av.style.display = 'none'; else if (sair || num.length > 6 || /^0{3,}$/.test(num)) av.style.display = 'block'; }
     var pre = document.createElement('span'); pre.textContent = 'CRMV'; pre.style.cssText = 'display:flex;align-items:center;font-weight:700;font-size:15px;padding:0 2px;flex:none';
     var uf = document.createElement('select'); uf.className = el.className; uf.setAttribute('aria-label', 'Estado do CRMV');
     ['flex:0 0 76px', 'width:76px', 'min-width:0', 'max-width:76px', 'padding-left:10px', 'padding-right:22px'].forEach(function (d) { var k = d.split(':'); uf.style.setProperty(k[0], k[1], 'important'); });
     UFS.forEach(function (u) { var o = document.createElement('option'); o.value = u; o.textContent = u; uf.appendChild(o); });
-    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 auto', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
+    var n = document.createElement('input'); n.type = 'text'; n.inputMode = 'numeric'; n.className = el.className; n.placeholder = 'número'; n.setAttribute('aria-label', 'Número do CRMV'); ['flex:1 1 0%', 'width:auto', 'min-width:0', 'max-width:none'].forEach(function (d) { var k = d.split(':'); n.style.setProperty(k[0], k[1], 'important'); });
     if (el.readOnly) { n.readOnly = true; uf.disabled = true; }
     var temRot = el.id && document.querySelector('label[for="' + el.id + '"]') || (el.closest('label') && /crmv/i.test(el.closest('label').textContent)) || (el.previousElementSibling && /crmv/i.test(el.previousElementSibling.textContent || ''));
-    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n);
+    if (!temRot) cx.appendChild(pre); cx.appendChild(uf); cx.appendChild(n); cx.appendChild(av);
     el.parentNode.insertBefore(cx, el); el.style.display = 'none';
-    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; }
+    function mostrar(v) { var p = partes(v); if (p.uf) uf.value = p.uf; n.value = p.num; conferir(true); }
     function gravar() { var num = n.value.replace(/\D/g, '').slice(0, 7); if (n.value !== num) n.value = num; desc.set.call(el, num ? 'CRMV-' + uf.value + ' ' + num : '');
       el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
     // o código que preenche o campo (cadastro, sugestão do médico veterinário, pedido) continua escrevendo nele: a tela acompanha
     Object.defineProperty(el, 'value', { configurable: true, get: function () { return desc.get.call(el); }, set: function (v) { desc.set.call(el, v); mostrar(v); } });
     uf.value = 'DF'; mostrar(desc.get.call(el));
-    n.addEventListener('input', gravar); uf.addEventListener('change', gravar);
+    n.addEventListener('input', function () { gravar(); conferir(false); }); n.addEventListener('blur', function () { conferir(true); }); uf.addEventListener('change', gravar);
     new MutationObserver(function () { n.readOnly = el.readOnly; uf.disabled = el.readOnly; n.classList.toggle('lido', el.classList.contains('lido')); uf.classList.toggle('lido', el.classList.contains('lido')); }).observe(el, { attributes: true, attributeFilter: ['readonly', 'class'] });
   }
   function varrer(raiz) { if (!raiz || !raiz.querySelectorAll) return; if (eh(raiz)) montar(raiz); var L = raiz.querySelectorAll('input'); for (var i = 0; i < L.length; i++) if (eh(L[i])) montar(L[i]); }
@@ -2100,7 +2105,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224123124">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224124358">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3535,7 +3540,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224123124';
+  var VERSAO = '20261224124358';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
