@@ -2901,6 +2901,62 @@ window.CVH_DOCX = (() => {
   document.addEventListener('click', function (e) { var f = e.target.closest && e.target.closest('.folha-wrap'); if (!f || e.defaultPrevented || e.target.closest('button,a,input,select,textarea,[data-a]')) return; abrir(f, e); });
 })();
 
+// Abas numa linha só, em todo o app (Plínio, 23/12/2026), no padrão das abas da Equipe CVH: quando as abas não cabem numa linha
+// (ou quebravam em duas), ficam lado a lado e correm para os lados com o dedo, com uma seta em cada canto. Onde já cabem numa linha, nada muda.
+(function () {
+  if (window.__abasRolo) return; window.__abasRolo = 1;
+  var SEL = '.pd-pastas,.hj-pastas,.os-abas,.es-abas,.etq-abas,.abas,.tabs,.rv-tabs,.gq-pastas,.pastas';
+  var css = '.ab-rolo.ab-rolo{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;grid-template-columns:none!important;padding-left:0!important;padding-right:0!important}' +
+    '.ab-rolo.ab-rolo::-webkit-scrollbar{display:none}' +
+    '.ab-rolo.ab-rolo>*:not(.ab-seta){flex:0 0 auto!important;white-space:nowrap!important;width:auto!important;max-width:none!important}' +
+    '.ab-rolo.ab-cabe>*:not(.ab-seta){flex:1 1 auto!important}' +
+    '.ab-seta{position:sticky;z-index:3;flex:0 0 34px!important;width:34px!important;min-height:34px;align-self:stretch;display:flex!important;align-items:center;justify-content:center;border-radius:12px 12px 0 0;background:#BFB6AD;color:#fff;font-size:22px;font-weight:700;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;box-sizing:border-box;padding:0!important;margin:0!important;top:auto!important}' +
+    '.ab-seta.e{left:0}.ab-seta.d{right:0}.ab-seta.fim{background:#DAD0C4}.ab-cabe>.ab-seta{display:none!important}';
+  var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
+  function abas(el) { var L = []; for (var i = 0; i < el.children.length; i++) { var c = el.children[i]; if (c.classList.contains('ab-seta') || c.hidden || c.offsetParent === null) continue; L.push(c); } return L; }
+  function serve(el) {
+    if (el.classList.contains('es-rolo') || el.closest('.fx-pastas,.es-pastas')) return false;
+    var n = 0, t = 0; for (var i = 0; i < el.children.length; i++) { var c = el.children[i]; if (c.classList.contains('ab-seta')) continue; t++; if (c.tagName === 'BUTTON' || c.tagName === 'A' || c.getAttribute('role') === 'tab') n++; }
+    return n >= 2 && n === t;
+  }
+  function seta(el, lado) {
+    var s = document.createElement('span'); s.className = 'ab-seta ' + lado; s.setAttribute('role', 'button'); s.setAttribute('aria-label', lado === 'e' ? 'Abas anteriores' : 'Próximas abas'); s.textContent = lado === 'e' ? '‹' : '›';
+    s.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); el.scrollBy({ left: (lado === 'e' ? -1 : 1) * el.clientWidth * 0.75, behavior: 'smooth' }); });
+    ['pointerdown', 'mousedown', 'touchstart'].forEach(function (k) { s.addEventListener(k, function (ev) { ev.stopPropagation(); }, { passive: true }); });
+    return s;
+  }
+  function pontas(el) { var a = el.querySelector(':scope>.ab-seta.e'), b = el.querySelector(':scope>.ab-seta.d'); if (!a || !b) return; a.classList.toggle('fim', el.scrollLeft < 4); b.classList.toggle('fim', el.scrollLeft > el.scrollWidth - el.clientWidth - 4); }
+  function aVista(el) {
+    var on = el.querySelector(':scope>.on,:scope>.ativa,:scope>.sel,:scope>[aria-selected="true"]'); if (!on) return;
+    var r = el.getBoundingClientRect(), o = on.getBoundingClientRect(), x = o.left - r.left + el.scrollLeft, f = x + o.width, m = 42;
+    if (x - m < el.scrollLeft) el.scrollLeft = Math.max(0, x - m); else if (f + m > el.scrollLeft + el.clientWidth) el.scrollLeft = f + m - el.clientWidth;
+  }
+  function ver(el) {
+    if (!el.isConnected || !el.offsetWidth || !serve(el)) return;
+    var L = abas(el); if (L.length < 2) return;
+    var sig = L.length + '|' + el.clientWidth + '|' + L.map(function (c) { return (c.textContent || '').length; }).join(',');
+    if (el.__abSig === sig) return; el.__abSig = sig;
+    if (!el.classList.contains('ab-rolo')) {
+      var topo = L[0].offsetTop, linhas = L.some(function (c) { return Math.abs(c.offsetTop - topo) > 6; });
+      if (!linhas && el.scrollWidth <= el.clientWidth + 2) return; // já cabe numa linha: fica como está
+      el.classList.add('ab-rolo'); el.addEventListener('scroll', function () { pontas(el); }, { passive: true });
+    }
+    el.classList.remove('ab-cabe'); var e = el.querySelector(':scope>.ab-seta.e'), d = el.querySelector(':scope>.ab-seta.d');
+    if (e) e.style.display = 'none'; if (d) d.style.display = 'none';
+    var passa = el.scrollWidth > el.clientWidth + 2;
+    if (e) e.style.display = ''; if (d) d.style.display = '';
+    if (!passa) el.classList.add('ab-cabe');
+    else { if (!e) el.insertBefore(seta(el, 'e'), el.firstChild); if (!d) el.appendChild(seta(el, 'd')); aVista(el); pontas(el); }
+    // quadro com as abas penduradas em cima (tela inicial): o espaço acompanha a altura nova
+    var bx = el.classList.contains('pd-pastas') ? el.closest('.pastas') : null; if (bx && bx.style.marginTop && el.offsetHeight) bx.style.marginTop = (el.offsetHeight + 6) + 'px';
+  }
+  var t = 0;
+  function todas() { t = 0; try { document.querySelectorAll(SEL).forEach(ver); } catch (_) { /* segue */ } }
+  function pedir() { if (!t) t = setTimeout(todas, 60); }
+  function ligar() { new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] }); window.addEventListener('resize', function () { document.querySelectorAll('.ab-rolo').forEach(function (el) { el.__abSig = ''; }); pedir(); }); pedir(); }
+  if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
+})();
+
 </script>
 </body></html>
 <!--CVH-INSUMOS-COMPLETO-->
