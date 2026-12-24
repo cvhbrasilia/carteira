@@ -62,7 +62,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224104425';
+  var VERSAO = '20261224104843';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2192,7 +2192,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224104425">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224104843">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · DEA+</title>
 <style>
@@ -2293,7 +2293,47 @@ canvas.ass{width:100%;height:160px;border:1px dashed #BFB6AD;border-radius:12px;
 const $ = (q) => document.querySelector(q), esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const p2 = (n) => String(n).padStart(2, "0"), hora = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + "/" + d.getFullYear() + " às " + p2(d.getHours()) + ":" + p2(d.getMinutes()); };
 const Q = new URLSearchParams(location.search), TK = Q.get("vc") || "", FASE = Q.get("f") === "retirada" ? "retirada" : "entrega";
-const srv = (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
+// DEMONSTRAÇÃO (Plínio, 24/12/2026: mostrar a vistoria ao motorista sem criar um teste do zero): vistoria.html?demo=1 (e &f=retirada) abre uma reserva de exemplo.
+// Tudo fica só na tela deste aparelho: nenhuma chamada vai ao servidor, nada é gravado e nenhuma reserva de verdade é tocada. As regras são as mesmas da vistoria real.
+const DEMO = Q.get("demo") === "1", DM = { V: {}, url: {} };
+const DM_FOTOS = [{ k: "frente", nome: "Frente com o adesivo" }, { k: "ladoPainel", nome: "Lateral do painel" }, { k: "ladoOposto", nome: "Lateral oposta" }, { k: "traseira", nome: "Traseira com a alça" }, { k: "visor", nome: "Painel com o visor ligado", visor: true }, { k: "envFrente", nome: "Envelope da chave · frente", env: true }, { k: "envVerso", nome: "Envelope da chave · verso", env: true }];
+async function srvDemo(fn, tk, fase, a, b) {
+  const V = DM.V, agora = () => new Date().toISOString();
+  if (fn === "camVistoriaDados") { const o = JSON.parse(JSON.stringify(V)); o.fotosUrl = Object.assign({}, DM.url); if (o.ciencia) delete o.ciencia.assinatura;
+    return { motorista: "", id: "EXEMPLO", fase: FASE, situacao: FASE === "retirada" ? "entregue" : "agendada", clinica: "Clínica de exemplo", paciente: "PACIENTE DE EXEMPLO", vet: "", bolsa: "", camara: "", camaras: [{ id: "C1", nome: "Câmara 1", patrimonio: "", modelo: "", ocupada: false }, { id: "C2", nome: "Câmara 2", patrimonio: "", modelo: "", ocupada: false }],
+      caixaJunto: null, termosOk: true, fotos: DM_FOTOS, entrega: FASE === "entrega" ? o : null, retirada: FASE === "retirada" ? o : null }; }
+  if (fn === "camVistoriaFoto") { const k = String(a || ""), u = /^data:/.test(b || "") ? b : "data:image/jpeg;base64," + b; if (/^detalhe:/.test(k)) return { id: "demo-detalhe-" + Date.now(), url: u };
+    if (!DM_FOTOS.some((f) => f.k === k)) throw new Error("Foto desconhecida."); V.fotos = Object.assign({}, V.fotos, { [k]: "demo-" + k }); DM.url[k] = u; if (k === "visor") delete V.temp; return { id: "demo-" + k, url: u }; }
+  if (fn === "camLerVisor") return { temperatura: null };
+  if (fn === "camVistoriaPdf") return { ok: true };
+  if (fn === "camVistoriaSalvar") { const o = a || {}; if (V.concluida) throw new Error("Esta vistoria já foi concluída.");
+    if (o.camaraId !== undefined && FASE === "entrega") V.camaraId = String(o.camaraId || "");
+    if (o.temp) { const v = o.temp.valor === "" || o.temp.valor == null ? null : +String(o.temp.valor).replace(",", "."); if (v != null && !isFinite(v)) throw new Error("Temperatura inválida."); V.temp = { valor: v, lido: o.temp.lido == null ? ((V.temp || {}).lido == null ? null : V.temp.lido) : +o.temp.lido, manual: !!o.temp.manual, por: o.temp.por || (V.temp || {}).por || "", em: agora() }; }
+    if (o.emb) V.emb = { ausente: FASE === "retirada" && !!o.emb.ausente, saco: o.emb.saco || "", envelope: o.emb.envelope || "", lacre: o.emb.lacre || "", obs: o.emb.obs || "" };
+    if (o.avarias !== undefined) V.avarias = o.avarias === "sem" || o.avarias === "marcadas" ? o.avarias : "";
+    if (Array.isArray(o.marcas)) V.marcas = JSON.parse(JSON.stringify(o.marcas));
+    if (Array.isArray(o.naoComparar)) V.naoComparar = o.naoComparar.slice(); if (Array.isArray(o.conferidas)) V.conferidas = o.conferidas.slice();
+    if (o.entreguePor !== undefined) V.entreguePor = String(o.entreguePor || "").trim();
+    if (o.recebedor) V.recebedor = Object.assign({}, o.recebedor);
+    if (FASE === "retirada") { if (o.bolsaUsada !== undefined) V.bolsaUsada = o.bolsaUsada; if (o.outraUnidade !== undefined) V.outraUnidade = o.outraUnidade; }
+    if (!o.concluir) return { ok: true };
+    const falta = [], emb = V.emb || {}, semE = FASE === "retirada" && emb.ausente;
+    for (const f of DM_FOTOS) if (!(V.fotos || {})[f.k] && !(semE && f.env)) falta.push('a foto "' + f.nome + '"');
+    if (!(V.temp && V.temp.valor != null)) falta.push("a temperatura do visor");
+    if (!semE && !(emb.saco && emb.envelope && emb.lacre)) falta.push("a condição do saco, do envelope e do lacre");
+    if (!V.avarias) falta.push('"Sem avarias aparentes" ou "Marcar avaria"');
+    if (V.avarias === "marcadas" && !(V.marcas || []).length) falta.push("a marcação da avaria");
+    if (FASE === "entrega" && !V.camaraId) falta.push("a câmara entregue");
+    if (!V.entreguePor) falta.push(FASE === "entrega" ? "quem entregou" : "quem recolheu");
+    if (falta.length) throw new Error("Falta " + falta.join(", ") + ".");
+    V.concluida = agora(); V.semCiencia = !V.ciencia && !!o.semCiencia; return { ok: true }; }
+  if (fn === "camVistoriaCiencia") { const o = a || {}, nome = String(o.nome || "").trim(); if (!nome) throw new Error("Informe o nome completo de quem confere."); if (!cpfOk(o.cpf)) throw new Error("CPF inválido. Confira os números.");
+    if (!o.assinatura || String(o.assinatura).length < 300) throw new Error("Assine no quadro."); if (V.ciencia) throw new Error("A ciência já foi registrada por " + V.ciencia.nome + ".");
+    const d = soDig(o.cpf), cpf = "***." + d.slice(3, 6) + "." + d.slice(6, 9) + "-**", tipo = o.tipo === "vet" ? "vet" : "func", funcao = tipo === "vet" ? "Médico veterinário" : o.cargo || o.funcao || "";
+    V.ciencia = { nome, tipo, cpf, crmv: o.crmv || "", cargo: o.cargo || "", funcao, em: agora() }; V.recebedor = { nome, tipo, cpf, crmv: o.crmv || "", cargo: o.cargo || "", funcao }; return { ok: true }; }
+  throw new Error("Não disponível na demonstração.");
+}
+const srv = DEMO ? srvDemo : (fn, ...a) => window.CVH_SERVIDOR.chamar(fn, a);
 const S = { D: null, V: {}, lendo: false, lido: null, falhaLeitura: "", corrigir: false, mk: null };
 let tT = null; function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
 const nomeF = (k) => ((S.D.fotos || []).find((f) => f.k === k) || {}).nome || k;
@@ -2319,6 +2359,7 @@ function miniFoto(u, marcas) { return '<div class="mk">' + (u ? '<img src="' + e
 function pintar() {
   const D = S.D, V = S.V, E0 = D.entrega || {}, fim = !!V.concluida; numerar(V.marcas); numerar(E0.marcas);
   let h = (history.length > 1 && document.referrer ? '<button class="btn sec" style="width:auto;padding:7px 14px;margin-bottom:10px" onclick="history.back()">‹ Voltar</button>' : "") + "<h1>" + (FASE === "entrega" ? "Vistoria da entrega" : "Vistoria da retirada") + '</h1><div class="sub">DEA+ Hemocentro Animal · reserva ' + esc(D.id) + " · " + esc(D.paciente) + " · " + esc(D.clinica) + "</div>";
+  if (DEMO) h += '<div class="av">Demonstração. Nada é gravado.</div>';
   if (fim) return pintarFeita(h);
   if (FASE === "entrega" && !D.termosOk) h += '<div class="av">Os termos desta reserva ainda não têm todas as assinaturas. A entrega fica registrada e a DEA+ recebe o aviso.</div>';
   if (FASE === "retirada" && D.situacao !== "entregue") h += '<div class="av">A câmara desta reserva não está registrada como entregue na clínica.</div>';
@@ -2383,6 +2424,7 @@ function pintarFeita(h) {
   if (V.doc) h += '<div class="cx">' + docHtml(V.doc) + (V.avarias === "marcadas" ? V.marcas.map((m) => '<div class="marca">' + miniFoto(V.fotosUrl[m.foto], [m]) + "<div><b>" + esc(nomeF(m.foto)) + "</b><br><small>" + esc(notaMarca(m)) + "</small></div></div>").join("") : "") + "</div>";
   h += '<div class="cx"><h2>Fotos da vistoria</h2><div class="fotos">' + (S.D.fotos || []).map((f) => f.k).filter((k) => V.fotosUrl[k]).map((k) => '<a class="ft tem" href="' + esc(V.fotosUrl[k]) + '" target="_blank" rel="noopener"><img src="' + esc(V.fotosUrl[k]) + '" alt=""><span>' + esc(nomeF(k)) + "</span></a>").join("") + "</div></div>";
   if (!V.ciencia) h += '<div class="cx"><h2>Confirmação de quem ' + (FASE === "entrega" ? "recebeu" : "entregou a câmara") + '</h2>' + identRec(V.recebedor || {}) + "<label>Assinatura</label>" + caixaAss() + '<div class="bts um"><button class="btn" data-a="ciencia">Confirmo o registro</button></div></div>';
+  if (DEMO) h += '<div class="bts um"><button class="btn sec" onclick="location.reload()">Recomeçar a demonstração</button></div>';
   $("#app").innerHTML = h; ligarAss(); ligarCampos(); setTimeout(guardarVistoriaNaOs, 500);
 }
 function docHtml(D) {
@@ -2396,6 +2438,7 @@ function salvarDepois() { clearTimeout(tS); tS = setTimeout(() => { tS = null; s
 // tudo guardado sozinho (Plínio, 19/12/2026): o que está esperando para salvar vai na hora em que a tela sai da frente ou fecha,
 // e o que ainda só existe na tela (assinatura desenhada, temperatura escrita) fica no aparelho até ser confirmado
 const RASC = "cvh_vist_" + TK + "_" + FASE + "_", rasc = (k, v) => { try { if (v === undefined) return localStorage.getItem(RASC + k) || ""; if (v === "" || v == null) localStorage.removeItem(RASC + k); else localStorage.setItem(RASC + k, v); } catch (_) {} return ""; };
+if (DEMO) { try { Object.keys(localStorage).filter((k) => k.indexOf(RASC) === 0).forEach((k) => localStorage.removeItem(k)); } catch (_) {} }
 const salvarSaindo = () => { if (tS && !(S.V || {}).concluida) { clearTimeout(tS); tS = null; srv("camVistoriaSalvar", TK, FASE, dadosV()).catch(() => {}); } };
 document.addEventListener("visibilitychange", () => { if (document.hidden) salvarSaindo(); }); window.addEventListener("pagehide", salvarSaindo);
 document.addEventListener("input", (e) => { if (e.target && e.target.id === "tpMan") rasc("tp", e.target.value); });
@@ -2520,7 +2563,7 @@ async function lerVisor(b64) {
   delete S.V.temp; S.lido = null; S.falhaLeitura = ""; S.corrigir = false; S.lendo = true; pintar();
   try {
     if (!b64) { const bl = await (await fetch(S.V.fotosUrl.visor)).blob(); b64 = await comprimir(new File([bl], "visor.jpg", { type: bl.type || "image/jpeg" })); }
-    const x = await srv("camLerVisor", TK, b64); S.lido = x.temperatura; if (x.temperatura == null) S.falhaLeitura = "Não deu para ler o visor. Repita a foto com o visor ligado ou informe o valor.";
+    const x = await srv("camLerVisor", TK, b64); S.lido = x.temperatura; if (x.temperatura == null) S.falhaLeitura = DEMO ? "Na demonstração o visor não é lido sozinho. Informe o valor que aparece no visor." : "Não deu para ler o visor. Repita a foto com o visor ligado ou informe o valor.";
   } catch (e) { S.falhaLeitura = (e.message || "A leitura automática falhou.") + " Informe o valor ou repita a foto."; }
   S.lendo = false; pintar();
 }
@@ -2615,7 +2658,7 @@ async function pdfVistoria(cel) {
   } finally { box.remove(); }
 }
 async function guardarVistoriaNaOs() {
-  const V = S.V; if (!V.concluida || guardarVistoriaNaOs.feito) return; if (V.pdf && V.pdf.a4 && (V.pdf.ciencia || !V.ciencia)) return;
+  const V = S.V; if (DEMO || !V.concluida || guardarVistoriaNaOs.feito) return; if (V.pdf && V.pdf.a4 && (V.pdf.ciencia || !V.ciencia)) return;
   guardarVistoriaNaOs.feito = true; try { await srv("camVistoriaPdf", TK, FASE, { a4: await pdfVistoria(false), cel: await pdfVistoria(true) }); V.pdf = { a4: "1", ciencia: !!V.ciencia }; } catch (_) {} guardarVistoriaNaOs.feito = false;
 }
 </script></body></html>
