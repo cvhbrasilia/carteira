@@ -2106,7 +2106,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261224161521">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#B8CBC5"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261224182451">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3540,7 +3540,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224161521';
+  var VERSAO = '20261224182451';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -12500,6 +12500,9 @@ const ldrSit = { aguardando: 'A conferir', conferido: 'A enviar', enviado: 'Envi
 async function laudosRecHome() {
   let R; try { R = await api('ldrListar', E.sessao); } catch (_) { return; }
   E.ldr = R; const box = $('#ldHome'); if (!box || !R) return;
+  // tipagem e prova de compatibilidade do mesmo atendimento em dois laudos: a lista junta sozinha (uma tentativa por par em cada entrada no app) e é refeita com o laudo único
+  { const par = (R.podeConferir || R.podeEnviar) ? (R.lista || []).find(x => x.juntarCom && !(E.ldrJt || (E.ldrJt = {}))[x.id] && R.lista.some(y => y.id === x.juntarCom)) : null;
+    if (par) { E.ldrJt[par.id] = 1; ldrJuntarPdfs(par, R.lista.find(y => y.id === par.juntarCom)).then(() => { E.ldr = null; if ($('#ldHome')) laudosRecHome(); }).catch(() => {}); } }
   clearTimeout(E.tLdH); E.tLdH = setTimeout(() => { if ($('#ldHome')) laudosRecHome(); }, 120000);
   const conf = R.podeConferir ? R.lista.filter(x => x.situacao === 'aguardando') : [], env = R.podeEnviar ? R.lista.filter(x => x.situacao === 'conferido') : [];
   if (!R.podeConferir && !R.podeEnviar) { box.hidden = true; return; }
@@ -12510,6 +12513,32 @@ async function laudosRecHome() {
   quadroNovidade('ldHome', Math.max(0, ...todos.map(tsL)), todos.length);
   box.innerHTML = '<div class="ped-cab"><b>Laudos de receptores</b><span>' + esc(partes.join(' · ')) + '</span></div>' + todos.map(linha).join('');
   recolhivel(box);
+}
+// junta num laudo só a tipagem (y) e a prova de compatibilidade (x) do mesmo paciente: os PDFs são montados aqui (A4 com as folhas da tipagem e depois as da
+// prova; celular em página única), gravados no laudo da prova, e o laudo separado da tipagem sai da fila (ldrJuntado). É o mesmo caminho do botão
+// "Juntar com a tipagem" e da junção feita sozinha pela lista (Plínio, 24/12/2026: tipagem e prova do mesmo atendimento sempre juntas).
+async function ldrJuntarPdfs(x, y) {
+  const ach = id => (E.d.laudosReceptor || []).find(r => r.id === id); let rp = ach(x.id), rt = ach(y.id);
+  if (!rp || !rt) { E.d = await api('painelDados', E.sessao); E.u = E.d.usuario; rp = ach(x.id); rt = ach(y.id); }
+  if (!rp || !rt || !x.a4 || !x.cel || !y.a4 || !y.cel) throw new Error('Os dois laudos precisam estar com os PDFs. Abra a lista de novo.');
+  if (!window.PDFLib) await carregarScript(LIB_PDF); const { PDFDocument } = PDFLib;
+  const baixar = async id => { const r = await fetch(CVH_SERVIDOR.arquivo(id)); if (!r.ok) throw new Error('Não consegui abrir um dos PDFs.'); return new Uint8Array(await r.arrayBuffer()); };
+  const [tA4, pA4, tCel, pCel] = await Promise.all([baixar(y.a4), baixar(x.a4), baixar(y.cel), baixar(x.cel)]);
+  // A4: as folhas da tipagem e depois as da prova de compatibilidade
+  const a4 = await PDFDocument.create(); for (const src of [tA4, pA4]) { const d = await PDFDocument.load(src); (await a4.copyPages(d, d.getPageIndices())).forEach(pg => a4.addPage(pg)); }
+  // celular: página única contínua, a tipagem em cima e a prova embaixo, na mesma largura
+  const cel = await PDFDocument.create(), pgs = []; for (const src of [tCel, pCel]) { const d = await PDFDocument.load(src); for (const pg of d.getPages()) pgs.push(await cel.embedPage(pg)); }
+  const W = Math.max(...pgs.map(p => p.width)), alt = p => p.height * W / p.width, H = pgs.reduce((t, p) => t + alt(p), 0), pag = cel.addPage([W, H]); let yy = H;
+  for (const p of pgs) { const h = alt(p); yy -= h; pag.drawPage(p, { x: 0, y: yy, width: W, height: h }); }
+  const b64 = async doc => { const u8 = await doc.save(); let s2 = ''; for (let k = 0; k < u8.length; k += 0x8000) s2 += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000)); return btoa(s2); };
+  const nome = String(x.paciente || 'laudo').replace(/[^\w-]+/g, '_'), a4b = await b64(a4), [fA4, fCel] = await Promise.all([api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_A4.pdf', 'application/pdf', a4b, false), api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_celular.pdf', 'application/pdf', await b64(cel), false)]);
+  const dt = rt.dados || {}, tipD = dt.tipoLaudo === 'tipagem' ? dt.detalhe : (dt.detalhe || {}).tipagem, dp = Object.assign({}, rp.dados, { a4: fA4, cel: fCel, titulo: 'Tipagem sanguínea e prova de compatibilidade', juntadoCom: y.id, detalhe: Object.assign({}, (rp.dados || {}).detalhe || {}, tipD ? { tipagem: tipD } : {}) });
+  const salvo = await api('salvarRegistro', E.sessao, { id: rp.id, animalId: 'receptor', tipo: 'laudo', grupo: 'laudo', data: rp.data, proxima: '', vetId: rp.vetId || '', dados: dp });
+  Object.assign(rp, salvo || {}, { dados: dp });
+  const j = await api('ldrJuntado', E.sessao, x.id, y.id);
+  // nos arquivos da OS, o PDF juntado toma o lugar do PDF da prova
+  for (const at of ((j || {}).atendimentos || [])) { try { await api('fxAtArquivo', E.sessao, at, { b64: a4b, nome: nome + '_tipagem_e_prova_A4.pdf', mime: 'application/pdf', tipo: 'laudo', regId: rp.id }); } catch (_) {} }
+  return true;
 }
 function ldrParTipagem(R, x) { const nk = v => semAc(String(v || '')).trim(); return (R.lista || []).find(y => y.id !== x.id && y.situacao === 'conferido' && /tipagem/i.test(y.titulo || '') && !/compatib/i.test(y.titulo || '') && nk(y.paciente).split(/\s+/)[0] === nk(x.paciente).split(/\s+/)[0]) || null; }
 // bloco da clínica depois do envio: WhatsApp e mensagem, ou o botão para mandar só para a clínica
@@ -13486,18 +13515,22 @@ function msgTransfusao(o, r, tipo) {
     const b = sel[0], vol = b ? b.vol : arredTx(r.vol), ht = duvida ? null : b ? b.ht : r.limitado ? null : r.nCh ? r.htCom(r.vol) : numTx(o.des);
     return 'Inicialmente, recomendamos a transfusão de 1 un de CH (volume ' + (b ? (b.inteira ? 'disponível de ' : 'de ') : r.limitado ? 'de no máximo ' : 'de ') + f0(vol) + ' mL)' + (ht != null ? '. Esse volume deve subir pra uns ' + faixa(ht) : '') + REP + TX_FIM_GATO;
   }
+  // cães: o volume escrito na mensagem de 1 CH nunca passa do Volume de cada CH (250 mL), mesmo que a bolsa enviada tenha mais (Plínio, 24/12/2026:
+  // "a ideia é sempre ficar 250 mL, mesmo que a gente mande a mais"). Com a bolsa escolhida, a faixa do Ht continua a do volume que vai de verdade;
+  // sem bolsa escolhida, é a de 250 mL. Só a mensagem muda: o volume da conta, a busca no estoque e o orçamento ficam como estavam.
+  const teto = numTx(r.bolsa) || 0, cap = v => teto ? Math.min(v, teto) : v, volG = arredTx(r.vol), passa = !!teto && volG > teto;
   if (sel.length && !duvida) {
-    const vs = sel.map(x => x.vol), hs = sel.map(x => x.ht), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    const vs = sel.map(x => cap(x.vol)), hs = sel.map(x => x.ht), v0 = Math.min(...vs), v1 = Math.max(...vs);
     return 'O ideal seria fazer 1 CH de ' + (v0 === v1 ? 'no máximo ' + f0(v1) : f0(v0) + ' a ' + f0(v1)) + 'ml pra uns ' + faixa(Math.max(...hs)) + REP + TX_FIM;
   }
   // volume limitado a 22 mL/kg ou Ht duvidoso: sem a estimativa do Ht, só o volume máximo
-  if (r.limitado || htDuvidosoTx(o)) return 'O ideal seria fazer 1 CH de no máximo ' + f0(arredTx(r.vol)) + 'ml, inicialmente, e após a transfusão, seria recomendado repetir os exames pra reavaliar a necessidade de novas transfusões' + TX_FIM;
+  if (r.limitado || htDuvidosoTx(o)) return 'O ideal seria fazer 1 CH de no máximo ' + f0(cap(volG)) + 'ml, inicialmente, e após a transfusão, seria recomendado repetir os exames pra reavaliar a necessidade de novas transfusões' + TX_FIM;
   if (tipo === 'varias') {
     const n = Math.max(2, Math.min(4, Math.ceil(r.vol / r.bolsa - 0.15)));
     return Array.from({ length: n }, (_, i) => (i + 1) + ' CH de ' + f0(r.bolsa) + 'ml pra uns ' + faixa(r.htCom((i + 1) * r.bolsa))).join('\n') +
       '\n \nO ideal seria fazer 1 CH, inicialmente, e após a transfusão, seria recomendado repetir os exames pra reavaliar a necessidade de novas transfusões' + (gato ? TX_FIM_GATO : TX_FIM);
   }
-  return 'O ideal seria fazer 1 CH de no máximo ' + f0(arredTx(r.vol)) + 'ml pra uns ' + faixa(r.nCh ? r.htCom(r.vol) : numTx(o.des)) +
+  return 'O ideal seria fazer 1 CH de no máximo ' + f0(cap(volG)) + 'ml pra uns ' + faixa(passa ? r.htCom(teto) : r.nCh ? r.htCom(r.vol) : numTx(o.des)) +
     '\n\nApós a transfusão, seria recomendado repetir os exames pra reavaliar a necessidade de novas transfusões' + TX_FIM;
 }
 // nota interna da calculadora: só aparece para o médico veterinário padrão do CVH (Plínio), nunca na mensagem
@@ -13662,6 +13695,11 @@ function caixaHb(T) {
     (baixo ? '<label class="hc-chk"><input type="checkbox" id="hcUsarHb"' + (T.usarHb ? ' checked' : '') + '> Calcular com o Ht pela hemoglobina (' + n1h(eq) + '%)</label>' : '') + '</div>';
 }
 /* ── HemoCalculadora × estoque (12, 14 a 16): bolsas candidatas com justificativa; a escolha fica com o médico veterinário ── */
+// doador da bolsa nas listas da HemoCalculadora, com a etiqueta colorida da tipagem (Plínio, 24/12/2026: DEA 1 − em vermelho e DEA 1 + em azul, as mesmas do Hemo Estoque);
+// sem tipagem reconhecida, fica o texto de antes
+// doador na lista de bolsas da HemoCalculadora (Plínio, 24/12/2026): a etiqueta colorida do DEA 1 (negativo em vermelho, positivo em azul; no gato, a do tipo) no lugar do texto; sem tipo reconhecido, o texto de antes
+const txDoadorHtml = x => { const a = animalDe(x.u.animal_id) || { especie: (x.u.dados || {}).especie || '', tipoSanguineo: (x.u.dados || {}).tipoSanguineo || '' }, nome = a.nome || (x.u.dados || {}).doador || '', selo = seloTipo({ especie: a.especie, tipoSanguineo: a.tipoSanguineo }); const txt = /^DEA 1 [−+]$/.test(x.comp.txt || '') && !/pos|neg/i.test(a.tipoSanguineo || '') ? (a.tipoSanguineo || '') : x.comp.txt;  /* cadastro "Não tipado" não é DEA 1 positivo */
+  return esc(selo ? nome : [nome, txt].filter(Boolean).join(', ')) + selo; };
 async function estoqueTx(forcar) { if (!forcar && E.txEst && Date.now() - E.txEst.t < 60000 && E.txEst.teste === !!E.fxTeste) return E.txEst.d; const d = await api('estDados', E.sessao, !!E.fxTeste); E.txEst = { t: Date.now(), d, teste: !!E.fxTeste }; return d; }
 function htBolsaTx(u, T) { const D = u.dados || {}, m = numTx(D.htFinal != null ? D.htFinal : D.microHt != null ? D.microHt : (D.ch || {}).htFinal); return m ? { v: m, med: true } : { v: numTx(T.doa) || 65, med: false }; }
 function compativelTx(u, T) {
@@ -13712,10 +13750,10 @@ async function bolsasTx(T, r) {
   // fluxo novo (orçamento por link, OS, testes, liberação e saída) vale também fora do modo teste; o bloco antigo fica só para o atendimento já aberto escolhido aqui (pedido da Intensivet)
   if (E.fxTeste || !at) { E.fxUlt = { T, r }; box.innerHTML = cab + fxBlocoTx(L, resto, just, r) + '</section>'; return ligar(); }
   box.innerHTML = cab + blocoAt + blocoSep + (L.length ? '<p class="nota">Necessidade de ' + n0h(r.vol) + ' mL + margem de ' + n0h(margem) + ' mL (busca ' + n0h(alvo) + ' mL). Sugestões, a decisão fica com você:</p>' + L.map(x => { const a = animalDe(x.u.animal_id) || {};
-      return '<div class="venc" style="cursor:default"><div class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + esc([a.nome || (x.u.dados || {}).doador, x.comp.txt].filter(Boolean).join(', ')) + '<small>' + esc(just(x)) + '</small></div><div class="mini-bts"><button class="mini" data-acao="tx-prova" data-v="' + esc(x.u.id) + '">Selecionar para prova de compatibilidade</button><button class="mini" data-acao="tx-emerg" data-v="' + esc(x.u.id) + '" style="background:#B43E49;color:#fff;border-color:#B43E49">Emergência: liberar sem prova</button>' + btFrac(x) + '</div></div>'; }).join('') +
+      return '<div class="venc" style="cursor:default"><div class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + txDoadorHtml(x) + '<small>' + esc(just(x)) + '</small></div><div class="mini-bts"><button class="mini" data-acao="tx-prova" data-v="' + esc(x.u.id) + '">Selecionar para prova de compatibilidade</button><button class="mini" data-acao="tx-emerg" data-v="' + esc(x.u.id) + '" style="background:#B43E49;color:#fff;border-color:#B43E49">Emergência: liberar sem prova</button>' + btFrac(x) + '</div></div>'; }).join('') +
       '<p class="nota">A escolha no estoque não substitui a prova de compatibilidade.</p>' : '<p class="nota">Nenhuma bolsa de CH disponível que combine com a espécie' + (T.tipPac ? ' e a tipagem' : '') + '.</p>') +
     (resto.length ? '<div class="mini-bts"><button class="mini" data-acao="tx-outras">' + (E.txOutras ? 'Esconder as outras bolsas' : 'Escolher outra bolsa do estoque (' + resto.length + ')') + '</button></div>' +
-      (E.txOutras ? resto.map(x => { const a = animalDe(x.u.animal_id) || {}; return '<div class="venc" style="cursor:default"><div class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + esc([a.nome || (x.u.dados || {}).doador, x.comp.txt].filter(Boolean).join(', ')) + '<small>' + esc(just(x)) + '</small></div><div class="mini-bts"><button class="mini" data-acao="tx-prova" data-v="' + esc(x.u.id) + '">Selecionar para prova de compatibilidade</button><button class="mini" data-acao="tx-emerg" data-v="' + esc(x.u.id) + '" style="background:#B43E49;color:#fff;border-color:#B43E49">Emergência: liberar sem prova</button>' + btFrac(x) + '</div></div>'; }).join('') : '') : '') + '</section>';
+      (E.txOutras ? resto.map(x => { const a = animalDe(x.u.animal_id) || {}; return '<div class="venc" style="cursor:default"><div class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + txDoadorHtml(x) + '<small>' + esc(just(x)) + '</small></div><div class="mini-bts"><button class="mini" data-acao="tx-prova" data-v="' + esc(x.u.id) + '">Selecionar para prova de compatibilidade</button><button class="mini" data-acao="tx-emerg" data-v="' + esc(x.u.id) + '" style="background:#B43E49;color:#fff;border-color:#B43E49">Emergência: liberar sem prova</button>' + btFrac(x) + '</div></div>'; }).join('') : '') : '') + '</section>';
   ligar();
 }
 /* ── Fluxo novo do atendimento (etapas 1 a 3), em modo teste ── */
@@ -13725,7 +13763,7 @@ function fxSinal(id) { const u = ((((E.txEst || {}).d || {}).unidades) || []).fi
 function fxDuasErro() { if (!fxDuas() || !E.tx.fxPre2) return ''; const a = fxSinal(E.tx.fxPre), b = fxSinal(E.tx.fxPre2); return a && b && a !== b ? '' : 'Com 2 bolsas, escolha uma DEA 1 positivo e uma DEA 1 negativo.'; }
 function fxBlocoTx(L, resto, just, r) {
   const sel = E.tx.fxPre || '', sel2 = fxDuas() ? E.tx.fxPre2 || '' : '', linha = x => { const a = animalDe(x.u.animal_id) || {}, on = sel === x.u.id || sel2 === x.u.id;
-    return '<button class="fx-bolsa' + (on ? ' on' : '') + '" data-acao="fx-pre" data-v="' + esc(x.u.id) + '"><span class="fx-ck">' + (on ? '✅' : '') + '</span><span class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + esc([a.nome || (x.u.dados || {}).doador, x.comp.txt].filter(Boolean).join(', ')) + '<small>' + esc(just(x)) + '</small></span></button>'; };
+    return '<button class="fx-bolsa' + (on ? ' on' : '') + '" data-acao="fx-pre" data-v="' + esc(x.u.id) + '"><span class="fx-ck">' + (on ? '✅' : '') + '</span><span class="t"><b>' + esc(x.u.id) + ' · ' + n0h(x.v) + ' mL</b>' + (x.inte ? ' <span class="chip-inte">INTENSIVET</span>' : '') + ' · ' + txDoadorHtml(x) + '<small>' + esc(just(x)) + '</small></span></button>'; };
   return (E.fxTeste ? '<div class="fx-teste">Modo teste · só bolsas de teste, nada vai para o estoque real</div>' : '') +
     (L.length ? '<p class="nota">Necessidade de ' + n0h(r.vol) + ' mL. Toque na bolsa para pré-selecionar (não reserva).' + (fxDuas() ? ' Paciente sem tipagem: dá para pré-selecionar 2 bolsas, uma DEA 1 positivo e uma DEA 1 negativo. Com o resultado da tipagem, o atendimento fica com a certa e a outra volta ao estoque.' : '') + '</p>' + L.map(linha).join('') +
       (resto.length ? '<div class="mini-bts"><button class="mini" data-acao="tx-outras">' + (E.txOutras ? 'Esconder as outras bolsas' : 'Ver outra bolsa (' + resto.length + ')') + '</button></div>' + (E.txOutras ? resto.map(linha).join('') : '') : '')
@@ -19584,27 +19622,10 @@ const ACOES = {
   // junta os dois laudos prontos, sem abrir de novo: os PDFs da tipagem e da prova de compatibilidade viram um laudo só (tipagem primeiro, a prova no fim);
   // o laudo da prova fica com os PDFs juntos e o da tipagem é arquivado
   'ldr-juntar': async b => { const R = E.ldr, x = (R.lista || []).find(y => y.id === b.dataset.id), y = x && ldrParTipagem(R, x); if (!x || !y) return toast('Não achei o laudo da tipagem para juntar.', 5000);
-    const rp = (E.d.laudosReceptor || []).find(r => r.id === x.id), rt = (E.d.laudosReceptor || []).find(r => r.id === y.id);
-    if (!rp || !rt || !x.a4 || !x.cel || !y.a4 || !y.cel) return toast('Os dois laudos precisam estar com os PDFs. Abra a lista de novo.', 6000);
     if (!confirm('Juntar a tipagem e a prova de compatibilidade de ' + (x.paciente || 'este paciente') + ' num laudo só? O laudo separado da tipagem é arquivado.')) return;
     b.disabled = true; b.textContent = 'Juntando…';
-    try { if (!window.PDFLib) await carregarScript(LIB_PDF); const { PDFDocument } = PDFLib;
-      const baixar = async id => { const r = await fetch(CVH_SERVIDOR.arquivo(id)); if (!r.ok) throw new Error('Não consegui abrir um dos PDFs.'); return new Uint8Array(await r.arrayBuffer()); };
-      const [tA4, pA4, tCel, pCel] = await Promise.all([baixar(y.a4), baixar(x.a4), baixar(y.cel), baixar(x.cel)]);
-      // A4: as folhas da tipagem e depois as da prova de compatibilidade
-      const a4 = await PDFDocument.create(); for (const src of [tA4, pA4]) { const d = await PDFDocument.load(src); (await a4.copyPages(d, d.getPageIndices())).forEach(pg => a4.addPage(pg)); }
-      // celular: página única contínua, a tipagem em cima e a prova embaixo, na mesma largura
-      const cel = await PDFDocument.create(), pgs = []; for (const src of [tCel, pCel]) { const d = await PDFDocument.load(src); for (const pg of d.getPages()) pgs.push(await cel.embedPage(pg)); }
-      const W = Math.max(...pgs.map(p => p.width)), alt = p => p.height * W / p.width, H = pgs.reduce((t, p) => t + alt(p), 0), pag = cel.addPage([W, H]); let yy = H;
-      for (const p of pgs) { const h = alt(p); yy -= h; pag.drawPage(p, { x: 0, y: yy, width: W, height: h }); }
-      const b64 = async doc => { const u8 = await doc.save(); let s2 = ''; for (let k = 0; k < u8.length; k += 0x8000) s2 += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000)); return btoa(s2); };
-      const nome = String(x.paciente || 'laudo').replace(/[^\w-]+/g, '_'), [fA4, fCel] = await Promise.all([api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_A4.pdf', 'application/pdf', await b64(a4), false), api('salvarArquivo', E.sessao, 'receptor', nome + '_tipagem_e_prova_celular.pdf', 'application/pdf', await b64(cel), false)]);
-      const dt = rt.dados || {}, tipD = dt.tipoLaudo === 'tipagem' ? dt.detalhe : (dt.detalhe || {}).tipagem, dp = Object.assign({}, rp.dados, { a4: fA4, cel: fCel, titulo: 'Tipagem sanguínea e prova de compatibilidade', juntadoCom: y.id, detalhe: Object.assign({}, (rp.dados || {}).detalhe || {}, tipD ? { tipagem: tipD } : {}) });
-      const salvo = await api('salvarRegistro', E.sessao, { id: rp.id, animalId: 'receptor', tipo: 'laudo', grupo: 'laudo', data: rp.data, proxima: '', vetId: rp.vetId || '', dados: dp });
-      Object.assign(rp, salvo || {}, { dados: dp });
-      await api('ldrArquivar', E.sessao, y.id);
-      E.ldr = null; fecharFolha(); toast('Laudos juntados. Envie o laudo da prova de compatibilidade: ele já tem a tipagem junto.', 7000); laudosRecHome(); ldrAbrir(x.id);
-    } catch (e) { b.disabled = false; b.textContent = 'Juntar com a tipagem'; toast(e.message, 7000); } },
+    try { await ldrJuntarPdfs(x, y); E.ldr = null; fecharFolha(); toast('Laudos juntados. Envie o laudo da prova de compatibilidade: ele já tem a tipagem junto.', 7000); laudosRecHome(); ldrAbrir(x.id); }
+    catch (e) { b.disabled = false; b.textContent = 'Juntar com a tipagem'; toast(e.message, 7000); } },
   'ldr-arquivar': async b => { b.disabled = true; try { await api('ldrArquivar', E.sessao, b.dataset.id); fecharFolha(); toast('Laudo arquivado, sem envio.'); laudosRecHome(); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   // enviado sem a clínica: manda só para a clínica depois
   'ldr-cli': async b => {
