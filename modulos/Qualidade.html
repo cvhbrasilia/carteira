@@ -152,7 +152,7 @@ input,select,textarea{font:inherit;font-size:15px;color:var(--tinta);border:1px 
 .lote td select{padding:5px 6px;font-size:13px}
 @media print{.bts,.periodo,.abas,.veu,.gaveta{display:none!important}.cx{box-shadow:none;border:1px solid #ddd;break-inside:avoid}body{background:#fff}}
 .fl-it{border:1px solid #C6B098;border-left:5px solid #C49A6C;border-radius:12px;padding:10px 12px;margin-top:10px;background:#fff}.fl-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}.fl-cab small{color:#7a6a5e}
-.fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}
+.fl-cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-bottom:8px}.fl-cps label{display:flex;flex-direction:column;gap:4px;font-size:13px}.fl-in{font:inherit;padding:8px 10px;border:1px solid #C6B098;border-radius:10px}.fl-in.erro{border-color:#A83D3D}.fl-it [data-a=flSalvar]{width:100%}.fl-bts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.fl-bts .btn{width:100%;min-width:0;padding-left:6px;padding-right:6px}
 .fl-n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#A83D3D;color:#fff;font-size:12px;margin-left:4px}
 .fl-op{display:flex;flex-direction:column;gap:6px;grid-column:1 / -1}.fl-op>span{font-size:13px}.fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips button{font:inherit;font-size:15px;min-width:54px;padding:8px 10px;border-radius:999px;border:1px solid #C6B098;background:#EEE5DB;color:#5F130F;cursor:pointer}.fl-chips button.on{background:#A83D3D;border-color:#A83D3D;color:#fff}
 .esp-linha{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;margin:0 0 12px}
@@ -227,6 +227,8 @@ const COMP = {
   CP: { n: "Concentrado de plaquetas", c: "#C49A6C" }, CRIO: { n: "Crioprecipitado", c: "#C6B098" }, DOA: { n: "Hemograma do doador", c: "#8E2B27" }
 };
 const doacaoDe = (b) => S.doa.find((d) => d.numero === b) || null;
+// nome do doador da coleta: pela ficha de doação ou, sem ela, pelo estoque e pela produção
+const nomeColeta = (b) => { const d = doacaoDe(b); return (d && d.nome) || (CTX.nomesColeta || {})[b] || ""; };
 const sagDe = (b) => S.sag.find((x) => x.bolsa === b) || null;
 // espécie da bolsa: a do estudo de SAG ou a do doador da ficha (cães e gatos separados no estudo, Plínio 15/12/2026)
 const espDe = (b) => { const s = sagDe(b), d = doacaoDe(b), e = (s && s.especie) || (d && d.especie) || ""; return /gat|fel/i.test(e) ? "gato" : "cao"; };
@@ -507,12 +509,23 @@ function faltas() {
 }
 function telaFalta() {
   const L = faltas(); if (!L.length) return cartao("Falta lançar", "", '<p class="vazio">Nada faltando. Tudo o que é digitado já foi lançado.</p>');
-  return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é digitado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão. Se um dado não existe, digite nr.",
-    '<div class="fl-grade">' + L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
+  return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é lançado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão.",
+    '<div class="fl-grade">' + L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${nomeColeta(x.b) ? esc(nomeColeta(x.b)) + " · " : ""}${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
       ? `<div class="fl-op"><span>${rot}</span><input type="hidden" class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" value=""><div class="fl-chips c${tp.length + 1}">${tp.concat(["nr"]).map((o) => `<button type="button" data-a="flOp" data-v="${o}">${o === "nr" ? "não feito" : o === "outro" ? "outro valor" : o.replace(".", ",")}</button>`).join("")}</div>${tp.includes("outro") ? '<input class="fl-outro" inputmode="decimal" placeholder="digite o pH, ex.: 6,5" hidden>' : ""}</div>`
       : tp === "peso" ? `<div class="fl-op fl-peso"><span>Volume do CP</span><div class="fl-pv"><label>Peso da bolsa (g)<span class="fl-pf"><input id="flP${i}" class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="peso" data-alvo="CP" placeholder="digite ou foto"><button type="button" class="fl-cam" data-a="flFoto" data-v="flP${i}" aria-label="Foto do visor da balança">📷</button></span></label><label>ou o volume (mL)<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="volume" data-alvo="CP" placeholder="digite"></label></div><small class="fl-vc" data-p="flP${i}">O volume sai do peso pela tara (${fmt(S.P.taraCP, 0)} g) e pela densidade do CP. Sem o peso, as plaquetas usam o volume médio e os leucócitos ficam sem cálculo.</small></div>`
+      : k === "htFinalMicro" ? `<div class="fl-op"><span>Micro-Ht final do CH com SAG</span><small class="fl-vc">Feito na Produção, pela foto do capilar, com a leitura e o escalímetro.</small></div>`
       : `<label>${rot}<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" placeholder="digite"></label>`).join("")}</div>
-      <button class="btn peq" data-a="flSalvar" data-v="${i}"${x.over ? ' data-over="1"' : ""}>Salvar ${esc(x.b)}</button></div>`).join("") + "</div>");
+      <div class="fl-bts">${x.f.every((y) => y[0] === "htFinalMicro") ? `<button class="btn peq" data-a="flMicro" data-v="${esc(x.b)}">Fazer o micro-Ht</button>` : `<button class="btn peq" data-a="flSalvar" data-v="${i}"${x.over ? ' data-over="1"' : ""}>Salvar ${esc(x.b)}</button>`}<button class="btn peq sec" data-a="flArq" data-b="${esc(x.b)}" data-c="${x.comp}">Não feito · arquivar</button></div></div>`).join("") + "</div>");
+}
+// controle que realmente não foi feito e já passou (Plínio, 24/12/2026): tudo o que falta na bolsa fica registrado como não realizado ("nr") e ela sai do Falta lançar
+async function arquivarFalta(bt) {
+  const x = faltas().find((y) => y.b === bt.dataset.b && y.comp === bt.dataset.c); if (!x) return pintar();
+  if (!confirm("Arquivar " + (nomeColeta(x.b) ? nomeColeta(x.b) + " · " : "") + x.b + " · " + x.comp + " como não feito? O que falta fica registrado como não realizado e a bolsa sai do Falta lançar.")) return;
+  bt.disabled = true;
+  try { for (const f of x.f) await gravarCelula(bt, x.b, f[0], f[3], "nr");
+    if (faltas().some((y) => y.b === x.b && y.comp === x.comp)) throw new Error("Não consegui arquivar. Tente de novo.");
+    toast("Arquivado como não feito."); pintar();
+  } catch (e) { toast(e.message, 7000); bt.disabled = false; }
 }
 async function salvarFalta(bt) {
   const box = bt.closest(".fl-it"), ins = [...box.querySelectorAll(".fl-in")].filter((el) => el.value.trim()); if (!ins.length) return toast("Preencha pelo menos um campo.");
@@ -1520,11 +1533,13 @@ document.addEventListener("click", (ev) => {
   const ptl = ev.target.closest(".pt[data-lista]"); if (ptl) { const L = ptl.getAttribute("data-lista").split("|").filter(Boolean); abrirGaveta(ptl.getAttribute("data-tit") + " · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), '<div class="res">' + L.map((x) => { const [b, t] = x.split("::"); return `<div class="r" data-a="bolsa" data-v="${esc(b)}"><span class="n">Bolsa ${esc(b)}<small>${br(dataColeta(b))}</small></span>${t ? `<span class="v">${esc(t)}</span>` : ""}</div>`; }).join("") + "</div>"); return; }
   const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
   // somente leitura: nada que grave ou mexa nos dados do banco
-  if (RO && ["novo", "params", "salvarparams", "salvar", "salvarnovo", "salvarlote", "apagar", "pdfs", "pdfsArq", "pdfsRecebidos", "flFoto", "flSalvar", "flOp", "padrao", "nr", "cel", "concluida", "microft", "lotegrupo", "voltalote", "procyte", "plgoogle", "verpdf", "SAG", "mfvEsc", "mfvEscX", "mfvx"].includes(a)) return toast("Controle de qualidade de outro banco: somente leitura.");
+  if (RO && ["novo", "params", "salvarparams", "salvar", "salvarnovo", "salvarlote", "apagar", "pdfs", "pdfsArq", "pdfsRecebidos", "flFoto", "flSalvar", "flArq", "flMicro", "flOp", "padrao", "nr", "cel", "concluida", "microft", "lotegrupo", "voltalote", "procyte", "plgoogle", "verpdf", "SAG", "mfvEsc", "mfvEscX", "mfvx"].includes(a)) return toast("Controle de qualidade de outro banco: somente leitura.");
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
   else if (a === "esp") { S.esp = v; try { localStorage.setItem("cvh_cq_esp", v); } catch (_) {} pintar(); }
   else if (a === "espSet") { espDefinir(b.dataset.b, v, b); }
   if (a === "flSalvar") return salvarFalta(b);
+  if (a === "flArq") return arquivarFalta(b);
+  if (a === "flMicro") return ponte("abrirProducao", { item: "mi:" + v, de: "qualidade" }).catch((e) => toast(e.message, 6000));
   if (a === "exmTira") { S.ex.multi = (S.ex.multi || []).filter((x) => x !== v); return pintarAba(); }
   if (a === "exmLimpa") { S.ex.multi = []; return pintarAba(); }
   if (a === "exOrd") { S.ex.ordem = v; const y = window.scrollY; pintarAba(); window.scrollTo(0, y); return; }
@@ -1930,6 +1945,8 @@ function cropLigar(d) {
     var m = document.getElementById('modal'); if (m && m.classList.contains('on')) return true;
     // tela cheia por cima de tudo (gráfico da Central de inteligência): não atualiza ao arrastar
     if (document.querySelector('.ci-cheio,.sem-puxar')) return true;
+    // foto do micro-hematócrito aberta (recortar, marcar os pontos, escalímetro, tela cheia): arrastar o dedo para baixo nunca atualiza (Plínio, 24/12/2026: saía de tudo)
+    if (document.querySelector('.mh-ov,.mh-fs,.mfc-z')) return true;
     return false;
   }
   function mostrar(txt, p) {
