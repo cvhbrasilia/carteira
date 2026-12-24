@@ -61,7 +61,7 @@ window.CVH_MARCA = "ERIVIA";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224132756';
+  var VERSAO = '20261224142348';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2198,7 +2198,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224132756">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · Erívia"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F6F3EB"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261224142348">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · Erívia</title>
 <style>
@@ -2651,25 +2651,55 @@ carregar();
 
 // a vistoria concluída vai para os arquivos da OS no CVH (A4 e celular); de novo se a confirmação de quem recebe vier depois
 const carregarLib = (src) => new Promise((ok, erro) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => erro(new Error("Sem conexão")); document.head.appendChild(sc); });
-async function pdfVistoria(cel) {
+// fotos da vistoria dentro do PDF (Plínio, 24/12/2026): cada foto entra inteira, com a qualidade guardada e as marcas das avarias por cima
+async function fotosDoPdf() {
+  const V = S.V, L = [], M = numerar(V.marcas || []);
+  await Promise.all((S.D.fotos || []).filter((f) => V.fotosUrl[f.k]).map(async (f, i) => {
+    try { const bm = await createImageBitmap(await (await fetch(V.fotosUrl[f.k])).blob()), k = Math.min(1, 1200 / Math.max(bm.width, bm.height)), c = document.createElement("canvas"); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+      const g = c.getContext("2d"); g.drawImage(bm, 0, 0, c.width, c.height);
+      if (V.avarias === "marcadas") M.filter((m) => m.foto === f.k).forEach((m) => (m.tracos || []).forEach((t, j) => { if (!t.length) return;
+        g.beginPath(); t.forEach((p, n) => g[n ? "lineTo" : "moveTo"](p[0] * c.width, p[1] * c.height)); g.strokeStyle = m.cor || "#E0201B"; g.lineWidth = Math.max(4, c.width / 160); g.lineCap = g.lineJoin = "round"; g.stroke();
+        if (m.notas) { const q = pontoNum(t), r = Math.max(14, c.width / 44), x = q[0] * c.width, y = q[1] * c.height; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = "#B43E49"; g.fill(); g.lineWidth = r / 5; g.strokeStyle = "#fff"; g.stroke(); g.fillStyle = "#fff"; g.font = "700 " + Math.round(r * 1.1) + "px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String((m._n0 || 0) + j + 1), x, y + 1); } }));
+      const bin = atob(c.toDataURL("image/jpeg", 0.82).split(",")[1]), u8 = new Uint8Array(bin.length); for (let n = 0; n < bin.length; n++) u8[n] = bin.charCodeAt(n);
+      L[i] = { k: f.k, nome: f.nome, w: c.width, h: c.height, u8 };
+    } catch (_) {} }));
+  return L.filter(Boolean);
+}
+async function pdfVistoria(cel, F) {
   if (!window.htmlToImage) await carregarLib("bibliotecas/html-to-image.js"); if (!window.PDFLib) await carregarLib("bibliotecas/pdf-lib.min.js");
-  const V = S.V, W = cel ? 430 : 794, box = document.createElement("div"); box.style.cssText = "position:fixed;left:-30000px;top:0;width:" + W + "px";
+  F = F || []; const V = S.V, W = cel ? 430 : 794, PG = 1123, box = document.createElement("div"); box.style.cssText = "position:fixed;left:-30000px;top:0;width:" + W + "px";
   const sn = (x) => ({ sim: "sim", nao: "não" }[x] || "não informado"), resumo = '<h2 style="color:#123B40;margin:0 0 10px">' + (FASE === "entrega" ? "Vistoria da entrega" : "Vistoria do recolhimento") + " da câmara</h2><p>Reserva " + esc(S.D.id || "") + " · " + esc(S.D.clinica || "") + " · paciente " + esc(S.D.paciente || "") + "</p><p>" + (FASE === "entrega" ? "Entregue" : "Recolhida") + " em " + esc(hora(V.concluida)) + " por " + esc(V.entreguePor || "") + "</p><p>Temperatura do visor: " + (V.temp && V.temp.valor != null ? String(V.temp.valor).replace(".", ",") + " °C" : "não informada") + "</p>" + (V.emb && V.emb.ausente ? "<p>Embalagem da chave ausente</p>" : "<p>Saco: " + esc((V.emb || {}).saco || "") + " · envelope: " + esc((V.emb || {}).envelope || "") + " · lacre: " + esc((V.emb || {}).lacre || "") + "</p>") + (FASE === "retirada" ? "<p>Bolsa utilizada: " + sn(V.bolsaUsada) + "</p>" : "") + "<p>" + (V.avarias === "sem" ? "Sem avarias aparentes" : V.avarias === "marcadas" ? "Avarias marcadas" : "") + "</p>";
+  // fotos em grade: o lugar de cada uma é medido na folha e a foto é posta ali direto no PDF (não passa pela imagem da folha, para não perder qualidade)
+  // o quadro de cada foto tem a proporção das fotos (a do meio delas), para a foto ocupar o quadro inteiro: em pé, 4 por linha no A4; deitada, 3
+  const prs = F.map((f) => f.w / f.h).sort((a, b) => a - b), pr = Math.min(2, Math.max(0.5, prs[Math.floor(prs.length / 2)] || 4 / 3)), pe = pr < 1, cols = cel ? 2 : pe ? 4 : 3;
+  const fotosH = F.length ? '<p class="pf-t" style="margin:16px 0 6px;font-weight:800;color:#123B40;font-size:14px">Fotos da vistoria</p><div style="display:grid;grid-template-columns:repeat(' + cols + ',minmax(0,1fr));gap:8px">' + F.map((f, i) => '<div class="pf-c" style="min-width:0"><div class="pf-i" data-i="' + i + '" style="aspect-ratio:' + pr.toFixed(4) + ';background:#fff"></div><div style="font-size:11.5px;line-height:1.25;text-align:center;margin-top:3px">' + esc(f.nome) + "</div></div>").join("") + "</div>" : "";
   box.innerHTML = '<div style="width:' + W + "px;padding:" + (cel ? 22 : 44) + 'px;background:#fff;box-sizing:border-box;color:#3B2622">' + (V.doc ? docHtml(V.doc) : resumo) + (V.avarias === "marcadas" ? '<p style="margin:12px 0 4px"><b>Avarias marcadas</b></p>' + V.marcas.map((m) => "<p style=\"margin:2px 0\">" + esc(nomeF(m.foto)) + ": " + esc(notaMarca(m)) + "</p>").join("") : "") +
-    '<p style="margin:14px 0 0;font-size:13px">' + (V.ciencia ? "Confirmado por " + esc(V.ciencia.nome) + " em " + esc(hora(V.ciencia.em)) + "." : "Somente registro da equipe da Erívia.") + "</p></div>";
+    '<p style="margin:14px 0 0;font-size:13px">' + (V.ciencia ? "Confirmado por " + esc(V.ciencia.nome) + " em " + esc(hora(V.ciencia.em)) + "." : "Somente registro da equipe da Erívia.") + "</p>" + fotosH + "</div>";
   document.body.appendChild(box);
   try { if (document.fonts) await document.fonts.ready;
-    const el = box.firstElementChild, H = Math.ceil(el.getBoundingClientRect().height), alt = cel ? H : Math.max(1123, H), op = { width: W, height: alt, pixelRatio: 2, quality: 0.92, backgroundColor: "#ffffff" };
+    const el = box.firstElementChild, topo = (x) => x.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    // no A4, nenhuma linha de fotos fica cortada entre duas folhas: a que não cabe desce inteira para a folha seguinte
+    if (!cel && F.length) { const cs = [...el.querySelectorAll(".pf-c")], tit = el.querySelector(".pf-t");
+      for (let r = 0; r * cols < cs.length; r++) { const linha = cs.slice(r * cols, r * cols + cols), t0 = topo(r ? linha[0] : tit), fim = Math.max(...linha.map((c) => topo(c) + c.getBoundingClientRect().height)), pg = Math.floor(t0 / PG);
+        if (fim > (pg + 1) * PG - 40) { const d = (pg + 1) * PG + 44 - t0; if (r) linha.forEach((c) => { c.style.marginTop = d + "px"; }); else tit.style.marginTop = (16 + d) + "px"; } } }
+    const H = Math.ceil(el.getBoundingClientRect().height), alt = cel ? H : Math.max(PG, Math.ceil(H / PG) * PG), op = { width: W, height: alt, pixelRatio: 2, quality: 0.92, backgroundColor: "#ffffff" };
+    const e0 = el.getBoundingClientRect(), R = [...el.querySelectorAll(".pf-i")].map((d) => { const r = d.getBoundingClientRect(); return { i: +d.dataset.i, x: r.left - e0.left, y: r.top - e0.top, w: r.width, h: r.height }; });
     try { await htmlToImage.toJpeg(el, op); } catch (_) {}
     const url = await htmlToImage.toJpeg(el, op), bin = atob(url.split(",")[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    const pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(u8);
-    if (cel) { const e = 0.75, pg = pdf.addPage([W * e, alt * e]); pg.drawImage(img, { x: 0, y: 0, width: W * e, height: alt * e }); }
-    else { const pgH = 1123, n = Math.ceil(alt / pgH), e = 595.28 / 794; for (let k = 0; k < n; k++) { const pg = pdf.addPage([595.28, 841.89]); pg.drawImage(img, { x: 0, y: 841.89 - (alt - k * pgH) * e, width: 595.28, height: alt * e }); } }
+    const pdf = await PDFLib.PDFDocument.create(), img = await pdf.embedJpg(u8), ims = []; for (const f of F) ims.push(await pdf.embedJpg(f.u8));
+    const poe = (pg, e, base, r, dy) => { const f = F[r.i], k = Math.min(r.w / f.w, r.h / f.h), w = f.w * k, h = f.h * k; pg.drawImage(ims[r.i], { x: (r.x + (r.w - w) / 2) * e, y: base - (r.y - dy + (r.h - h) / 2 + h) * e, width: w * e, height: h * e }); };
+    if (cel) { const e = 0.75, pg = pdf.addPage([W * e, alt * e]); pg.drawImage(img, { x: 0, y: 0, width: W * e, height: alt * e }); R.forEach((r) => poe(pg, e, alt * e, r, 0)); }
+    else { const n = Math.ceil(alt / PG), e = 595.28 / 794; for (let k = 0; k < n; k++) { const pg = pdf.addPage([595.28, 841.89]); pg.drawImage(img, { x: 0, y: 841.89 - (alt - k * PG) * e, width: 595.28, height: alt * e }); R.filter((r) => Math.floor((r.y + r.h / 2) / PG) === k).forEach((r) => poe(pg, e, 841.89, r, k * PG)); } }
     const b = await pdf.save(); let s2 = ""; for (let i = 0; i < b.length; i += 0x8000) s2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s2);
   } finally { box.remove(); }
 }
 async function guardarVistoriaNaOs() {
-  const V = S.V; if (DEMO || !V.concluida || guardarVistoriaNaOs.feito) return; if (V.pdf && V.pdf.a4 && (V.pdf.ciencia || !V.ciencia)) return;
-  guardarVistoriaNaOs.feito = true; try { await srv("camVistoriaPdf", TK, FASE, { a4: await pdfVistoria(false), cel: await pdfVistoria(true) }); V.pdf = { a4: "1", ciencia: !!V.ciencia }; } catch (_) {} guardarVistoriaNaOs.feito = false;
+  const V = S.V; if (DEMO || !V.concluida || guardarVistoriaNaOs.feito) return; if (V.pdf && V.pdf.a4 && V.pdf.v >= 2 && (V.pdf.ciencia || !V.ciencia)) return;
+  guardarVistoriaNaOs.feito = true;
+  try { const F = await fotosDoPdf(), v = F.length >= (S.D.fotos || []).filter((f) => V.fotosUrl[f.k]).length ? 2 : 1;
+    // foto que não carregou: o PDF que já existe fica como está e a montagem é tentada de novo na próxima vez que a vistoria abrir
+    if (v === 2 || !(V.pdf && V.pdf.a4) || (V.ciencia && !V.pdf.ciencia)) { await srv("camVistoriaPdf", TK, FASE, { a4: await pdfVistoria(false, F), cel: await pdfVistoria(true, F), v }); V.pdf = { a4: "1", ciencia: !!V.ciencia, v };
+      try { if (parent !== window) parent.postMessage({ cvhVistPdf: FASE }, location.origin); } catch (_) {} }
+  } catch (_) {} guardarVistoriaNaOs.feito = false;
 }
 </script></body></html>

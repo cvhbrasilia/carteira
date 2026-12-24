@@ -230,6 +230,8 @@ const COMP = {
 const doacaoDe = (b) => S.doa.find((d) => d.numero === b) || null;
 // nome do doador da coleta: pela ficha de doação ou, sem ela, pelo estoque e pela produção
 const nomeColeta = (b) => { const d = doacaoDe(b); return (d && d.nome) || (CTX.nomesColeta || {})[b] || ""; };
+// o número vem sempre primeiro, depois o nome do doador e o primeiro nome do responsável (Plínio, 24/12/2026: "613-0, DARK, da Betânia")
+const respColeta = (b) => { const d = doacaoDe(b); return String((d && d.resp) || (CTX.respColeta || {})[b] || "").trim().split(/\s+/)[0] || ""; };
 const sagDe = (b) => S.sag.find((x) => x.bolsa === b) || null;
 // espécie da bolsa: a do estudo de SAG ou a do doador da ficha (cães e gatos separados no estudo, Plínio 15/12/2026)
 const espDe = (b) => { const s = sagDe(b), d = doacaoDe(b), e = (s && s.especie) || (d && d.especie) || ""; return /gat|fel/i.test(e) ? "gato" : "cao"; };
@@ -511,7 +513,7 @@ function faltas() {
 function telaFalta() {
   const L = faltas(); if (!L.length) return cartao("Falta lançar", "", '<p class="vazio">Nada faltando. Tudo o que é digitado já foi lançado.</p>');
   return cartao("Falta lançar · " + L.length + (L.length === 1 ? " bolsa" : " bolsas"), "Só o que é lançado à mão e não vem de PDF. O overnight do CP entra como sim, que é o padrão.",
-    '<div class="fl-grade">' + L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${nomeColeta(x.b) ? esc(nomeColeta(x.b)) + " · " : ""}${esc(x.b)} · ${x.comp}</b><small>${x.data ? br(x.data) : ""}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
+    '<div class="fl-grade">' + L.map((x, i) => `<div class="fl-it"><div class="fl-cab"><b>${esc(x.b)}${nomeColeta(x.b) ? " · " + esc(nomeColeta(x.b)) : ""} · ${x.comp}</b><small>${esc([respColeta(x.b), x.data ? br(x.data) : ""].filter(Boolean).join(" · "))}</small></div><div class="fl-cps">${x.f.map(([k, rot, tp, alvo]) => Array.isArray(tp)
       ? `<div class="fl-op"><span>${rot}</span><input type="hidden" class="fl-in" data-b="${esc(x.b)}" data-k="${k}" data-alvo="${alvo}" value=""><div class="fl-chips c${tp.length + 1}">${tp.concat(["nr"]).map((o) => `<button type="button" data-a="flOp" data-v="${o}">${o === "nr" ? "não feito" : o === "outro" ? "outro valor" : o.replace(".", ",")}</button>`).join("")}</div>${tp.includes("outro") ? '<input class="fl-outro" inputmode="decimal" placeholder="digite o pH, ex.: 6,5" hidden>' : ""}</div>`
       : tp === "peso" ? `<div class="fl-op fl-peso"><span>Volume do CP</span><div class="fl-pv"><label>Peso da bolsa (g)<span class="fl-pf"><input id="flP${i}" class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="peso" data-alvo="CP" placeholder="digite ou foto"><button type="button" class="fl-cam" data-a="flFoto" data-v="flP${i}" aria-label="Foto do visor da balança">📷</button></span></label><label>ou o volume (mL)<input class="fl-in" inputmode="decimal" data-b="${esc(x.b)}" data-k="volume" data-alvo="CP" placeholder="digite"></label></div><small class="fl-vc" data-p="flP${i}">O volume sai do peso pela tara (${fmt(S.P.taraCP, 0)} g) e pela densidade do CP. Sem o peso, as plaquetas usam o volume médio e os leucócitos ficam sem cálculo.</small></div>`
       : k === "htFinalMicro" ? `<div class="fl-op"><span>Micro-Ht final do CH com SAG</span><small class="fl-vc">Feito na Produção, pela foto do capilar, com a leitura e o escalímetro.</small></div>`
@@ -521,7 +523,7 @@ function telaFalta() {
 // controle que realmente não foi feito e já passou (Plínio, 24/12/2026): tudo o que falta na bolsa fica registrado como não realizado ("nr") e ela sai do Falta lançar
 async function arquivarFalta(bt) {
   const x = faltas().find((y) => y.b === bt.dataset.b && y.comp === bt.dataset.c); if (!x) return pintar();
-  if (!confirm("Arquivar " + (nomeColeta(x.b) ? nomeColeta(x.b) + " · " : "") + x.b + " · " + x.comp + " como não feito? O que falta fica registrado como não realizado e a bolsa sai do Falta lançar.")) return;
+  if (!confirm("Arquivar " + x.b + (nomeColeta(x.b) ? " · " + nomeColeta(x.b) : "") + " · " + x.comp + " como não feito? O que falta fica registrado como não realizado e a bolsa sai do Falta lançar.")) return;
   bt.disabled = true;
   try { for (const f of x.f) await gravarCelula(bt, x.b, f[0], f[3], "nr");
     if (faltas().some((y) => y.b === x.b && y.comp === x.comp)) throw new Error("Não consegui arquivar. Tente de novo.");
