@@ -2107,7 +2107,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261224142331">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261224143741">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3542,7 +3542,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224142331';
+  var VERSAO = '20261224143741';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -15247,6 +15247,19 @@ function alvoArquivo(w, mime) {
     ocupado = false;
   };
   setInterval(olhar, 4000); document.addEventListener('visibilitychange', olhar); })();
+// tipagem e prova de compatibilidade do mesmo atendimento saem sempre num laudo só (Plínio, 24/12/2026: "tem que alinhar para juntar sempre"):
+// o segundo teste reabre o laudo do primeiro e entra nele, em qualquer ordem (prova depois da tipagem ou tipagem depois da prova). O laudo salvo por
+// outra pessoa em outro aparelho é buscado antes (os dados deste aparelho podem ser de antes dele). Devolve true quando reabriu o laudo.
+async function laudoMesmoAt(id, teste, D0, antes) {
+  const T0 = ((D0 || {}).testesFx || {}).tipagem, P0 = ((D0 || {}).testesFx || {}).prova;
+  const outro = teste === 'prova' && T0 && T0.modo === 'laudo' && T0.regId ? { regId: T0.regId, k: 'comProva' } : teste === 'tipagem' && P0 && P0.modo === 'laudo' && P0.regId && !(T0 && T0.regId) ? { regId: P0.regId, k: 'comTipagem' } : null;
+  if (!outro) return false;
+  const ach = () => (E.d.laudosReceptor || []).concat(E.d.registros || []).find(r => r.id === outro.regId); let rg = ach();
+  if (!rg) { E.d = await api('painelDados', E.sessao); E.u = E.d.usuario; rg = ach(); }
+  const ed = rg && (rg.dados || {}).edicao; if (!(ed && ed.id)) return false;
+  const t = await api('laudoEdicaoLer', E.sessao, ed.id); if (antes) antes();
+  E.laudoEdicao = { regId: rg.id, texto: t.texto, [outro.k]: true }; E.laudoReceptor = true; E.modulo = 'laudos'; abrirModulo('laudos', null); return true;
+}
 async function laudoDoPedido(id, tipo, bolsas, extra) {
   let o; try { o = await montarPedidoLaudo(id, tipo, bolsas); } catch (e) { toast(e.message, 6000); return; }
   if (extra) Object.assign(o, extra);
@@ -19971,9 +19984,8 @@ const ACOES = {
     const D0 = ((E.fxR || {}).a || {}).dados || {}, comProva = false;
     const novo = () => { E.fxVolta = id; E.fxLaudo = { id, teste }; laudoDoPedido(id, tipo, undefined, comProva ? { comProva: true } : null); };
     // prova de compatibilidade com a tipagem já salva em laudo neste atendimento: reabre esse laudo e acrescenta a prova (sai um laudo só, o mesmo)
-    const T0 = (D0.testesFx || {}).tipagem;
-    if (teste === 'prova' && T0 && T0.modo === 'laudo' && T0.regId) { const rg = (E.d.laudosReceptor || []).concat(E.d.registros || []).find(r => r.id === T0.regId), ed = rg && (rg.dados || {}).edicao;
-      if (ed && ed.id) { b.disabled = true; try { const t = await api('laudoEdicaoLer', E.sessao, ed.id); E.fxVolta = id; E.fxLaudo = { id, teste }; E.laudoEdicao = { regId: rg.id, texto: t.texto, comProva: true }; E.laudoReceptor = true; E.modulo = 'laudos'; abrirModulo('laudos', null); } catch (e) { b.disabled = false; toast(e.message, 6000); } return; } }
+    // os dois saem sempre num laudo só, em qualquer ordem (Plínio, 24/12/2026, MAYA: a tipagem feita depois da prova ficou num laudo separado)
+    b.disabled = true; try { if (await laudoMesmoAt(id, teste, D0, () => { E.fxVolta = id; E.fxLaudo = { id, teste }; })) return; } catch (e) { b.disabled = false; return toast(e.message, 6000); } b.disabled = false;
     if (!G.length) return novo();
     E.fxLaudoNovo = novo;
     abrirFolha('Laudo guardado', '<p class="nota">Há ' + (G.length === 1 ? 'um laudo guardado' : G.length + ' laudos guardados') + ' para ' + esc((E.fxR.a || {}).paciente || 'este paciente') + '. Continue de onde parou ou comece um novo.</p>' +
@@ -20814,7 +20826,8 @@ const ACOES = {
   'te-zap': b => { api('termoEnviar', E.sessao, b.dataset.t, { por: 'whatsapp' }).then(() => termosExHome()).catch(() => {}); },
   'te-mail': async b => { b.disabled = true; try { await api('termoEnviar', E.sessao, b.dataset.t, { por: 'email', texto: $('#teMsg').value }); toast('E-mail enviado.'); termosExHome(); fecharFolha(); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   'al-pasta': b => { E.alPasta = b.dataset.v; alHomePintar(); },
-  'ld-prova': b => laudoDoPedido(b.dataset.v, 'compat'),
+  // prova pela lista de laudos a fazer: com a tipagem do atendimento já salva em laudo, reabre esse laudo e a prova entra nele
+  'ld-prova': async b => { const id = b.dataset.v; b.disabled = true; try { const R0 = await api('fxAtendimento', E.sessao, id).catch(() => null); if (R0 && R0.a && await laudoMesmoAt(id, 'prova', R0.a.dados || {})) return; } catch (_) {} b.disabled = false; laudoDoPedido(id, 'compat'); },
   'pl-atualizar': () => telaPainelLaudos(true),
   'pl-tipo': b => { PL.tipo = b.dataset.v; pintarPainelLaudos(); },
   'pl-marcar': async b => { try { await api('laboratorioMarcar', E.sessao, b.dataset.id, { situacao: b.dataset.v }); const x = (PL.labs || []).find(y => y.id === b.dataset.id); if (x) x.situacao = b.dataset.v; pintarPainelLaudos(); } catch (e) { toast(e.message, 4000); } },
