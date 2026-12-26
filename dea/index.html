@@ -2110,7 +2110,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261226131507">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261226133317">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3545,7 +3545,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261226131507';
+  var VERSAO = '20261226133317';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -13940,10 +13940,32 @@ async function telaFxTaxa(orcId, cliId, trocar) {
 }
 // orçamento inteiro só para ver, na tela da taxa (Plínio, 07/12/2026): dados do paciente, cálculo, itens do link com o total e o hemograma,
 // com a opção de anexar o hemograma que não veio da HemoCalculadora (vai para os arquivos da OS). Editar o orçamento é só para mudar.
+// orçamento (Plínio, 26/12/2026): quanto o hematócrito deve subir, pela mesma conta da HemoCalculadora. Cães, com o volume indicado
+// (a fração, a bolsa pré-selecionada ou o volume da conta, escrito com no máximo o volume de cada CH, como na mensagem); gatos, sempre com o
+// volume que a bolsa tem. Sem estimativa quando a mensagem também não dá (Ht abaixo de 5%, limite de 22 mL/kg, reserva para cirurgia, alíquotas)
+function fxSobeOrc(D) {
+  const cr = D.calcRes || {}, c = cr.conta; if (!c || (c.comp || 'CH') !== 'CH' || c.chModo === 'cirurgia' || c.ahim) return null;
+  const gato = /gato/i.test(cr.esp || ''), esp = gato ? 'Gato' : 'Cão', semRec = numTx(c.rec) == null;
+  const T = Object.assign({}, c, { comp: 'CH', esp, peso: cr.peso, rec: semRec ? cr.htAtual : c.rec, usarHb: semRec ? false : c.usarHb, des: numTx(c.des) != null ? c.des : cr.htDesejado, doa: numTx(c.doa) ? c.doa : '65', fator: numTx(c.fator) ? c.fator : String(TX_FATOR[esp]), bolsa: numTx(c.bolsa) ? c.bolsa : '250' });
+  const peso = numTx(T.peso), fat = numTx(T.fator), htU = numTx(htUsado(T)), des = numTx(T.des), doa = numTx(T.doa);
+  if (!peso || !fat || htU == null || htU < 5 || des == null || des <= htU) return null;
+  const r = calcComp(T), mk = new Set(D.marcados || []), I = (D.itens || []).find(x => x.k === 'bolsa' && !x.removido && (mk.has(x.k) || x.fixo)) || null;
+  if ((D.itens || []).some(x => (x.k === 'aliq' || x.cod === 'ALIQ') && !x.removido && (mk.has(x.k) || x.fixo))) return null;
+  const bV = D.bolsaId && I ? numTx(D.bolsaVol) : null, bH = numTx(cr.bolsaHt) || doa, fr = I && I.fracionar ? numTx(I.fracionar.vol) : null, com = v => htU + v * bH / (fat * peso);
+  let vol = null, ht = null;
+  if (gato) { if (bV) { vol = bV; ht = com(bV); } else if (r && !r.limitado) { vol = arredTx(r.vol); ht = r.nCh ? r.htCom(r.vol) : des; } }
+  else if (bV) { if (r && r.limitado) return null; const v = fr || bV, teto = numTx(T.bolsa) || 0; vol = teto ? Math.min(v, teto) : v; ht = com(v); }
+  else if (r && !r.limitado) { const teto = numTx(r.bolsa) || 0, vG = arredTx(r.vol), passa = !!teto && vG > teto; vol = passa ? teto : vG; ht = passa ? r.htCom(teto) : r.nCh ? r.htCom(r.vol) : des; }
+  if (vol == null || ht == null || !isFinite(ht)) return null;
+  const b = htMsg(ht); return { vol: Math.round(vol), faixa: (b - 2) + ' a ' + b + '%', bolsa: gato && !!bV };
+}
 function fxOrcVerHtml(D) {
   const n = v => v == null || v === '' ? '' : String(v).replace('.', ','), C = D.calc || {}, cr = D.calcRes || {};
   const dados = [['Paciente', C.paciente], ['Responsável', C.responsavel], ['Médico veterinário', C.veterinario + (C.crmv ? ' · CRMV ' + C.crmv : '')], ['Clínica', C.clinica], ['Raça', C.raca], ['Sexo', C.sexo], ['Idade', C.idade], ['Peso', (pk => pk != null && pk !== '' ? n(pk) + ' kg' : '')(cr.peso != null ? cr.peso : C.peso)]].filter(x => String(x[1] || '').trim());
-  const calc = [{ cao: 'Cão', gato: 'Gato' }[cr.esp] || '', cr.peso != null ? n(cr.peso) + ' kg' : '', cr.htAtual != null ? 'hematócrito ' + n(cr.htAtual) + '%' + (cr.htDesejado != null ? ' → ' + n(cr.htDesejado) + '%' : '') : '', cr.vol != null ? n(cr.vol) + ' mL' : ''].filter(Boolean).join(' · ');
+  // o cálculo como foi feito: quando o Ht usado veio da hemoglobina, aparece a Hb e o Ht medido (Plínio, 26/12/2026)
+  const ct = cr.conta || {}, pelaHb = ct.usarHb && numTx(ct.hb) ? ' (Hb ' + n(ct.hb) + ' × 3' + (numTx(ct.rec) != null ? ', medido ' + n(ct.rec) + '%' : '') + ')' : '';
+  const calc = [{ cao: 'Cão', gato: 'Gato' }[cr.esp] || '', cr.peso != null ? n(cr.peso) + ' kg' : '', cr.htAtual != null ? 'hematócrito ' + n(cr.htAtual) + '%' + pelaHb + (cr.htDesejado != null ? ' → ' + n(cr.htDesejado) + '%' : '') : '', cr.vol != null ? n(cr.vol) + ' mL' : ''].filter(Boolean).join(' · ');
+  const sobe = fxSobeOrc(D);
   const mk = new Set(D.marcados || []), I = (D.itens || []).filter(x => x.k !== 'desconto'), dc = (D.itens || []).find(x => x.k === 'desconto' && !x.removido);
   const marc = I.filter(x => mk.has(x.k) || x.fixo), comT = marc.some(x => ['tipagem', 'prova', 'coombs'].includes(x.k)), comB = marc.some(x => fxEhBolsa(x) && !x.removido);
   const valItem = x => x.k === 'transporte' ? (x.manual ? +x.valor || 0 : x.idaVolta ? (x.trajetos === 1 || x.trajetos === 2 ? fxTrajValor(x) : comT ? (comB ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.ida) : x.idaVolta.volta) : null) : +x.valor || 0;
@@ -13953,7 +13975,7 @@ function fxOrcVerHtml(D) {
   const H = D.hemo || {}, grupos = typeof hemoGrupos === 'function' ? hemoGrupos(H) : [];
   return '<section class="cartao fx-c"><h3>Orçamento</h3>' + (D.aceito ? '<p class="nota">Aceito pelo responsável no link.</p>' : '<p class="nota">É o que está no link agora. Para mudar, use "Editar o orçamento".</p>') +
     (dados.length ? '<div class="fx-ver-g" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px;margin:6px 0 10px">' + dados.map(([t, v]) => '<div style="min-width:0;overflow-wrap:break-word"><small style="display:block;color:#7A6079">' + t + '</small><b>' + esc(v) + '</b></div>').join('') + '</div>' : '') +
-    (calc ? '<p class="nota">Cálculo da HemoCalculadora: ' + esc(calc) + '.</p>' : '') +
+    (calc ? '<p class="nota">Cálculo da HemoCalculadora: ' + esc(calc) + '.' + (sobe ? ' ' + (sobe.bolsa ? 'Com a bolsa de ' : 'Com ') + sobe.vol + ' mL, o hematócrito deve subir para uns ' + sobe.faixa + '.' : '') + '</p>' : '') +
     marc.map(x => { const v = valItem(x); return lin(x.nome, v == null ? 'a calcular' : finR(v), x.k === 'transporte' ? fxTrajTxt(x, comT, comB) : ''); }).join('') +
     '<div style="display:flex;justify-content:space-between;margin-top:10px;font-weight:700;border-top:1.5px solid #BFB6AD;padding-top:10px"><span>Total no crédito</span><span>' + finR(tot) + '</span></div>' +
     '<p class="nota">' + (pix > 0 ? 'No Pix, com desconto de ' + n(pct) + '% (' + finR(pix) + '), fica ' + finR(tot - pix) + '.' : 'Sem desconto no Pix.') + '</p>' +
