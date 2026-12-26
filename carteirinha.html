@@ -2110,7 +2110,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261224203818">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#5F130F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261226130805">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3543,7 +3543,7 @@ html.app-conecta .mod-barra.casa-conecta>button[data-acao="sair-modulo"]{visibil
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261224203818';
+  var VERSAO = '20261226130805';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -16048,8 +16048,9 @@ function telaHemoIA() {
     if (P && V) {
       // exame de outro nome: trocar o exame, é o mesmo animal ou é outro animal (no lugar do OK ou Cancelar)
       const atual = T.paciente || ((E.rec || []).find(x => x.id === T.receptor) || { dados: {} }).dados.nome || ''; H.pacEsc = '';
-      if (P.nome && atual && semAc(P.nome).trim() !== semAc(atual).trim()) {
-        const e = await escolherExamePac(P.nome, atual);
+      // exame sem o nome num cálculo que já tem paciente: pergunta também, para o paciente de antes não ficar no cálculo sem ninguém ver (Plínio, 26/12/2026)
+      if (atual && (!P.nome || semAc(P.nome).trim() !== semAc(atual).trim())) {
+        const e = await escolherExamePac(P.nome || '', atual);
         if (e === 'trocar') { H.arq = null; H.pac = null; const lb2 = $('.hi-arq b'); if (lb2) lb2.textContent = 'Escolher foto ou PDF do hemograma'; const fi = $('#hiArq'); if (fi) { fi.value = ''; fi.click(); } return; }
         H.pacEsc = e;
       }
@@ -16153,6 +16154,15 @@ function valoresDoTexto(tx) {
   };
   // laboratório que põe o exame num bloco próprio ("Proteína plasmática total" e, linhas abaixo, "Resultado: 8,6")
   if (V.proteinaTotal == null) { const m = t.match(new RegExp('prote[íi]na plasm[áa]tica total[\\s\\S]{0,300}?resultado:?\\s*' + NUM, 'i')); const v = m ? num(m[1]) : null; if (v != null && v >= 2 && v <= 15) V.proteinaTotal = v; }
+  // analisador que põe o código e o resultado numa linha e, na de baixo, o nome por extenso, a unidade e a faixa de referência
+  // ("Hto 12.73" e "Hematócrito % BAIXA 24.0 45.0"; Plínio, 26/12/2026): vale o número ao lado do código. A leitura pelo nome
+  // pegava o limite da referência (Ht 24 no lugar de 12,73), então nesse laudo ela não vale para o hemograma
+  if (/resultado\s+baixo\s+normal\s+alto/i.test(t)) {
+    const COD = { ht: ['hto|hct', 0.5, 80], hb: ['hb|hgb', 1, 26], hemacias: ['eri|rbc', 0.3, 15], vcm: ['vcm|mcv', 30, 120], hcm: ['hcm|mch', 8, 40], chcm: ['chcm|mchc', 15, 50], rdw: ['rdwc', 5, 40], plaquetas: ['plt', 1, 2500], vpm: ['vpm|mpv', 3, 30], pdw: ['pdwc', 3, 70], plaquetocrito: ['pct', 0.01, 2], leucocitos: ['leu|wbc', 0.1, 300] };
+    const C = {}; let nc = 0;
+    Object.keys(COD).forEach(k => { const m = t.match(new RegExp('(?:^|[ \\n])(?:' + COD[k][0] + ') (\\d+(?:[.,]\\d+)?)(?=[ \\n]|$)', 'i')), v = m ? parseFloat(m[1].replace(',', '.')) : NaN; if (v >= COD[k][1] && v <= COD[k][2]) { C[k] = v; nc++; } });
+    if (nc >= 3) Object.keys(COD).forEach(k => { V[k] = C[k] != null ? C[k] : null; });
+  }
   Object.keys(V).forEach(k => { if (V[k] == null) delete V[k]; });
   // resultado fora da faixa do aparelho ("HCT < 1,8 %"): o número entra e fica marcado abaixo ou acima do limite
   const lim = re => { const m = t.match(new RegExp(re + '[^\\d\\n<>]{0,20}([<>])\\s*\\d', 'i')); return m ? m[1] : ''; };
@@ -16223,6 +16233,18 @@ function pacienteDoTexto(tx) {
     crmv: (m => m ? (m[1] ? m[1].toUpperCase() + ' ' + m[2] : (m[4] ? m[4].toUpperCase() + ' ' : '') + m[3]) : '')(t.match(/crmv[\s:-]*(?:([A-Z]{2})[\s:-]*(\d{2,6})|(\d{2,6})(?:[\s-]+([A-Z]{2})\b)?)/i))
   };
   if (P.cliente && !P.clinica) P.clinica = P.cliente; delete P.cliente;
+  // laudo impresso pelo analisador da clínica (Plínio, 26/12/2026): o nome vem sem rótulo, antes de "ID do paciente: 90210",
+  // e o responsável como "Sobrenome, Nome" (a leitura parava na vírgula e ficava só o sobrenome)
+  if (/ID do paciente[ \t]*:/i.test(t)) {
+    if (!P.nome) { const m = t.match(/(?:^|\n)[ \t]*([A-Za-zÀ-ú][A-Za-zÀ-ú' .-]{0,38}?)[ \t]*\n?[ \t]*ID do paciente[ \t]*:/i); if (m && !/\b(?:hospital|cl[íi]nica|laborat[óo]rio|veterin[áa]ri[ao]|centro|pet ?shop)\b/i.test(m[1])) P.nome = m[1].replace(/\s+/g, ' ').trim(); }
+    const r = t.match(/(?:propriet[áa]rio|respons[áa]vel|tutor)[ \t]*:[ \t]*([A-Za-zÀ-ú][A-Za-zÀ-ú' ]{1,40}?)[ \t]*,[ \t]*([A-Za-zÀ-ú][A-Za-zÀ-ú' ]{1,40}?)(?=[ \t]+(?:m[ée]dico|veterin[áa]rio|esp[ée]cie|ra[çc]a|sexo|idade|peso|data|cl[íi]nica|telefone|crmv|cpf)\b|[ \t]*(?:\n|$))/i);
+    if (r && r[1].trim().split(/\s+/).length <= 3 && r[2].trim().split(/\s+/).length <= 3) P.responsavel = (r[2] + ' ' + r[1]).replace(/\s+/g, ' ').trim();
+  }
+  // sem a idade no laudo: vem da data de nascimento ("Data de nascimento: 18 de dez. de 2011" ou 18/12/2011)
+  if (!P.idade) { const m = t.match(/(?:data de nascimento|nascimento)[ \t]*:[ \t]*(?:(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})|(\d{1,2})[ \t]+de[ \t]+([A-Za-zçÇ]{3,9})\.?[ \t]+de[ \t]+(\d{4}))/i);
+    if (m) { const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], dd = +(m[1] || m[4]), mm = m[2] ? +m[2] - 1 : MES.indexOf(semAc(m[5]).toLowerCase().slice(0, 3)), aa = +(m[3] || m[6]), h = new Date();
+      if (mm >= 0 && mm <= 11 && dd >= 1 && dd <= 31) { let me = (h.getFullYear() - aa) * 12 + (h.getMonth() - mm) - (h.getDate() < dd ? 1 : 0); const an = Math.floor(me / 12); me = me % 12;
+        if (me >= 0 && an >= 0 && an <= 40) P.idade = an ? an + (an === 1 ? ' ano' : ' anos') + (me ? ' e ' + me + (me === 1 ? ' mês' : ' meses') : '') : me ? me + (me === 1 ? ' mês' : ' meses') : Math.max(1, Math.round((h - new Date(aa, mm, dd)) / 864e5)) + ' dias'; } } }
   // laboratório que põe o nome da clínica no campo do médico veterinário: não é o nome do médico veterinário
   { const sa = x => semAc(String(x || '')).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (P.veterinario && P.clinica && sa(P.clinica).includes(sa(P.veterinario))) { delete P.veterinario; delete P.crmv; } }
   // documento assinado ("emitida ... por Dr(a) Fulana de Tal - CRMV-BA 4506"): o médico veterinário vem na assinatura, fora do cabeçalho
@@ -16255,20 +16277,23 @@ function pacDaIA(r) { const p = (r && r.paciente) || {}, P = {}; ['nome', 'raca'
 function escolherExamePac(exame, atual) {
   return new Promise(ok => {
     let feito = false; const fim = v => { if (feito) return; feito = true; fecharFolha(); ok(v); };
-    abrirFolha('Exame de outro nome', '<p class="nota">O exame é de <b>' + esc(exame) + '</b>. O cálculo está com <b>' + esc(atual) + '</b>.</p><div class="fx-bts" style="grid-template-columns:1fr 1fr 1fr"><button class="btn sec2" data-v="trocar">Trocar o exame</button><button class="btn sec2" data-v="mesmo">É ' + esc(atual) + '</button><button class="btn" data-v="outro">É ' + esc(exame) + '</button></div>',
+    abrirFolha(exame ? 'Exame de outro nome' : 'Exame sem o nome', '<p class="nota">' + (exame ? 'O exame é de <b>' + esc(exame) + '</b>.' : 'O exame não traz o nome do paciente.') + ' O cálculo está com <b>' + esc(atual) + '</b>.</p><div class="fx-bts" style="grid-template-columns:1fr 1fr 1fr"><button class="btn sec2" data-v="trocar">Trocar o exame</button><button class="btn sec2" data-v="mesmo">É ' + esc(atual) + '</button><button class="btn" data-v="outro">' + (exame ? 'É ' + esc(exame) : 'É outro animal') + '</button></div>',
       c => { c.querySelectorAll('[data-v]').forEach(b => b.onclick = ev => { ev.stopPropagation(); fim(b.dataset.v); }); const x = c.querySelector('[data-acao=fechar]'); if (x) x.addEventListener('click', () => fim('trocar'), { once: true }); });
     const fo = $('#folha'), vig = setInterval(() => { if (fo.hidden) { clearInterval(vig); fim('trocar'); } else if (feito) clearInterval(vig); }, 300);
   });
 }
+// exame de outro animal: nada do paciente de antes fica no cálculo (Plínio, 26/12/2026: o orçamento saiu com o nome e a idade do
+// paciente calculado minutos antes; só o nome era trocado, e o que o exame novo não trazia continuava o do anterior)
+function limparPacTx(T) { T.receptor = ''; T.orcId = ''; T.orcAcao = ''; T.pacLaudo = null; ['paciente', 'raca', 'sexo', 'idade', 'responsavel', 'veterinario', 'crmv', 'clinica', 'tipPac'].forEach(k => { T[k] = ''; }); }
 function aplicarPacTx(T, P) {
   if (!P) return;
   // exame com cabeçalho num cálculo que já tem paciente: pergunta se é o mesmo animal; sendo, mantém o nome do cálculo e só completa o que faltava
   const atual = T.paciente || ((E.rec || []).find(x => x.id === T.receptor) || { dados: {} }).dados.nome || '';
+  const esc0 = (E.hia || {}).pacEsc;
   if (P.nome && atual && semAc(P.nome).trim() !== semAc(atual).trim()) {
-    const esc0 = (E.hia || {}).pacEsc;
     if (esc0 ? esc0 === 'mesmo' : confirm('O exame é de ' + P.nome + '. O cálculo está com ' + atual + '. É o mesmo animal?')) { P = Object.assign({}, P); delete P.nome; }
-    else { T.receptor = ''; T.orcId = ''; T.pacLaudo = null; }
-  }
+    else limparPacTx(T);
+  } else if (!P.nome && atual && esc0 === 'outro') limparPacTx(T);
   if (T.receptor) completarReceptor(T.receptor, Object.assign({}, P, { especie: P.esp === 'Gato' ? 'Felina' : P.esp === 'Cão' ? 'Canina' : '' })).catch(() => {});
   if (P.nome) T.paciente = String(P.nome).trim().toLocaleUpperCase('pt-BR'); if (P.esp) { T.esp = P.esp; T.fator = String(TX_FATOR[P.esp] || T.fator || ''); } if (P.peso && !numTx(T.peso)) T.peso = P.peso;
   // clínica lida como responsável no cabeçalho do exame: vai para a clínica e o responsável fica em branco (Plínio, 08/12/2026)
