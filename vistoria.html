@@ -59,7 +59,7 @@
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261226131500';
+  var VERSAO = '20261226133310';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2200,7 +2200,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261226131500">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vistoria da câmara · CVH"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F5EFE7"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261226133310">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Vistoria da câmara · CVH</title>
 <style>
@@ -2325,9 +2325,9 @@ async function srvDemo(fn, tk, fase, a, b) {
     if (o.recebedor) V.recebedor = Object.assign({}, o.recebedor);
     if (FASE === "retirada") { if (o.bolsaUsada !== undefined) V.bolsaUsada = o.bolsaUsada; if (o.outraUnidade !== undefined) V.outraUnidade = o.outraUnidade; }
     if (!o.concluir) return { ok: true };
-    const falta = [], emb = V.emb || {}, semE = FASE === "retirada" && emb.ausente;
+    const falta = [], emb = V.emb || {}, us = FASE === "retirada" && V.bolsaUsada === "sim", semE = FASE === "retirada" && (emb.ausente || us);
     for (const f of DM_FOTOS) if (!(V.fotos || {})[f.k] && !(semE && f.env)) falta.push('a foto "' + f.nome + '"');
-    if (!(V.temp && V.temp.valor != null)) falta.push("a temperatura do visor");
+    if (!us && !(V.temp && V.temp.valor != null)) falta.push("a temperatura do visor");
     if (!semE && !(emb.saco && emb.envelope && emb.lacre)) falta.push("a condição do saco, do envelope e do lacre");
     if (!V.avarias) falta.push('"Sem avarias aparentes" ou "Marcar avaria"');
     if (V.avarias === "marcadas" && !(V.marcas || []).length) falta.push("a marcação da avaria");
@@ -2347,7 +2347,10 @@ const S = { D: null, V: {}, lendo: false, lido: null, falhaLeitura: "", corrigir
 let tT = null; function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
 const nomeF = (k) => ((S.D.fotos || []).find((f) => f.k === k) || {}).nome || k;
 const camFotos = () => (S.D.fotos || []).filter((f) => !f.env);
-const semEmb = () => FASE === "retirada" && !!(S.V.emb || {}).ausente;
+// bolsa utilizada no recolhimento (Plínio, 26/12/2026): o envelope da chave foi aberto e a câmara pode estar desligada.
+// O recolhimento pede só as fotos da câmara, sem o envelope, a embalagem e a temperatura do visor
+const usada = () => FASE === "retirada" && S.V.bolsaUsada === "sim";
+const semEmb = () => FASE === "retirada" && (!!(S.V.emb || {}).ausente || usada());
 
 async function carregar() {
   try { S.D = await srv("camVistoriaDados", TK, FASE); S.V = JSON.parse(JSON.stringify(S.D[FASE] || {})); S.V.fotos = S.V.fotos || {}; S.V.fotosUrl = S.V.fotosUrl || {}; S.V.emb = S.V.emb || {}; S.V.marcas = S.V.marcas || []; S.V.naoComparar = S.V.naoComparar || []; S.V.conferidas = S.V.conferidas || [];
@@ -2373,15 +2376,17 @@ function pintar() {
   if (FASE === "entrega" && !D.termosOk) h += '<div class="av">Os termos desta reserva ainda não têm todas as assinaturas. A entrega fica registrada e o CVH recebe o aviso.</div>';
   if (FASE === "retirada" && D.situacao !== "entregue") h += '<div class="av">A câmara desta reserva não está registrada como entregue na clínica.</div>';
   if (FASE === "entrega") h += '<div class="cx"><h2>Câmara entregue</h2><div class="esc">' + D.camaras.map((c) => '<button data-a="cam" data-v="' + esc(c.id) + '" class="' + (V.camaraId === c.id ? "on" : "") + '"' + (c.ocupada && c.id !== D.camara ? " disabled" : "") + ">" + esc(c.nome) + (c.patrimonio ? "<br><small>patrimônio " + esc(c.patrimonio) + "</small>" : "") + (c.ocupada && c.id !== D.camara ? "<br><small>em uso</small>" : "") + "</button>").join("") + "</div></div>";
+  // recolhimento: a bolsa foi utilizada? Vem antes das fotos, porque muda o que é pedido
+  if (FASE === "retirada") h += '<div class="cx"><h2>Bolsa</h2><label>A bolsa foi utilizada?</label><div class="esc"><button data-a="pq" data-k="bolsaUsada" data-v="sim" class="' + (V.bolsaUsada === "sim" ? "on" : "") + '">Sim</button><button data-a="pq" data-k="bolsaUsada" data-v="nao" class="' + (V.bolsaUsada === "nao" ? "on" : "") + '">Não</button></div></div>';
   // fotos
-  h += '<div class="cx"><h2>Fotos</h2><p class="nota">' + (FASE === "entrega" ? "Quatro fotos da câmara, a do painel com o visor ligado e legível, e o envelope da chave pela frente e pelo verso, por fora do saco de proteção, com o fecho e o lacre como estão." : "Os mesmos enquadramentos da entrega (a miniatura no canto mostra a foto da entrega). Fotografe o visor antes de desligar a câmara.") + "</p>" +
-    (FASE === "retirada" ? '<div class="esc" style="margin-bottom:10px"><button data-a="semEmb" class="' + (semEmb() ? "on" : "") + '">' + (semEmb() ? "✓ " : "") + "Embalagem da chave ausente</button><span></span></div>" : "") +
-    '<div class="fotos">' + D.fotos.filter((f) => !(f.env && semEmb())).map((f) => { const u = V.fotosUrl[f.k], ref = FASE === "retirada" ? ((E0.fotosUrl || {})[f.k]) : "";
+  h += '<div class="cx"><h2>Fotos</h2><p class="nota">' + (FASE === "entrega" ? "Quatro fotos da câmara, a do painel com o visor ligado e legível, e o envelope da chave pela frente e pelo verso, por fora do saco de proteção, com o fecho e o lacre como estão." : usada() ? "Bolsa utilizada. Só as fotos da câmara, mesmo desligada." : "Os mesmos enquadramentos da entrega (a miniatura no canto mostra a foto da entrega). Fotografe o visor antes de desligar a câmara.") + "</p>" +
+    (FASE === "retirada" && !usada() ? '<div class="esc" style="margin-bottom:10px"><button data-a="semEmb" class="' + (semEmb() ? "on" : "") + '">' + (semEmb() ? "✓ " : "") + "Embalagem da chave ausente</button><span></span></div>" : "") +
+    '<div class="fotos">' + D.fotos.filter((f) => !(f.env && semEmb())).map((f) => usada() && f.k === "visor" ? Object.assign({}, f, { nome: "Painel" }) : f).map((f) => { const u = V.fotosUrl[f.k], ref = FASE === "retirada" ? ((E0.fotosUrl || {})[f.k]) : "";
       const dentro = (u ? '<img src="' + esc(u) + '" alt="">' : f.env || !patAtual() ? "" : '<img class="des" src="camara-' + patAtual() + "-" + f.k + '.webp" alt="">') + (ref ? '<img class="ref" src="' + esc(ref) + '" alt="Na entrega">' : "") + "<span>" + esc(f.nome) + "<i>" + (u ? "toque para refazer" : "toque para fotografar") + "</i></span>";
       return f.env ? '<label class="ft' + (u ? " tem" : "") + '">' + dentro + '<input type="file" accept="image/*" capture="environment" data-a="foto" data-v="' + f.k + '"></label>' : '<button type="button" class="ft' + (u ? " tem" : "") + '" data-a="camG" data-v="' + f.k + '" style="padding:0;font:inherit;text-align:left">' + dentro + "</button>"; }).join("") + "</div></div>";
   // temperatura do visor
   const tp = V.temp || {};
-  h += '<div class="cx"><h2>Temperatura do visor</h2>' + (!V.fotos.visor ? '<p class="nota">Fotografe o painel com o visor ligado. O app lê a temperatura e mostra o valor para você confirmar.</p>' :
+  if (!usada()) h += '<div class="cx"><h2>Temperatura do visor</h2>' + (!V.fotos.visor ? '<p class="nota">Fotografe o painel com o visor ligado. O app lê a temperatura e mostra o valor para você confirmar.</p>' :
     S.lendo ? "<p>Lendo o visor…</p>" :
     tp.valor != null && !S.corrigir ? '<div class="temp">' + esc(String(tp.valor).replace(".", ",")) + ' °C</div><p class="ok">Confirmado' + (tp.manual ? " (informado à mão)" : "") + (tp.por ? " por " + esc(tp.por) : "") + '</p><div class="bts"><button class="btn sec" data-a="corrigir">Corrigir</button>' + (tp.manual ? '<button class="btn sec" data-a="lerVisor">Ler a foto do visor</button>' : "<span></span>") + "</div>" :
     S.lido != null && !S.corrigir ? '<p>O visor mostra</p><div class="temp">' + esc(String(S.lido).replace(".", ",")) + ' °C</div><div class="bts"><button class="btn sec" data-a="corrigir">Corrigir</button><button class="btn" data-a="confTemp">Confirmar</button></div>' :
@@ -2389,7 +2394,7 @@ function pintar() {
   // embalagem da chave
   if (!semEmb()) { const em = V.emb, linha = (k, rot) => "<label>" + rot + '</label><div class="esc"><button data-a="emb" data-k="' + k + '" data-v="integro" class="' + (em[k] === "integro" ? "on" : "") + '">Íntegro</button><button data-a="emb" data-k="' + k + '" data-v="alterado" class="' + (em[k] === "alterado" ? "on" : "") + '">Alterado</button></div>';
     h += '<div class="cx"><h2>Embalagem da chave</h2>' + linha("saco", "Saco plástico de proteção") + linha("envelope", "Envelope da chave") + linha("lacre", "Lacre de segurança do envelope") + (["saco", "envelope", "lacre"].some((k) => em[k] === "alterado") ? '<label>O que foi observado</label><input id="embObs" value="' + esc(em.obs || "") + '" maxlength="300">' : "") + "</div>"; }
-  else h += '<div class="cx"><h2>Embalagem da chave</h2><p class="av">Ausente na retirada. O recolhimento pode ser concluído e o CVH confere a câmara no banco de sangue.</p></div>';
+  else if (!usada()) h += '<div class="cx"><h2>Embalagem da chave</h2><p class="av">Ausente na retirada. O recolhimento pode ser concluído e o CVH confere a câmara no banco de sangue.</p></div>';
   // avarias
   h += '<div class="cx"><h2>Estado físico da câmara</h2><div class="esc"><button data-a="avarias" data-v="sem" class="' + (V.avarias === "sem" ? "on" : "") + '">Sem avarias aparentes</button><button data-a="avarias" data-v="marcadas" class="' + (V.avarias === "marcadas" ? "on" : "") + '">Marcar avaria</button></div>';
   if (V.avarias === "marcadas") { h += '<p class="nota">Toque na foto do lado da avaria e desenhe com o dedo em volta dela.</p><div class="fotos">' + camFotos().map((f) => '<button class="ft' + (V.fotosUrl[f.k] ? " tem" : "") + '" data-a="marcar" data-v="' + f.k + '" style="padding:0;font:inherit"' + (V.fotosUrl[f.k] ? "" : " disabled") + ">" + (V.fotosUrl[f.k] ? '<img src="' + esc(V.fotosUrl[f.k]) + '" alt="">' : "") + "<span>" + esc(f.nome) + "<i>" + (V.fotosUrl[f.k] ? "marcar nesta foto" : "fotografe antes") + "</i></span></button>").join("") + "</div>";
@@ -2401,8 +2406,7 @@ function pintar() {
         me.map((m) => '<span class="chip">Já registrada na entrega</span> <small>' + esc(notaMarca(m)) + "</small><br>").join("") + mr.map((m) => '<span class="chip n">Observada na retirada</span> <small>' + esc(notaMarca(m)) + "</small><br>").join("") +
         '<div class="esc" style="margin-top:6px"><button data-a="conf" data-v="' + f.k + '" class="' + (V.conferidas.includes(f.k) ? "on" : "") + '">' + (V.conferidas.includes(f.k) ? "✓ " : "") + 'Conferido, igual à entrega</button><button data-a="naoComp" data-v="' + f.k + '" class="' + (nc ? "on" : "") + '">' + (nc ? "✓ " : "") + "Não foi possível comparar</button></div>"; }).join("") + '<p class="nota">Diferença entre as fotos fica registrada para a conferência no CVH, sem cobrança automática.</p></div>';
   // retirada: perguntas de rotina
-  if (FASE === "retirada") { const pq = (k, rot) => "<label>" + rot + '</label><div class="esc"><button data-a="pq" data-k="' + k + '" data-v="sim" class="' + (V[k] === "sim" ? "on" : "") + '">Sim</button><button data-a="pq" data-k="' + k + '" data-v="nao" class="' + (V[k] === "nao" ? "on" : "") + '">Não</button></div>';
-    h += '<div class="cx"><h2>Com o médico veterinário</h2>' + pq("bolsaUsada", "A bolsa foi utilizada?") + "</div>"; }
+
   // quem entregou e quem recebeu
   const rc = V.recebedor || {};
   h += '<div class="cx"><h2>' + (FASE === "entrega" ? "Entrega" : "Recolhimento") + "</h2><label>" + (FASE === "entrega" ? "Entregue por (CVH)" : "Recolhida por (CVH)") + '</label>' + (D.motorista ? '<p class="quem-fixo"><b>' + esc(D.motorista) + "</b> · motorista da Fiorino</p>" : '<input id="quem" value="' + esc(V.entreguePor || "") + '" maxlength="80">') +
@@ -2564,7 +2568,7 @@ async function comprimir(file) {
 async function enviarFoto(k, file) {
   toast("Enviando a foto…", 20000);
   try { const b64 = await comprimir(file), r = await srv("camVistoriaFoto", TK, FASE, k, b64); S.V.fotos[k] = r.id; S.V.fotosUrl[k] = r.url; toast("Foto guardada.");
-    if (k === "visor") lerVisor(b64);   // a leitura segue sozinha, sem segurar a câmera
+    if (k === "visor" && !usada()) lerVisor(b64);   // a leitura segue sozinha, sem segurar a câmera (bolsa utilizada: câmara desligada, sem leitura)
     pintar(); return true; }
   catch (e) { toast(e.message || String(e), 6000); return false; }
 }
@@ -2670,7 +2674,7 @@ async function fotosDoPdf() {
 async function pdfVistoria(cel, F) {
   if (!window.htmlToImage) await carregarLib("bibliotecas/html-to-image.js"); if (!window.PDFLib) await carregarLib("bibliotecas/pdf-lib.min.js");
   F = F || []; const V = S.V, W = cel ? 430 : 794, PG = 1123, box = document.createElement("div"); box.style.cssText = "position:fixed;left:-30000px;top:0;width:" + W + "px";
-  const sn = (x) => ({ sim: "sim", nao: "não" }[x] || "não informado"), resumo = '<h2 style="color:#5F130F;margin:0 0 10px">' + (FASE === "entrega" ? "Vistoria da entrega" : "Vistoria do recolhimento") + " da câmara</h2><p>Reserva " + esc(S.D.id || "") + " · " + esc(S.D.clinica || "") + " · paciente " + esc(S.D.paciente || "") + "</p><p>" + (FASE === "entrega" ? "Entregue" : "Recolhida") + " em " + esc(hora(V.concluida)) + " por " + esc(V.entreguePor || "") + "</p><p>Temperatura do visor: " + (V.temp && V.temp.valor != null ? String(V.temp.valor).replace(".", ",") + " °C" : "não informada") + "</p>" + (V.emb && V.emb.ausente ? "<p>Embalagem da chave ausente</p>" : "<p>Saco: " + esc((V.emb || {}).saco || "") + " · envelope: " + esc((V.emb || {}).envelope || "") + " · lacre: " + esc((V.emb || {}).lacre || "") + "</p>") + (FASE === "retirada" ? "<p>Bolsa utilizada: " + sn(V.bolsaUsada) + "</p>" : "") + "<p>" + (V.avarias === "sem" ? "Sem avarias aparentes" : V.avarias === "marcadas" ? "Avarias marcadas" : "") + "</p>";
+  const sn = (x) => ({ sim: "sim", nao: "não" }[x] || "não informado"), resumo = '<h2 style="color:#5F130F;margin:0 0 10px">' + (FASE === "entrega" ? "Vistoria da entrega" : "Vistoria do recolhimento") + " da câmara</h2><p>Reserva " + esc(S.D.id || "") + " · " + esc(S.D.clinica || "") + " · paciente " + esc(S.D.paciente || "") + "</p><p>" + (FASE === "entrega" ? "Entregue" : "Recolhida") + " em " + esc(hora(V.concluida)) + " por " + esc(V.entreguePor || "") + "</p>" + (FASE === "retirada" && V.bolsaUsada === "sim" && !(V.temp && V.temp.valor != null) ? "" : "<p>Temperatura do visor: " + (V.temp && V.temp.valor != null ? String(V.temp.valor).replace(".", ",") + " °C" : "não informada") + "</p>") + (V.emb && V.emb.ausente ? "<p>Embalagem da chave ausente</p>" : FASE === "retirada" && V.bolsaUsada === "sim" && !(V.emb || {}).saco ? "" : "<p>Saco: " + esc((V.emb || {}).saco || "") + " · envelope: " + esc((V.emb || {}).envelope || "") + " · lacre: " + esc((V.emb || {}).lacre || "") + "</p>") + (FASE === "retirada" ? "<p>Bolsa utilizada: " + sn(V.bolsaUsada) + "</p>" : "") + "<p>" + (V.avarias === "sem" ? "Sem avarias aparentes" : V.avarias === "marcadas" ? "Avarias marcadas" : "") + "</p>";
   // fotos em grade: o lugar de cada uma é medido na folha e a foto é posta ali direto no PDF (não passa pela imagem da folha, para não perder qualidade)
   // o quadro de cada foto tem a proporção das fotos (a do meio delas), para a foto ocupar o quadro inteiro: em pé, 4 por linha no A4; deitada, 3
   const prs = F.map((f) => f.w / f.h).sort((a, b) => a - b), pr = Math.min(2, Math.max(0.5, prs[Math.floor(prs.length / 2)] || 4 / 3)), pe = pr < 1, cols = cel ? 2 : pe ? 4 : 3;
