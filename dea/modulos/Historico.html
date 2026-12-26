@@ -4090,9 +4090,11 @@ async function reconstruirAntigo(doc, nome) {
 
 async function lerHistorico(doc, nome) {
   try {
-    const at = await doc.getAttachments();
-    const a = at && (at["historico-cvh.json"] || Object.values(at).find((x) => /historico-cvh\.json$/.test(x.filename || "")));
-    if (a && a.content) { const o = JSON.parse(new TextDecoder().decode(a.content)); if (o && o.exames) { abrirSalvo(o, nome, false); return; } }
+    // o leitor de PDF devolve os anexos numa lista por nome ou num Map, conforme a versão
+    const at = await doc.getAttachments(), lista = at instanceof Map ? [...at.values()] : Object.values(at || {});
+    const a = (at && !(at instanceof Map) && at["historico-cvh.json"]) || lista.find((x) => /historico-cvh\.json$/.test((x && x.filename) || ""));
+    const ent = at instanceof Map ? [...at.entries()].find(([, x]) => x === a) : null, cont = a && (a.content || (ent && doc.getAttachmentContent ? await doc.getAttachmentContent(ent[0]) : null));
+    if (cont) { const o = JSON.parse(new TextDecoder().decode(cont)); if (o && o.exames) { abrirSalvo(o, nome, false); return; } }
   } catch (e) { /* sem anexo: segue para a leitura das páginas */ }
   const p1 = await doc.getPage(1);
   if (p1.view[2] - p1.view[0] < 400) { mensagem("erro", `${nome} é a versão smartphone. Para reabrir um histórico antigo, use o PDF A4 dele (digital ou impressão).`); return; }
@@ -4165,9 +4167,20 @@ async function lerHistorico(doc, nome) {
   }
   const temDados = (D) => D.datas.length || D.comp.linhas.length || D.fotos.length || D.medidas.length || (D.tipagens || []).length;
 
+  // o histórico salvo na carteira não é trocado por um menor sem ninguém ver (Plínio, 26/12/2026: "não é possível que agora está perdendo
+  // exames que já foram adicionados"). Vale quando o último salvo não reabriu ou quando este tem menos exames que o salvo
+  let ULT_OK = true;
+  function menorQueSalvo(r) {
+    const u = ctx.ultimo; if (!u || !u.id) return "";
+    const ant = +u.exames || 0, agora = +r.exames || 0;
+    if (!ULT_OK) return "O último histórico salvo não reabriu" + (ant ? ". Ele tem " + ant + (ant === 1 ? " exame" : " exames") + " e este tem " + agora : "") + ".";
+    if (ant && agora < ant) return "O histórico salvo tem " + ant + (ant === 1 ? " exame" : " exames") + " e este tem " + agora + ".";
+    return "";
+  }
   // atualização automática da carteira (sem tela): usada quando um laudo da IDEXX ou da TECSA é salvo no painel
   async function salvarSozinho() {
     const D = montarDados(); if (!temDados(D)) return null;
+    { const m = menorQueSalvo(resumo(D)); if (m) throw new Error(m + " A carteira ficou como estava."); }
     const r = resumo(D), an = estado.animal, titulo = `${TITULO} ${an.nome || ""}`.trim(), anexo = estadoParaSalvar();
     const a4 = await u8De(await gerarPDF(paginas(D, an), true, titulo, { W: PG.W, H: PG.H }, anexo));
     const M = paginasMobile(D, an);
@@ -4177,14 +4190,15 @@ async function lerHistorico(doc, nome) {
   }
   function confirmarSalvar() {
     const D = montarDados(); if (!temDados(D)) return;
-    const r = resumo(D), nome = estado.animal.nome || (ctx.animal || {}).nome || "animal";
+    const r = resumo(D), nome = estado.animal.nome || (ctx.animal || {}).nome || "animal", menor = menorQueSalvo(r);
     const div = document.createElement("div"); div.className = "confirma";
     div.innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-labelledby="cf-tit"><h3 id="cf-tit">Salvar na carteira de ${esc(nome)}</h3>
       <dl><dt>Atualizado em</dt><dd>${esc(r.ultima || "hoje")}</dd>${r.periodo ? `<dt>Período avaliado</dt><dd>${esc(r.periodo)}</dd>` : ""}${r.exames ? `<dt>Exames avaliados</dt><dd>${esc(r.exames)}</dd>` : ""}${r.laboratorios ? `<dt>Laboratórios</dt><dd>${esc(r.laboratorios)}</dd>` : ""}<dt>Assinatura</dt><dd>${ctx.vet ? esc(ctx.vet.nome + " · " + ctx.vet.crmv) : "usuário sem CRMV vinculado"}</dd></dl>
       <label>Destaques que aparecem para o responsável na carteira (um por linha, até 4). Apague ou reescreva o que quiser.<textarea id="cf-dest"></textarea></label>
       <p class="dica" style="margin:0">Vão para o Drive o PDF digital (A4 com timbrado) e o PDF smartphone. O registro entra na página Histórico laboratorial da carteira.</p>
+      ${menor ? `<p class="status" id="cf-menor" style="color:#7E287F;font-weight:700">${esc(menor)} Salvar agora troca o que está na carteira por este.</p>` : ""}
       <p class="status" id="cf-st" aria-live="polite"></p>
-      <div class="botoes"><button class="btn sec" type="button" id="cf-nao">Cancelar</button><button class="btn" type="button" id="cf-sim">Salvar e assinar</button></div></div>`;
+      <div class="botoes"><button class="btn sec" type="button" id="cf-nao">Cancelar</button><button class="btn" type="button" id="cf-sim">${menor ? "Salvar assim mesmo" : "Salvar e assinar"}</button></div></div>`;
     document.body.appendChild(div);
     div.querySelector("#cf-dest").value = destaques(D).join("\n");
     const fechar = () => div.remove();
@@ -4311,10 +4325,14 @@ async function lerHistorico(doc, nome) {
     if (ctx.ultimo && ctx.ultimo.id) {
       try {
         status("Abrindo o último histórico salvo na carteira...");
-        for (let i = 0; i < 40 && !window.pdfjsLib; i++) await new Promise((ok) => setTimeout(ok, 200));   // espera o leitor de PDF carregar
-        const r = await ponte("lerPdf", ctx.ultimo.id);
+        for (let i = 0; i < 60 && !window.pdfjsLib; i++) await new Promise((ok) => setTimeout(ok, 200));   // espera o leitor de PDF carregar
+        const antes = estado.exames.length;
+        // duas tentativas: uma falha de rede aqui deixava a tela sem os exames já salvos
+        let r = null; try { r = await ponte("lerPdf", ctx.ultimo.id); } catch (e1) { await new Promise((ok) => setTimeout(ok, 1500)); r = await ponte("lerPdf", ctx.ultimo.id); }
         await lerArquivos([new File([bytesDe(r.base64)], r.nome || ctx.ultimo.nome || "historico.pdf", { type: "application/pdf" })]);
-      } catch (e) { mensagem("info", "Não consegui reabrir o último histórico salvo. Você pode enviar o PDF A4 dele junto com os laudos novos."); }
+        ULT_OK = estado.exames.length > antes || !(+ctx.ultimo.exames > 0);
+        if (!ULT_OK) throw new Error("sem exames");
+      } catch (e) { ULT_OK = false; mensagem("erro", "O último histórico salvo não reabriu. Os exames dele continuam guardados na carteira. Feche e abra o Histórico de novo antes de salvar."); }
       aplicarCadastro(); status(""); atualizar();
     }
     // fichas de doação salvas na carteira entram sozinhas (Hb, Ht, PPT, peso e aspecto do plasma)
