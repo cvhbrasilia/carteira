@@ -3028,8 +3028,30 @@ async function pdfPaginas(file){
   const out=[];
   for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i);const v0=pg.getViewport({scale:1});const sc=2000/Math.max(v0.width,v0.height);const vp=pg.getViewport({scale:sc});
     const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
-    await pg.render({canvasContext:x,viewport:vp}).promise;out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.88)));}
+    await pg.render({canvasContext:x,viewport:vp}).promise;const bl=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));
+    try{const tc=await pg.getTextContent();bl.lida=lerFichaHemoPlus(tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({t:i.str,x:i.transform[4],y:v0.height-i.transform[5]})));}catch(e){}
+    out.push(bl);}
   return out;
+}
+// ficha impressa pelo HemoPlus (modelo da DEA+, 28/12/2026): o PDF traz o texto, então os dados saem direto dele, sem IA e sem chave. I: [{t, x, y}] com o y para baixo
+function lerFichaHemoPlus(I){
+  const n=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(),rot=(re,a=0,b=1e9)=>I.find(i=>re.test(n(i.t))&&i.y>a&&i.y<b);
+  if(!rot(/^numero da doacao/)||!rot(/^questionario clinico/)||!rot(/^nome do doador/))return null;
+  const val=(re,a,b)=>{const L=rot(re,a,b);if(!L)return '';const px=Math.min(1e9,...I.filter(i=>i!==L&&Math.abs(i.y-L.y)<4&&i.x>L.x+4).map(i=>i.x));return I.filter(i=>i.y>L.y+7&&i.y<L.y+22&&i.x>=L.x-6&&i.x<px-3).sort((p,q)=>p.x-q.x).map(i=>i.t.trim()).join(' ').trim();};
+  const tut=(rot(/^dados do (tutor|responsavel)/)||{}).y||1e9,num=I.map(i=>i.t.trim()).find(t=>/^[\d.]+-\d$/.test(t)&&!/^\d{3}\.\d{3}\.\d{3}-/.test(t))||'',qst=rot(/^questionario clinico/).y;
+  const linhas=(a,b)=>{const R=[];I.filter(i=>i.y>a&&i.y<b).sort((p,q)=>p.y-q.y||p.x-q.x).forEach(i=>{const u=R[R.length-1];if(u&&Math.abs(u.y-i.y)<4)u.c.push(i.t.trim());else R.push({y:i.y,c:[i.t.trim()]});});return R.map(x=>x.c).filter(c=>c.length>1&&!/^tipo$/.test(n(c[0])));};
+  const yM=(rot(/^mucosas$/)||{}).y,yL=(rot(/^linfonodos$/)||{}).y,yA=(rot(/^amostra$/)||{}).y,sx=n(val(/^sexo$/,0,tut)),ini=[],fim=[];
+  const j={numero:num,animal:val(/^nome do doador/),data:(val(/^data da doacao/).match(/\d{2}\/\d{2}\/\d{4}/)||[''])[0],raca:val(/^raca$/,0,tut),sexo:/^mac/.test(sx)?'M':/^fem|^fem/.test(sx)?'F':null,peso:val(/^peso/).replace('.',','),responsavel:val(/^nome$/,tut),microchip:val(/^n\S* do microchip/).replace(/\D/g,''),an:{},duvidas:[]};
+  if(yM&&yL){const m=linhas(yM,yL).map(c=>n(c[c.length-1]));if(m.length){const k=m.every(x=>/^normo/.test(x))?'normocorada':m.some(x=>/^hipo|^palid/.test(x))?'hipocorada':m.some(x=>/^hiper|^congest/.test(x))?'hipercorada':'';if(k)j.mucosas=k;else ini.push('Mucosas: '+m.join(', ')+'.');}}
+  if(yL&&yA){const L=linhas(yL,yA),alt=L.filter(c=>/^sim|^aument/.test(n(c[c.length-1])));if(L.length){j.linf={modo:alt.length?'alt':'ok',itens:[]};if(alt.length){j.linfObs=alt.map(c=>(LINF_SING[n(c[0]).replace(/[^a-z]/g,'')]||c[0])+' com '+(n(c[1])==='aumento de volume'?'aumento de volume':c[1].toLowerCase())).join('; ')+'.';j.duvidas.push('linf');}}}
+  const Q=[[/vacina/,'vac'],[/medicac|medicament/,'med'],[/recebeu transfus/,'transf'],[/^castrad/,'cast']],TX=[[/vomit/,'vômito na última semana'],[/diarr/,'diarreia nos últimos dias'],[/convuls/,'histórico de convulsão'],[/cio/,'cio ou sangramento'],[/prenh/,'prenhez'],[/doou sangue/,'doação de sangue nos últimos 3 meses'],[/poli[dt]/,'polidipsia'],[/conjuntiv/,'conjuntivite'],[/claudic/,'claudicação'],[/prurid/,'prurido'],[/artralg/,'artralgia']],sim=[];
+  linhas(qst+3,(rot(/^conclusao/)||{}).y||1e9).forEach(c=>{const q=n(c[0]),a=n(c[c.length-1]),v=/^sim/.test(a)?'sim':/^nao/.test(a)?'nao':'';if(!v)return;const k=Q.find(x=>x[0].test(q));if(k)j.an[k[1]]=v;else if(v==='sim')sim.push((TX.find(x=>x[0].test(q))||[0,c[0].replace(/\?.*$/,'')])[1]);});
+  if(sim.length)ini.push('Respostas com Sim: '+sim.join(', ')+'.');
+  let ob=I.filter(i=>{const L=rot(/^observacoes$/);return L&&i.y>L.y+6&&i.y<L.y+30&&i.x>=L.x-6;}).sort((p,q)=>p.y-q.y||p.x-q.x).map(i=>i.t.trim()).join(' ');
+  ob=ob.replace(/\bH[BG]\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:g\/dl)?/i,(m,v)=>{j.hb=v.replace('.',',');return ' ';}).replace(/H(?:T|CT|TO)\s*:?\s*(\d+(?:[.,]\d+)?)\s*%?/i,(m,v)=>{j.ht=v.replace('.',',');return ' ';}).replace(/\s+/g,' ').replace(/^[\s,;.-]+/,'').trim();
+  if(ob)ini.push(ob);if(ini.length)j.obsIni=ini.join('\n');
+  {const c=rot(/^conclusao/),t=c&&I.filter(i=>i.y>c.y+5&&i.y<c.y+22&&i.x<200).map(i=>i.t.trim()).join(' ');if(t&&!/^liberad/i.test(t))fim.push('Conclusão da ficha: '+t+'.');}
+  if(fim.length)j.obsDemais=fim.join('\n');return j;
 }
 async function paraJpeg(file,max=1600){
   let src,w,h;
@@ -3068,7 +3090,7 @@ async function carregarArquivos(files){
 function renderThumbs(){
   $('#thumbs').innerHTML=fila.itens.map((it,i)=>`<figure class="${i===fila.idx?'cur':''} ${fila.feitos?.has(i)?'done':''}" data-ti="${i}"><img src="${it.url}" alt=""><figcaption>Ficha ${i+1}</figcaption></figure>`).join('');
   const n=fila.itens.length,q=n>1?` (ficha ${fila.idx+1} de ${n})`:'';
-  const b=$('#bLerAgora');b.hidden=!sample;b.disabled=fila.idx<0;b.textContent='Ler automaticamente'+q;
+  const b=$('#bLerAgora');b.hidden=!sample&&!((fila.itens[fila.idx]||{}).blob||{}).lida;b.disabled=fila.idx<0;b.textContent='Ler automaticamente'+q;
   const m=$('#bManual');m.disabled=fila.idx<0;m.textContent='Digitar olhando a imagem'+q;
 }
 const PROMPT=`Você vai transcrever uma ficha de doação de sangue canina do DEA+ (Hemocentro Animal) preenchida à mão. A imagem é a foto ou o escaneamento da ficha em papel.
@@ -3106,7 +3128,9 @@ Responda apenas com um objeto JSON neste formato:
 
 
 async function lerAtual(){
-  const it=fila.itens[fila.idx];if(!it||!sample)return;
+  const it=fila.itens[fila.idx];if(!it)return;
+  if(it.blob&&it.blob.lida){aplicarLeitura(JSON.parse(JSON.stringify(it.blob.lida)),it);fila.feitos.add(fila.idx);fechar('#ovLer');renderThumbs();toast('Ficha lida. Confira os campos em dourado.');return;}
+  if(!sample)return;
   $('#lerErr').textContent='';$('#prog').classList.add('show');$('#bLerAgora').disabled=true;
   const t0=Date.now();const tick=setInterval(()=>{const sg=Math.round((Date.now()-t0)/1000);$('#progTx').textContent=`Lendo a ficha ${fila.itens.length>1?(fila.idx+1)+' ':''}(${sg} s)`+(sg>=30?'. Está demorando: dá para tocar em Parar e digitar olhando a imagem.':'')},1000);
   $('#progTx').textContent='Lendo a ficha';
@@ -3125,7 +3149,8 @@ function aplicarLeitura(j,it){
   const N=blank();N.data='';N.lidos={};N.duvidas={};
   const s=v=>v==null?'':String(v).trim();
   const put=(k,v)=>{v=s(v);if(!v)return;N[k]=v;N.lidos[k]=1;};
-  ['numero','etq','animal','idade','raca','peso','responsavel','microchip','ps','pd','hb','ht','ppt','plasma','fc','temp','spo2','inicio','fim','tempo','volume','lote','seguimento','obsIni','obsDoa','obsDemais'].forEach(k=>put(k,j[k]));
+  ['numero','etq','animal','idade','raca','peso','responsavel','microchip','ps','pd','hb','ht','ppt','plasma','fc','temp','spo2','inicio','fim','tempo','volume','lote','seguimento','obsIni','obsDoa','obsDemais','linfObs'].forEach(k=>put(k,j[k]));
+  if(j.an&&typeof j.an==='object')['transf','cast','vac','med'].forEach(k=>{const v=/^sim/i.test(s(j.an[k]))?'sim':/^n[aã]o/i.test(s(j.an[k]))?'nao':'';if(v)N.an[k]=v;});
   N.numero=fmtNumero(N.numero);
   if(/^NI$/i.test(s(j.fr)))put('fr','NI');else if(/ofeg/i.test(s(j.fr)))put('fr','ofegante');else put('fr',j.fr);
   {const v=s(j.validade);if(v){let m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(v)||null,mm,yy;if(m){mm=m[2];yy=m[3];}else{m=/^(\d{1,2})[\/.-](\d{2,4})$/.exec(v);if(m){mm=m[1];yy=m[2];}}if(mm){if(yy.length===4)yy=yy.slice(2);N.validade=pad(+mm)+'/'+yy;N.lidos.validade=1;}}}
