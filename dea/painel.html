@@ -482,7 +482,7 @@ function cropLigar(d) {
 // "Não sei informar" nunca vale como "Não"; nas perguntas que pesam na segurança da doação, vira avaliação veterinária.
 (function () {
   if (window.CVH_QUEST) return;
-  const NS = 'Não sei informar'; const ENVIAR = 'Enviar agora (foto ou PDF)';
+  const NS = 'Não sei informar'; const ENVIAR = 'Enviar agora (foto ou PDF)', ATOPIA = 'Dermatite atópica (alergia de pele)';
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const gato = (c) => /fel|gat/i.test((c && c.especie) || '');
   const femea = (c) => /f[eê]mea/i.test((c && c.sexo) || '');
@@ -518,8 +518,9 @@ function cropLigar(d) {
     { s: 'Histórico de saúde', k: 'rua_fiv', t: 'Tem acesso à rua ou convive com gatos com FIV ou FeLV?', tipo: 'snn', seguranca: true, quando: gato, bloq: { sim: { def: 'Acesso à rua ou convívio com gatos com FIV ou FeLV' } } },
     { s: 'Histórico de saúde', k: 'cirurgia', t: 'Já fez alguma cirurgia?', tipo: 'snn',
       sim: { k: 'cirurgia_det', t: 'Qual?', tipo: 'multi', ops: ['Castração', 'Ortopédica', 'Retirada de nódulo ou tumor', 'Abdominal', 'Dentária', 'Outros', NS] } },
-    { s: 'Histórico de saúde', k: 'cronica', t: 'Tem alguma doença crônica?', ex: 'Por exemplo: hipotireoidismo, diabetes, doença inflamatória intestinal, doença renal, dermatite atópica (alergia de pele) ou doença do coração.', tipo: 'snn', seguranca: true, bloq: { sim: { def: 'Doença crônica' } },
-      sim: { k: 'cronica_det', t: 'Qual?', tipo: 'multi', ops: ['Hipotireoidismo', 'Diabetes', 'Doença inflamatória intestinal', 'Doença renal', 'Dermatite atópica (alergia de pele)', 'Doença do coração', 'Epilepsia (convulsões)', 'Outros', NS] } },
+    { s: 'Histórico de saúde', k: 'cronica', t: 'Tem alguma doença crônica?', ex: 'Por exemplo: hipotireoidismo, diabetes, doença inflamatória intestinal, doença renal, dermatite atópica (alergia de pele) ou doença do coração.', tipo: 'snn', seguranca: true, bloq: { sim: { def: (c, R) => soAtopia(R) || vazio((R || {}).cronica_det) ? '' : 'Doença crônica' } },
+      sim: { k: 'cronica_det', t: 'Qual?', tipo: 'multi', ops: ['Hipotireoidismo', 'Diabetes', 'Doença inflamatória intestinal', 'Doença renal', ATOPIA, 'Doença do coração', 'Epilepsia (convulsões)', 'Outros', NS],
+        se: { [ATOPIA]: { k: 'atopia_controle', t: 'A alergia de pele está controlada?', tipo: 'snn' } } } },
     { s: 'Histórico de saúde', k: 'infecciosa', t: 'Já teve alguma doença infecciosa?', ex: (c) => gato(c) ? 'Por exemplo: FIV, FeLV, micoplasmose, PIF ou esporotricose.' : 'Por exemplo: doença do carrapato (erliquiose, babesiose), leishmaniose, parvovirose, cinomose ou dirofilariose.', tipo: 'snn', seguranca: true,
       sim: { k: 'infecciosa_det', t: 'Qual?', tipo: 'multi', ops: (c) => gato(c) ? ['FIV', 'FeLV', 'Micoplasmose', 'PIF', 'Esporotricose', 'Outros', NS] : ['Doença do carrapato (erliquiose, babesiose)', 'Leishmaniose', 'Parvovirose', 'Cinomose', 'Dirofilariose', 'Outros', NS] } },
     { s: 'Histórico de saúde', k: 'exames', t: 'Fez exames de sangue no último ano?', tipo: 'snn',
@@ -549,12 +550,14 @@ function cropLigar(d) {
   ];
   const arqs = (R) => Array.isArray(R.exames_arqs) ? R.exames_arqs : [];
   const val = (f, c, R) => typeof f === 'function' ? f(c, R) : f;
+  // dermatite atópica sozinha não torna o doador inapto: vai para a avaliação veterinária (controle e medicamentos; Plínio, 28/12/2026)
+  const soAtopia = (R) => { const L = (R || {}).cronica_det; return Array.isArray(L) && L.length === 1 && L[0] === ATOPIA; };
   // c.so: só estas perguntas; c.pular: menos estas (o peso fica na etapa dos dados do doador no link do novo doador)
   const visiveis = (c, R) => P.filter((p) => (!p.quando || p.quando(c, R || {})) && !((c && c.pular) || []).includes(p.k) && (!(c && c.so) || c.so.includes(p.k)));
   // sub-perguntas abertas pela resposta (Sim abre o detalhe; Não sei abre o motivo, quando houver)
   const SIMS = ['sim', 'sim2', 'sim3', 'sim4'];
-  const subs = (p, R) => { const r = R[p.k], L = []; if (r === 'sim') SIMS.forEach((k) => { if (p[k]) L.push(p[k]); }); if (r === 'ns' && p.ns) L.push(p.ns); return L; };
-  const todasSubs = (p) => SIMS.concat(['ns']).map((k) => p[k]).filter(Boolean);
+  const subs = (p, R) => { const r = R[p.k], L = []; if (r === 'sim') SIMS.forEach((k) => { if (p[k]) L.push(p[k]); }); if (r === 'ns' && p.ns) L.push(p.ns); if (p.se) Object.keys(p.se).forEach((o) => { if (Array.isArray(r) && r.includes(o)) L.push(p.se[o]); }); return L; };
+  const todasSubs = (p) => SIMS.concat(['ns']).map((k) => p[k]).filter(Boolean).concat(p.se ? Object.values(p.se) : []);
   // continuação em vários níveis: a pergunta, depois o que a resposta abriu, e assim por diante
   const arvore = (p, R, nivel, f) => { f(p, nivel); subs(p, R).forEach((q) => arvore(q, R, nivel + 1, f)); };
   const TODAS = []; const junta = (p) => { TODAS.push(p); todasSubs(p).forEach(junta); }; P.forEach(junta);
@@ -565,7 +568,7 @@ function cropLigar(d) {
     R = R || {}; const def = [], temp = [];
     visiveis(c, R).forEach((p) => arvore(p, R, 0, (q) => { const v = R[q.k]; if (vazio(v) || !q.bloq) return;
       if (q.tipo === 'data') { const t = Date.parse(v + 'T12:00:00Z'); if (!isFinite(t)) return; const ate = new Date(t + (q.bloq.dias || 0) * 864e5).toISOString().slice(0, 10); if (ate > hojeIso()) temp.push({ motivo: val(q.bloq.temp, c), ate }); return; }
-      const b = q.bloq[v]; if (!b) return; if (b.def) def.push(val(b.def, c)); if (b.temp) temp.push({ motivo: val(b.temp, c), ate: '' }); }));
+      const b = q.bloq[v]; if (!b) return; { const m = val(b.def, c, R); if (m) def.push(m); } if (b.temp) temp.push({ motivo: val(b.temp, c), ate: '' }); }));
     return { def, temp };
   }
   const ops = (q, c) => (val(q.ops, c) || []).map((o) => val(o, c));
@@ -661,7 +664,9 @@ function cropLigar(d) {
   }
   // "Não sei informar" no que pesa na segurança da doação: avaliação veterinária antes da liberação
   function avaliar(R, c) {
-    R = R || {}; return visiveis(c, R).filter((p) => p.seguranca && R[p.k] === 'ns').map((p) => val(p.t, c).replace(/\?$/, '') + ': não sabe informar' + (R[p.k + '_motivo'] ? ' (' + R[p.k + '_motivo'] + ')' : ''));
+    R = R || {}; const m = P.find((p) => p.k === 'medicamento'), at = R.cronica === 'sim' && Array.isArray(R.cronica_det) && R.cronica_det.includes(ATOPIA)
+      ? [ATOPIA + ({ sim: ', controlada', nao: ', não controlada' }[R.atopia_controle] || ', não sabe se está controlada') + (vazio(R.medicamento) ? '' : R.medicamento === 'nao' ? ', sem medicamento de uso frequente' : '. Medicamento: ' + linha(m, R, c))] : [];
+    return at.concat(visiveis(c, R).filter((p) => p.seguranca && R[p.k] === 'ns').map((p) => val(p.t, c).replace(/\?$/, '') + ': não sabe informar' + (R[p.k + '_motivo'] ? ' (' + R[p.k + '_motivo'] + ')' : '')));
   }
   // respostas que pesam na doação e foram mudadas depois do primeiro envio (R0) pelo responsável
   const linha = (p, R, c) => { const d = []; arvore(p, R, 0, (q, n) => { const x = txt(q, R); if (n && x) d.push(x); }); return txt(p, R) + (d.length ? ' (' + d.join(', ') + ')' : ''); };
@@ -2197,7 +2202,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261228234221">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261228234654">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3639,7 +3644,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261228234221';
+  var VERSAO = '20261228234654';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
