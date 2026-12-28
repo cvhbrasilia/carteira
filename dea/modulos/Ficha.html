@@ -462,6 +462,7 @@ table.kv{width:100%;border-collapse:collapse;table-layout:fixed}
 .inap-tp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inap-tp .chip{justify-content:center;text-align:center;margin:0}
 .inap-err{color:#7E287F;font-size:14px;min-height:1em;margin:8px 0 0}
 .inap-bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.inap-bts .btn{width:100%;justify-content:center;text-align:center}
+#confBtns.iguais{display:flex;gap:8px}#confBtns.iguais .btn{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
 </style>
 <style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
@@ -3412,7 +3413,7 @@ async function excluirFicha(id){
 /* ================= modais ================= */
 function abrir(s){$(s).classList.add('show');}
 function fechar(s){$(s).classList.remove('show');}
-function confirmar(msg,btns){return new Promise(res=>{$('#confTx').innerHTML=`<p style="margin:0">${msg}</p>`;
+function confirmar(msg,btns,tit){return new Promise(res=>{$('#hConf').textContent=tit||'Confirmar';$('#confBtns').classList.toggle('iguais',!!tit);$('#confTx').innerHTML=`<p style="margin:0">${msg}</p>`;
   $('#confBtns').innerHTML=btns.map(([l,v,c],i)=>`<button class="btn ${c||''}" data-ci="${i}">${l}</button>`).join('');
   $('#confBtns').onclick=e=>{const b=e.target.closest('[data-ci]');if(!b)return;fechar('#ovConf');res(btns[+b.dataset.ci][1]);};abrir('#ovConf');});}
 
@@ -3632,9 +3633,7 @@ init();
     else if (T.afastado) graves.push("O doador está afastado temporariamente (" + String(T.afastado).toLowerCase() + ").");
     else if (T.doador === false) graves.push("O animal não está marcado como doador no cadastro.");
     (T.imp || []).forEach((p) => graves.push("Impedimento laboratorial: " + p + "."));
-    const meses = T.intervaloMeses || 3, ant = (T.doacoes || []).filter((d) => d.data && d.data < iso && !(S.numero && d.numero === S.numero)).map((d) => d.data).sort().pop();
-    // até 1 semana antes dos 3 meses é aceito; bloqueia só com mais de 1 semana de antecedência
-    if (ant) { const tol = T.toleranciaDias != null ? T.toleranciaDias : 7, lib = new Date(ant + "T12:00:00"); lib.setMonth(lib.getMonth() + meses); lib.setDate(lib.getDate() - tol); const libIso = lib.toISOString().slice(0, 10); if (iso < libIso) graves.push("Intervalo menor que " + meses + " meses (aceito até 1 semana antes). Esta doação é de " + isoBR(iso) + " e a anterior foi em " + isoBR(ant) + ", liberado a partir de " + isoBR(libIso) + "."); }
+    // o intervalo entre doações não entra aqui: é trava sem justificativa (conflito, no servidor)
     if (!isNaN(hb) && hb >= 2 && hb < M.hb) graves.push("Hemoglobina " + sv("hb") + " g/dL abaixo do mínimo para doador (" + String(M.hb).replace(".", ",") + " g/dL).");
     const nasc = (ctx.animal || {}).nascimento; if (/^\d{4}-\d{2}-\d{2}/.test(nasc || "")) { const anos = (Date.parse(iso) - Date.parse(String(nasc).slice(0, 10))) / (365.25 * 864e5); if (anos < 1 || anos >= 9) graves.push("Idade fora da faixa de doação (1 a 8 anos): " + Math.floor(anos * 10) / 10 + " anos."); }
     const vol = n("volume"); if (!isNaN(vol) && vol > 0) { if (vol > M.volMax) graves.push("Volume coletado " + sv("volume") + " mL acima do máximo para " + (gato ? "gato" : "cão") + " (" + M.volMax + " mL)."); else if (!isNaN(peso) && peso > 0 && vol / peso > M.mlkg + 0.5) graves.push("Volume coletado de " + Math.round(vol / peso * 10) / 10 + " mL/kg, acima do máximo (" + M.mlkg + " mL/kg)."); }
@@ -3646,7 +3645,41 @@ init();
     if (!isNaN(ht) && ht >= 5 && ht < M.ht) graves.push("Hematócrito " + sv("ht") + "% abaixo do mínimo para doador (" + M.ht + "%).");
     return { graves, avisos };
   }
+  // duas doações na mesma data ou com menos de 3 meses entre elas não existem (Plínio, 28/12/2026); até 1 semana antes é aceito
+  const semColeta = () => !!S.clinico || S.tempo === "NC";
+  async function conflito(data) {
+    if (semColeta()) return null;
+    try { return await ponte("conflitoDoacao", { data: data || (/^\d{4}-\d{2}-\d{2}$/.test(S.data || "") ? S.data : todayISO()), numero: S.numero || "", rascId: S.srvId || "", regId: S.regId || "" }); } catch (e) { return null; }
+  }
+  async function conferirData() {
+    const cf = await conflito(), f = $("#i_data"); if (f) f.style.borderColor = cf ? "#7E287F" : "";
+    if (cf) toast(cf.texto, 9000); return !cf;
+  }
+  document.addEventListener("change", (ev) => { if (ctx && ev.target && ev.target.id === "i_data") setTimeout(conferirData, 0); });
+  // doação de outra data: a data é escolhida antes de a ficha abrir
+  function pedirData() {
+    return new Promise((res) => {
+      $("#hConf").textContent = "Doação de outra data"; $("#confBtns").classList.add("iguais");
+      $("#confTx").innerHTML = `<label for="cfData" style="display:block;margin:0 0 6px">Data da doação</label><input type="date" id="cfData" max="${todayISO()}" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #BFB6AD;border-radius:8px;font-size:16px"><p id="cfDataSt" aria-live="polite" style="margin:8px 0 0;color:#6A1F6B"></p>`;
+      $("#confBtns").innerHTML = '<button class="btn" data-ci="0">Voltar</button><button class="btn pri" data-ci="1">Abrir a ficha</button>';
+      $("#confBtns").onclick = async (e) => { const b = e.target.closest("[data-ci]"); if (!b) return; if (b.dataset.ci === "0") { fechar("#ovConf"); return res(""); }
+        const v = $("#cfData").value, st = $("#cfDataSt"); if (!v) { st.textContent = "Escolha a data."; return; } if (v > todayISO()) { st.textContent = "A data não pode ser futura."; return; }
+        b.disabled = true; const cf = await conflito(v); b.disabled = false; if (cf) { st.textContent = cf.texto; return; } fechar("#ovConf"); res(v); };
+      abrir("#ovConf");
+    });
+  }
+  // antes de abrir uma ficha nova: false = não abre (volta ao painel)
+  async function podeAbrir(pedir) {
+    for (;;) {
+      if (!pedir) { const cf = await conflito(); if (!cf) return true;
+        const r = await confirmar(esc(cf.texto), [["Voltar", "volta"], ["Sem coleta", "nc"], ["Outra data", "data", "pri"]], "Intervalo entre doações");
+        if (r === "volta") return false;
+        if (r === "nc") { S.clinico = true; S.tempo = "NC"; S.numero = ""; S.data = todayISO(); return true; } }
+      const d = await pedirData(); if (d) { S.data = d; return true; } if (pedir) return false;
+    }
+  }
   async function salvarCarteira() {
+    { const cf = await conflito(); if (cf) { toast(cf.texto, 9000); const f = $("#i_data"); if (f) { f.style.borderColor = "#7E287F"; f.scrollIntoView({ behavior: "smooth", block: "center" }); } return; } }
     const vAss = assinante();
     if (!vAss) { toast("Seu usuário não tem CRMV vinculado, então não pode assinar a ficha."); return; }
     if (!S.ass) { toast("Assine a ficha antes de salvar na carteira."); $("#secAss").scrollIntoView({ behavior: "smooth" }); return; }
@@ -3692,7 +3725,7 @@ init();
         st.textContent = "Enviando para o Drive e para a carteira...";
         let foto = null;   // a foto ou o escaneamento da ficha em papel também vai para o Drive
         if (fotoAtual) { try { const bl = await (await fetch(fotoAtual)).blob(); foto = { nome: nomeArq("jpg", "ficha original"), mime: bl.type || "image/jpeg", b64: b64De(new Uint8Array(await bl.arrayBuffer())) }; } catch (e) { foto = null; } }
-        const r = await ponte("salvarFicha", { data: iso, numero: S.numero || "", vetId: ctx.vet ? "" : vAss.id, dados: Object.assign(dadosCarteira(), liberacao ? { liberacao } : {}, avisos.length ? { avisos } : {}), foto, rascunhoId: S.srvId || "",
+        const r = await ponte("salvarFicha", { data: iso, numero: S.numero || "", vetId: ctx.vet ? "" : vAss.id, dados: Object.assign(dadosCarteira(), liberacao ? { liberacao } : {}, avisos.length ? { avisos } : {}), foto, rascunhoId: S.srvId || "", regId: S.regId || "",
           a4: { nome: nomeArq("pdf", "digital"), b64: b64De(a4) }, cel: { nome: nomeArq("pdf", "smartphone"), b64: b64De(cel) } });
         ctx.fichas = r.fichas || ctx.fichas; S.srvId = ""; ctx.naCarteira = fotoDaFicha();
         try { const o = locais(); if (S.id && o[S.id]) { delete o[S.id]; lsSet(LS_FICHAS, o); } lsSet(LS_ATUAL, null); } catch (e) {}
@@ -3766,12 +3799,17 @@ init();
     const srv = (ctx.rascunhos || []).slice().sort((x, y) => String(y.atualizadoEm).localeCompare(String(x.atualizadoEm)))[0];
     let continua = false;
     if (ctx.abrir) { S = Object.assign(blank(), ctx.abrir.ficha || {}); if (ctx.abrir.id) { S.srvId = ctx.abrir.id; continua = true; } }
-    else if (srv && await confirmar(`Há uma ficha de ${esc(a.nome)} em andamento${srv.numero ? " (doação " + esc(srv.numero) + ")" : ""}, salva por ${esc(srv.usuario || "")} em ${esc(isoBR(String(srv.atualizadoEm).slice(0, 10)))}. Continuar nela?`, [["Começar outra", false], ["Continuar", true, "pri"]])) {
-      S = Object.assign(blank(), srv.ficha || {}); S.srvId = srv.id; continua = true;
+    else if (srv) {
+      for (;;) {
+        const r = await confirmar(`Há uma ficha de ${esc(a.nome)} em andamento${srv.numero ? " (doação " + esc(srv.numero) + ")" : ""}, salva por ${esc(srv.usuario || "")} em ${esc(isoBR(String(srv.atualizadoEm).slice(0, 10)))}. Continuar nela?`, [["Outra data", false], ["Continuar", true, "pri"]]);
+        if (r) { S = Object.assign(blank(), srv.ficha || {}); S.srvId = srv.id; continua = true; break; }
+        if (await podeAbrir(true)) break;
+      }
     }
     else if (pend && await confirmar(`Há uma ficha de ${esc(a.nome)} em andamento neste aparelho${pend.numero ? " (doação " + esc(pend.numero) + ")" : ""}. Continuar nela?`, [["Começar outra", false], ["Continuar", true, "pri"]])) {
       S = Object.assign(blank(), pend); lsSet(LS_ATUAL, pend.id); continua = true;
     }
+    if (!continua && (ctx.abrir || !srv) && !(await podeAbrir())) { ponte("fechar").catch(() => {}); return; }
     // nota da revisão do cadastro: alerta para quem faz a coleta
     try { const rv = await ponte("revisaoAlerta"); if (rv && rv.nota) { ctx.revisaoNota = rv.nota; await confirmar(`<b>Alerta da revisão do cadastro de ${esc(a.nome)}</b><br><br>${esc(rv.nota).replace(/\n/g, "<br>")}`, [["Entendi", true, "pri"]]); } } catch (e) {}
     // salvar antes de terminar: grava a ficha em andamento no painel
@@ -3809,9 +3847,9 @@ init();
     if (continua && fichaComecada()) setTimeout(() => modoFalta(true), 0);
 
     // "Nova ficha" e a leitura da ficha em papel completam os dados do animal pelo cadastro
-    const novaOrig = novaFicha; novaFicha = function () { novaOrig(); preencher(false); travarAssinante(); };
+    const novaOrig = novaFicha; novaFicha = async function () { novaOrig(); if (!(await podeAbrir())) { ponte("fechar").catch(() => {}); return; } preencher(false); travarAssinante(); };
     $("#bNova").onclick = novaFicha;
-    const lerOrig = aplicarLeitura; aplicarLeitura = function (j, it) { lerOrig(j, it); preencher(false); };
+    const lerOrig = aplicarLeitura; aplicarLeitura = function (j, it) { lerOrig(j, it); preencher(false); conferirData(); };
     const syncOrig = syncAll; syncAll = function () { syncOrig(); travarAssinante(); acFotoPintar(); };
     // fotos do autocontrole do doador (cartão em gel) e do plasma: uma folha só, com a etiqueta ACD, a doação e o animal (uso interno, Drive da DEA+)
     const acLocal = { gel: null, pla: null, folha: "" };

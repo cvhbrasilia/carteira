@@ -2161,7 +2161,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261228180300">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261228182322">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3603,7 +3603,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261228180300';
+  var VERSAO = '20261228182322';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -18091,6 +18091,8 @@ const PONTE = {
       const u = (d.unidades || []).find(x => (prova.includes(x.id) || minha(x)) && (x.local || 'CVH') === 'CVH' && (x.situacao === 'disponivel' || minha(x)));
       if (u) { E.prep = { id: a.id, exigeProva: false, alvo: c.alvo, vol: c.vol, paciente: a.paciente || ((a.dados || {}).pedido || {}).paciente && a.dados.pedido.paciente.nome || '' }; setTimeout(() => preparoTx({ dataset: { v: u.id, t: '1' }, disabled: false }, md), 0); return true; } }
     setTimeout(() => { E.modulo = 'transfusao'; telaPreparoTx(id); }, 0); return true; },
+  // duas doações na mesma data ou com menos de 3 meses (Plínio, 28/12/2026): quem confere é o servidor
+  conflitoDoacao: o => api('conflitoDoacao', E.sessao, Object.assign({}, o, { animalId: E.animal })),
   salvarRascunho: async o => {
     const r = await api('fichaAndamentoSalvar', E.sessao, { id: o.id, animalId: E.animal, ficha: o.ficha });
     await cadastroDaFicha(animalDe(E.animal), o.ficha);
@@ -18265,10 +18267,10 @@ const PONTE = {
     const foto = o.foto && o.foto.b64 ? Object.assign({ mime: o.foto.mime || 'image/jpeg' }, await api('salvarArquivo', E.sessao, an.id, o.foto.nome, o.foto.mime || 'image/jpeg', o.foto.b64, true)) : null;
     // mesmo número de doação, ou resumo lançado pela carteira na mesma data: atualiza esse registro em vez de duplicar
     const doa = regsDe(an.id).filter(r => r.tipo === 'doacao');
-    const igual = (o.numero ? doa.find(r => r.dados && r.dados.numero === o.numero) : null) || doa.find(r => r.data === o.data && !(r.dados && r.dados.ficha));
+    const igual = (o.regId ? doa.find(r => r.id === o.regId) : null) || (o.numero ? doa.find(r => r.dados && r.dados.numero === o.numero) : null) || doa.find(r => r.data === o.data && !(r.dados && r.dados.ficha));
     const fotoAnt = igual && igual.dados && igual.dados.foto;
     const px = (o.dados || {}).naoColetado || ((o.dados || {}).ficha || {}).tempo === 'NC' || an.doador !== '1' || an.aposentadoEm ? '' : somaMeses(o.data, 3);
-    guardarRegistro(await api('salvarRegistro', E.sessao, { id: igual ? igual.id : '', vetId: o.vetId || '', animalId: an.id, tipo: 'doacao', grupo: 'doacao', data: o.data, proxima: px, dados: Object.assign({}, o.dados, { cel, a4 }, foto ? { foto } : fotoAnt ? { foto: fotoAnt } : {}) }));
+    guardarRegistro(await api('salvarRegistro', E.sessao, { id: igual ? igual.id : '', rascunhoId: o.rascunhoId || '', vetId: o.vetId || '', animalId: an.id, tipo: 'doacao', grupo: 'doacao', data: o.data, proxima: px, dados: Object.assign({}, o.dados, { cel, a4 }, foto ? { foto } : fotoAnt ? { foto: fotoAnt } : {}) }));
     if (o.rascunhoId) { try { await api('fichaAndamentoExcluir', E.sessao, o.rascunhoId); } catch (_) {} E.d.fichasAndamento = (E.d.fichasAndamento || []).filter(x => x.id !== o.rascunhoId); }
     await cadastroDaFicha(an, (o.dados || {}).ficha);
     // gato coletado: o teste rápido de FIV e FeLV entra na lista dos laudos a fazer (só falta a foto)
@@ -21447,7 +21449,7 @@ const ACOES = {
   'voltar-fichas-animal': () => { const id = E.voltarFichas; E.voltarFichas = null; if (id) abrirCarteira(id, 0); else telaInicio(); },
   'ver-ficha': b => verFicha(b.dataset.id),
   'abrir-andamento': b => abrirAndamento(b.dataset.id),
-  'completar-ficha': b => { const r = regPorId(b.dataset.id); if (!r || !r.dados || !r.dados.ficha) return; fecharFolha(); E.modulo = 'fichas'; E.fichaAbrir = { id: '', ficha: r.dados.ficha }; abrirModulo('fichas', r.animalId); },
+  'completar-ficha': b => { const r = regPorId(b.dataset.id); if (!r || !r.dados || !r.dados.ficha) return; fecharFolha(); E.modulo = 'fichas'; E.fichaAbrir = { id: '', ficha: Object.assign({}, r.dados.ficha, { regId: r.id }) }; abrirModulo('fichas', r.animalId); },
   'pdf-ficha': b => mostrarPdfFicha(b.dataset.id, b),
   'baixar-ficha': b => baixarFicha(b.dataset.id, b.dataset.v, b),
   'anexar-ficha': b => anexarFicha(b.dataset.id, b),
