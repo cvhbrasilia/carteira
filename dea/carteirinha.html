@@ -2190,7 +2190,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261228232246">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261228233200">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3632,7 +3632,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261228232246';
+  var VERSAO = '20261228233200';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -7479,7 +7479,8 @@ async function abrirAnimalAviso(aid, parte) {
   if (!a) { toast('Este animal não está mais no cadastro. Pode estar na Lixeira.', 6000); return telaHome(); }
   E.resp = a.responsavelId; E.animal = a.id;
   // avaliação final da adesão: a decisão fica no cadastro do animal, não na carteira (Plínio, 22/12/2026)
-  if (parte === 'adesao') { E.modulo = 'cadastro'; return abrirFormAnimal(a); }
+  // admissão não efetivada (inapto): também no cadastro, com o motivo à vista, nunca na carteira de doador (Plínio, 28/12/2026)
+  if (parte === 'adesao' || (!parte && adesaoDe(a).status === 'nao_efetivada')) { E.modulo = 'cadastro'; abrirFormAnimal(a); setTimeout(() => { const b = document.querySelector('.ad-box'), c = $('#folhaC'); if (b && c) c.scrollTop += b.getBoundingClientRect().top - c.getBoundingClientRect().top - ((document.querySelector('.folha-tit') || {}).offsetHeight || 0) - 8; }, 350); return; }
   if (pode('carteiras')) { E.modulo = 'carteiras'; return abrirCarteira(a.id, 0); }
   E.modulo = 'cadastro'; abrirFormAnimal(a);
 }
@@ -18813,14 +18814,20 @@ const AD_ST = { pendente: ['#E2B53C', 'Adesão pendente', 'Aguardando a conclus�
   suspensa: ['#D9822B', 'Adesão suspensa', 'Impedimento temporário. Aguardando reavaliação.'], nao_efetivada: ['#7E287F', 'Adesão não efetivada', 'Processo de admissão encerrado por inaptidão definitiva.'] };
 const AD_ETAPAS = ['Agendamento', 'Pesagem', 'Exame físico', 'Triagem laboratorial', 'Coleta', 'Exames da primeira coleta', 'Avaliação final', 'Outra'];
 function adesaoDe(a) { try { return JSON.parse((a && a.adesao) || '{}') || {}; } catch (_) { return {}; } }
+// motivo da admissão não efetivada, suspensa ou pendente; a doença crônica sai com o "Qual?" do questionário (Plínio, 28/12/2026)
+function adesaoMotivo(a, A) {
+  if (A.status === 'efetivada') return ''; const h = (A.historico || []).slice().reverse().find(x => x.motivo) || {}, R = questDe(a).r || {};
+  const L = [].concat(R.cronica_det || []).filter(x => x && x !== 'Outros').concat(R.cronica_det_outro || []);
+  return String(h.motivo || '').split('; ').map(m => m === 'Doença crônica' && L.length ? m + ': ' + L.join(', ') : m).join('; ');
+}
 function adesaoHtml(a) {
   const A = adesaoDe(a); if (!A.status) return '';
   const st = AD_ST[A.status] || AD_ST.pendente, ed = pode('cadastro') || pode('fichas') || pode('carteiras');
-  const H = (A.historico || []).slice().reverse();
+  const H = (A.historico || []).slice().reverse(), mot = adesaoMotivo(a, A);
   const bt = (k, t, cls) => '<button type="button" class="btn ' + (cls || 'sec2') + ' peq" data-acao="ad-acao" data-v="' + k + '" data-id="' + a.id + '">' + t + '</button>';
   const bts = !ed ? [] : A.status === 'pendente' ? [bt('efetivar', 'Efetivar a adesão', ''), bt('suspender', 'Suspender'), bt('nao_efetivar', 'Não efetivar')]
     : A.status === 'efetivada' ? [bt('suspender', 'Suspender'), bt('nao_efetivar', 'Não efetivar')] : [bt('retomar', 'Retomar a admissão', ''), A.status === 'suspensa' ? bt('nao_efetivar', 'Não efetivar') : bt('efetivar', 'Efetivar a adesão')];
-  return '<section class="larga q-res ad-box"><h3>Adesão ao Clube do Doador</h3><div class="ad-st"><i style="background:' + st[0] + '"></i><div><b>' + st[1] + '</b><span>' + st[2] + (A.reavaliar ? ' Reavaliar em ' + br(A.reavaliar) + '.' : '') + '</span></div></div>' +
+  return '<section class="larga q-res ad-box"><h3>Adesão ao Clube do Doador</h3><div class="ad-st"><i style="background:' + st[0] + '"></i><div><b>' + st[1] + '</b><span>' + st[2] + (A.reavaliar ? ' Reavaliar em ' + br(A.reavaliar) + '.' : '') + '</span></div></div>' + (mot ? '<div class="q-aval ad-mot"><b>Motivo</b><span>' + esc(mot) + '</span></div>' : '') +
     (bts.length ? '<div class="fx-bts">' + bts.join('') + '</div><div id="adForm"></div>' : '') +
     (H.length ? '<details class="ad-h"><summary>Histórico da admissão (' + H.length + ')</summary>' + H.map(h => '<div class="q-lin"><span>' + esc(br(String(h.em).slice(0, 10)) + ' ' + String(h.em).slice(11, 16)) + ' · ' + esc(h.por || '') + '</span><b>' + esc((AD_ST[h.status] || [, h.status])[1]) + (h.etapa ? ' · ' + esc(h.etapa) : '') + (h.motivo ? '. ' + esc(h.motivo) : '') + (h.reavaliar ? '. Reavaliar em ' + br(h.reavaliar) : '') + '</b></div>').join('') + '</details>' : '') + '</section>';
 }
