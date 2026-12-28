@@ -461,7 +461,7 @@ function comUltima(a, data) {
 const cabVazio = () => ({ animalId: "", nome: "", numero: "", especie: "Canina", raca: "", sexo: "", nascimento: "", idade: "", resp: "", microchip: "", dea: "", dal: "", grupo: "", aberto: true });
 // no Pra hoje, a equipe responde se o doador vai para o Citopet; quem não vai fica fora da requisição do dia
 const foraCitopet = (data, aid) => ((estado.citopet || {})[data] || {})[aid] === "nao";
-const foraTecsa = (data, aid) => ((estado.tecsa || {})[data] || {})[aid] === "nao";
+const foraTecsa = (data, aid, lab) => ((estado[lab || "tecsa"] || {})[data] || {})[aid] === "nao";
 // doação sem coleta (NC): só entra quando a equipe respondeu que a amostra vai para aquele laboratório mesmo assim
 const vaiSemColeta = (lab, data, aid) => { const v = ((estado[lab] || {})[data] || {})[aid]; return !!v && v !== "nao"; };
 const contaNoLab = (d, lab) => !d.nc || vaiSemColeta(lab, d.data, d.animalId);
@@ -471,23 +471,25 @@ const vaiSemDoacao = (lab, data) => Object.keys((estado[lab] || {})[data] || {})
 const doacoesDoDia = (data) => DOACOES.filter((d) => d.data === data && contaNoLab(d, "citopet") && !foraCitopet(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
 // ---------- estado ----------
-const estado = { tela: "lista", lista: [], carregou: false, r: null, modo: "imp", citopet: {}, tecsa: {} };
+const estado = { tela: "lista", lista: [], carregou: false, r: null, modo: "imp", citopet: {}, tecsa: {}, genoma: {}, vetinlab: {} };
 function novaReq(o) {
   const v = vetPadrao();
   return Object.assign({ id: "", lab: SEM_CITO ? "tecsa" : "citopet", data: hojeISO(), origem: "", animais: [], exames: LABS[SEM_CITO ? "tecsa" : "citopet"].rotina.slice(), obs: "", vetId: v ? v.id : "", impressoEm: "", impressoPor: "" }, o || {});
 }
 // protocolo do TECSA do dia: todas as coletas do dia (com ou sem Citopet), com a etiqueta e uma observação por coleta
-function tecsaDoDia(data) {
-  const salva = estado.lista.find((r) => r.origem === "tecsa:" + data);
-  const animais = DOACOES.filter((d) => d.data === data && contaNoLab(d, "tecsa") && !foraTecsa(data, d.animalId)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean)
-    .concat(vaiSemDoacao("tecsa", data).map((an) => Object.assign(cabAnimal(an, data, ""), { etq: "", obs: "" })));
+// na DEA+ vale também para o Genoma e o Vetinlab, um protocolo por laboratório (28/12/2026)
+function tecsaDoDia(data, lab) {
+  lab = lab || "tecsa";
+  const salva = estado.lista.find((r) => r.origem === lab + ":" + data);
+  const animais = DOACOES.filter((d) => d.data === data && contaNoLab(d, lab) && !foraTecsa(data, d.animalId, lab)).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true })).map((d) => { const an = animalDe(d.animalId); return an ? Object.assign(cabAnimal(an, data, d.numero), { etq: d.etq || "", obs: "" }) : null; }).filter(Boolean)
+    .concat(vaiSemDoacao(lab, data).map((an) => Object.assign(cabAnimal(an, data, ""), { etq: "", obs: "" })));
   if (salva) {
     const r = novaReq(JSON.parse(JSON.stringify(salva))); if (!r.vetId) r.vetId = (vetPadrao() || {}).id || "";
-    r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId));
+    r.animais = r.animais.filter((a) => !foraTecsa(data, a.animalId, lab));
     animais.forEach((a) => { const j = r.animais.find((x) => x.animalId === a.animalId); if (!j) { a.novo = true; a.incluidoEm = new Date().toISOString(); r.animais.push(a); } else { seguirFicha(j, a); if (!j.etq) j.etq = a.etq; } });
     return r;
   }
-  return novaReq({ data, origem: "tecsa:" + data, lab: "tecsa", exames: LABS.tecsa.rotina.slice(), animais });
+  return novaReq({ data, origem: lab + ":" + data, lab, exames: LABS[lab].rotina.slice(), animais });
 }
 function reqDoDia(data) {
   const salva = estado.lista.find((r) => r.origem === "doacao:" + data);
@@ -1181,11 +1183,11 @@ function ligar() {
 window.CVH_VOLTAR = () => { if (estado.tela === "editor") { telaLista(); return true; } return false; };
 async function iniciar() {
   ligar(); telaLista();
-  try { const L = await req("reqLabDias") || {}; estado.citopet = L.citopet || {}; estado.tecsa = L.tecsa || {}; } catch (e) { try { estado.citopet = await req("reqCitopetDias") || {}; } catch (_) { estado.citopet = {}; } }
+  try { const L = await req("reqLabDias") || {}; estado.citopet = L.citopet || {}; estado.tecsa = L.tecsa || {}; estado.genoma = L.genoma || {}; estado.vetinlab = L.vetinlab || {}; } catch (e) { try { estado.citopet = await req("reqCitopetDias") || {}; } catch (_) { estado.citopet = {}; } }
   try { estado.lista = await req("reqListar"); } catch (e) { toast("Não consegui carregar as requisições salvas. " + (e.message || e), 6000); }
   estado.carregou = true;
   // aberta pelo Pra hoje: vai direto para a requisição do dia (Citopet ou protocolo do TECSA)
-  const ab = CTX.abrirReq; if (ab && ab.data) { estado.r = ab.lab === "tecsa" ? tecsaDoDia(ab.data) : reqDoDia(ab.data); return telaEditor(); }
+  const ab = CTX.abrirReq; if (ab && ab.data) { estado.r = (LABS[ab.lab] || {}).protocolo ? tecsaDoDia(ab.data, ab.lab) : reqDoDia(ab.data); return telaEditor(); }
   if (estado.tela === "lista") telaLista();
 }
 iniciar();

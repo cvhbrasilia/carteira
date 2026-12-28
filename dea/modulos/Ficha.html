@@ -462,7 +462,7 @@ table.kv{width:100%;border-collapse:collapse;table-layout:fixed}
 .inap-tp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inap-tp .chip{justify-content:center;text-align:center;margin:0}
 .inap-err{color:#7E287F;font-size:14px;min-height:1em;margin:8px 0 0}
 .inap-bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.inap-bts .btn{width:100%;justify-content:center;text-align:center}
-#confBtns.iguais{display:flex;gap:8px}#confBtns.iguais .btn{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+#confBtns.iguais{display:flex;gap:8px;flex-wrap:wrap}#confBtns.iguais.dois .btn{flex:1 1 calc(50% - 4px)}#confBtns.iguais .btn{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
 </style>
 <style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
@@ -3413,7 +3413,7 @@ async function excluirFicha(id){
 /* ================= modais ================= */
 function abrir(s){$(s).classList.add('show');}
 function fechar(s){$(s).classList.remove('show');}
-function confirmar(msg,btns,tit){return new Promise(res=>{$('#hConf').textContent=tit||'Confirmar';$('#confBtns').classList.toggle('iguais',!!tit);$('#confTx').innerHTML=`<p style="margin:0">${msg}</p>`;
+function confirmar(msg,btns,tit){return new Promise(res=>{$('#hConf').textContent=tit||'Confirmar';$('#confBtns').classList.toggle('iguais',!!tit);$('#confBtns').classList.toggle('dois',btns.length===4);$('#confTx').innerHTML=`<p style="margin:0">${msg}</p>`;
   $('#confBtns').innerHTML=btns.map(([l,v,c],i)=>`<button class="btn ${c||''}" data-ci="${i}">${l}</button>`).join('');
   $('#confBtns').onclick=e=>{const b=e.target.closest('[data-ci]');if(!b)return;fechar('#ovConf');res(btns[+b.dataset.ci][1]);};abrir('#ovConf');});}
 
@@ -3629,13 +3629,16 @@ init();
     if (!isNaN(fc) && (fc < 40 || fc > 260)) avisos.push("Frequência cardíaca " + sv("fc") + " bpm fora do esperado.");
     (T.pend || []).forEach((p) => avisos.push("Pendência do doador: " + p + "."));
     if (nc) return { graves, avisos };   // sem coleta: registrar a inaptidão é o certo, nada bloqueia
-    if (T.aposentado) graves.push("O doador está aposentado.");
-    else if (T.afastado) graves.push("O doador está afastado temporariamente (" + String(T.afastado).toLowerCase() + ").");
+    // o que o administrador liberou na abertura da ficha não bloqueia de novo ao salvar
+    const lib = S.liberacaoAb, sit = (t) => (lib ? avisos.push("Liberado por " + lib.por + ". " + t) : graves.push(t));
+    if (T.aposentado && (!T.fimEm || iso >= T.fimEm)) graves.push("O doador está aposentado.");
+    else if (T.afastado === "Falecido") { if (!T.fimEm || iso >= T.fimEm) graves.push("O doador está registrado como falecido."); }
+    else if (T.afastado) { if (!T.foraEm || iso >= T.foraEm) sit("O doador está afastado temporariamente (" + String(T.afastado).toLowerCase() + ")."); }
     else if (T.doador === false) graves.push("O animal não está marcado como doador no cadastro.");
-    (T.imp || []).forEach((p) => graves.push("Impedimento laboratorial: " + p + "."));
+    (T.imp || []).forEach((p) => (lib && (lib.motivos || []).some((m) => m.includes(p)) ? sit : (t) => graves.push(t))("Impedimento laboratorial: " + p + "."));
     // o intervalo entre doações não entra aqui: é trava sem justificativa (conflito, no servidor)
     if (!isNaN(hb) && hb >= 2 && hb < M.hb) graves.push("Hemoglobina " + sv("hb") + " g/dL abaixo do mínimo para doador (" + String(M.hb).replace(".", ",") + " g/dL).");
-    const nasc = (ctx.animal || {}).nascimento; if (/^\d{4}-\d{2}-\d{2}/.test(nasc || "")) { const anos = (Date.parse(iso) - Date.parse(String(nasc).slice(0, 10))) / (365.25 * 864e5); if (anos < 1 || anos >= 9) graves.push("Idade fora da faixa de doação (1 a 8 anos): " + Math.floor(anos * 10) / 10 + " anos."); }
+    const nasc = (ctx.animal || {}).nascimento; if (/^\d{4}-\d{2}-\d{2}/.test(nasc || "")) { const n0 = String(nasc).slice(0, 10), anos = +iso.slice(0, 4) - +n0.slice(0, 4) - (iso.slice(5) < n0.slice(5) ? 1 : 0); if (anos < 1 || anos >= 9) sit("Idade fora da faixa de doação (1 a 8 anos): " + (anos < 1 ? "menos de 1 ano" : anos + " anos") + "."); }
     const vol = n("volume"); if (!isNaN(vol) && vol > 0) { if (vol > M.volMax) graves.push("Volume coletado " + sv("volume") + " mL acima do máximo para " + (gato ? "gato" : "cão") + " (" + M.volMax + " mL)."); else if (!isNaN(peso) && peso > 0 && vol / peso > M.mlkg + 0.5) graves.push("Volume coletado de " + Math.round(vol / peso * 10) / 10 + " mL/kg, acima do máximo (" + M.mlkg + " mL/kg)."); }
     (T.vacinas || []).forEach((v) => { const dias = (Date.parse(iso) - Date.parse(v.data)) / 864e5; if (!(dias >= 0)) return; const nome = (v.produtos || []).join(" + ") || "vacina";
       const lim = VAC_28.test(nome) ? 28 : VAC_2.test(nome) ? 2 : 0;
@@ -3653,13 +3656,33 @@ init();
   }
   async function conferirData() {
     const cf = await conflito(), f = $("#i_data"); if (f) f.style.borderColor = cf ? "#7E287F" : "";
-    if (cf) toast(cf.texto, 9000); return !cf;
+    if (cf) { toast(cf.texto, 9000); return false; }
+    const im = await impedimento(); if (!im) return true;
+    if (im.duro) { if (f) f.style.borderColor = "#7E287F"; toast(im.texto, 9000); return false; }
+    const r = await confirmar(esc(im.texto), [["Voltar", false], ["Liberar", true, "pri"]], "Doador inapto"); if (r && await pedirPin(im)) return true;
+    if (f) f.style.borderColor = "#7E287F"; return false;
+  }
+  // situação do doador na data da ficha: falecido e aposentado não passam; inapto e fora da idade só com o PIN do administrador (Plínio, 28/12/2026)
+  async function impedimento() {
+    if (semColeta()) return null;
+    try { const im = await ponte("doadorImpedimento", { data: /^\d{4}-\d{2}-\d{2}$/.test(S.data || "") ? S.data : todayISO(), numero: S.numero || "", rascId: S.srvId || "", regId: S.regId || "", ja: !!(S.srvId || S.regId) }); return im && !im.duro && S.liberacaoAb ? null : im; } catch (e) { return null; }
+  }
+  function pedirPin(im) {
+    return new Promise((res) => {
+      $("#hConf").textContent = "Liberação do administrador"; $("#confBtns").classList.add("iguais"); $("#confBtns").classList.remove("dois");
+      $("#confTx").innerHTML = `<label for="cfPin" style="display:block;margin:0 0 6px">PIN ou senha do administrador</label><input type="password" id="cfPin" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #BFB6AD;border-radius:8px;font-size:16px"><p id="cfPinSt" aria-live="polite" style="margin:8px 0 0;color:#6A1F6B"></p>`;
+      $("#confBtns").innerHTML = '<button class="btn" data-ci="0">Voltar</button><button class="btn pri" data-ci="1">Liberar</button>';
+      $("#confBtns").onclick = async (e) => { const b = e.target.closest("[data-ci]"); if (!b) return; if (b.dataset.ci === "0") { fechar("#ovConf"); return res(false); }
+        const st = $("#cfPinSt"); b.disabled = true; st.textContent = "";
+        try { S.liberacaoAb = await ponte("doadorLiberar", { data: S.data || todayISO(), pin: $("#cfPin").value, motivos: im.motivos }); fechar("#ovConf"); res(true); } catch (x) { st.textContent = (x && x.message) || "Não foi possível liberar."; b.disabled = false; } };
+      abrir("#ovConf");
+    });
   }
   document.addEventListener("change", (ev) => { if (ctx && ev.target && ev.target.id === "i_data") setTimeout(conferirData, 0); });
   // doação de outra data: a data é escolhida antes de a ficha abrir
   function pedirData() {
     return new Promise((res) => {
-      $("#hConf").textContent = "Doação de outra data"; $("#confBtns").classList.add("iguais");
+      $("#hConf").textContent = "Doação de outra data"; $("#confBtns").classList.add("iguais"); $("#confBtns").classList.remove("dois");
       $("#confTx").innerHTML = `<label for="cfData" style="display:block;margin:0 0 6px">Data da doação</label><input type="date" id="cfData" max="${todayISO()}" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #BFB6AD;border-radius:8px;font-size:16px"><p id="cfDataSt" aria-live="polite" style="margin:8px 0 0;color:#6A1F6B"></p>`;
       $("#confBtns").innerHTML = '<button class="btn" data-ci="0">Voltar</button><button class="btn pri" data-ci="1">Abrir a ficha</button>';
       $("#confBtns").onclick = async (e) => { const b = e.target.closest("[data-ci]"); if (!b) return; if (b.dataset.ci === "0") { fechar("#ovConf"); return res(""); }
@@ -3670,12 +3693,16 @@ init();
   }
   // antes de abrir uma ficha nova: false = não abre (volta ao painel)
   async function podeAbrir(pedir) {
-    for (;;) {
-      if (!pedir) { const cf = await conflito(); if (!cf) return true;
-        const r = await confirmar(esc(cf.texto), [["Voltar", "volta"], ["Sem coleta", "nc"], ["Outra data", "data", "pri"]], "Intervalo entre doações");
-        if (r === "volta") return false;
-        if (r === "nc") { S.clinico = true; S.tempo = "NC"; S.numero = ""; S.data = todayISO(); return true; } }
-      const d = await pedirData(); if (d) { S.data = d; return true; } if (pedir) return false;
+    for (let ini = !!pedir; ;) {
+      if (pedir) { const d = await pedirData(); if (!d && ini) return false; if (d) S.data = d; pedir = ini = false; }
+      let r; const cf = await conflito();
+      if (cf) r = await confirmar(esc(cf.texto), [["Voltar", "volta"], ["Sem coleta", "nc"], ["Outra data", "data", "pri"]], "Intervalo entre doações");
+      else { const im = await impedimento(); if (!im) return true;
+        r = await confirmar(esc(im.texto), im.duro ? [["Voltar", "volta"]].concat(im.duro === "falecido" ? [] : [["Sem coleta", "nc"]], [["Outra data", "data"]]) : [["Voltar", "volta"], ["Sem coleta", "nc"], ["Outra data", "data"], ["Liberar", "lib", "pri"]], im.duro === "falecido" ? "Doador falecido" : im.duro ? "Doador aposentado" : "Doador inapto");
+        if (r === "lib") { if (await pedirPin(im)) return true; continue; } }
+      if (r === "volta") return false;
+      if (r === "nc") { S.clinico = true; S.tempo = "NC"; S.numero = ""; S.data = todayISO(); return true; }
+      pedir = true;
     }
   }
   async function salvarCarteira() {
@@ -3849,7 +3876,12 @@ init();
     // "Nova ficha" e a leitura da ficha em papel completam os dados do animal pelo cadastro
     const novaOrig = novaFicha; novaFicha = async function () { novaOrig(); if (!(await podeAbrir())) { ponte("fechar").catch(() => {}); return; } preencher(false); travarAssinante(); };
     $("#bNova").onclick = novaFicha;
-    const lerOrig = aplicarLeitura; aplicarLeitura = function (j, it) { lerOrig(j, it); preencher(false); conferirData(); };
+    const lerOrig = aplicarLeitura; 
+    // foto da ficha em papel (lida ou digitada olhando a imagem): continua a mesma ficha, com os dados do cadastro e a data (Patrícia, COL-V01-09, 28/12/2026)
+    const daMesma = () => { const p = !(fila.feitos && fila.feitos.size) ? { srvId: S.srvId, regId: S.regId, liberacaoAb: S.liberacaoAb, data: S.data } : {}; return () => { for (const k of ["srvId", "regId", "liberacaoAb"]) if (p[k]) S[k] = p[k]; if (!S.data) S.data = p.data || todayISO(); }; };
+    aplicarLeitura = function (j, it) { const volta = daMesma(); lerOrig(j, it); volta(); preencher(false); travarAssinante(); conferirData(); };
+    const digOrig = digitarManual; digitarManual = async function () { const volta = daMesma(); await digOrig(); volta(); preencher(false); travarAssinante(); };
+    $("#bManual").onclick = digitarManual;
     const syncOrig = syncAll; syncAll = function () { syncOrig(); travarAssinante(); acFotoPintar(); };
     // fotos do autocontrole do doador (cartão em gel) e do plasma: uma folha só, com a etiqueta ACD, a doação e o animal (uso interno, Drive da DEA+)
     const acLocal = { gel: null, pla: null, folha: "" };
