@@ -1056,7 +1056,8 @@ function blocoParam(D, p, ox, oy) {
   if (p.ref && p.refSec && temS) { dir.push(seg("Referência " + D.labP + " ", 8.5, { c: COR.MARROM }), seg(refTxt(p.ref), 8.5, { b: true, c: COR.MARROM }), seg("  ·  IDEXX ", 8.5, { c: COR.MARROM }), seg(refTxt(p.refSec), 8.5, { b: true, c: COR.MARROM }), seg(" ", 8.5), ...unidadeSegs(p.un, 8.5, COR.MARROM)); }
   else if (p.ref) { dir.push(seg("Intervalo de referência ", 8.5, { c: COR.MARROM }), seg(refTxt(p.ref), 8.5, { b: true, c: COR.MARROM }), seg(" ", 8.5), ...unidadeSegs(p.un, 8.5, COR.MARROM)); }
 
-  if (!dir.length) dir.push(seg("Sem intervalo de referência no laudo", 8.5, { c: COR.MARROM }));
+  if (p.lado) dir.push(seg(p.lado, 8.5, { c: COR.MARROM }));
+  if (!dir.length && !p.semRef) dir.push(seg("Sem intervalo de referência no laudo", 8.5, { c: COR.MARROM }));
   out.push(...barra(ox, oy, esq, dir));
   const nomeSec = temS ? (p.k === "seg" ? "IDEXX (neutrófilos totais)" : "IDEXX") : null;
   out.push(...grafico(ox, oy + 28, p.datas, p.pv, p.sv, p.ref, p.dec, D.labP, nomeSec, temS ? p.refSec : null, p.tv, p.nomeTer));
@@ -1078,6 +1079,24 @@ function blocoParam(D, p, ox, oy) {
   }
   for (const n of p.notas || []) for (const l of quebrar(n, 7.2, false, PG.CW)) { out.push(T(ox, y + 7, l, 7.2, { c: COR.TXT2 })); y += 9.5; }
   return { el: out, h: y - oy };
+}
+// ---------- acompanhamento do peso (Plínio, 28/12/2026): logo depois da tipagem, antes do hemograma ----------
+const TIT_PESO = "Acompanhamento do peso", SUB_PESO = "Peso registrado nas doações e na carteira de saúde";
+function dadosPeso(D) {
+  const L = D.pesos || []; if (!L.length) return null;
+  const datas = L.map((x) => x.data), dif = Math.round((L[L.length - 1].v - L[0].v) * 10) / 10;
+  const p = { k: "peso", s: "X", nome: "Peso", un: "kg", dec: 1, pv: L.map((x) => ({ v: x.v, op: "" })), sv: datas.map(() => null), tv: null, ref: null, refSec: null, notas: [], semRef: true, lado: L.length > 1 && dif ? `${dif > 0 ? "+" : "-"}${fmt(Math.abs(dif), 1)} kg desde ${datas[0]}` : "" };
+  return { ...D, datas, labP: "Peso", params: [p], p };
+}
+function secaoPeso(D, pags, ox, ab) {
+  const W = dadosPeso(D); if (!W) return ab;
+  const h = blocoParam(W, W.p, ox, 0).h + 38, cabe = ab && ab.y + 26 + h <= PG.YMAX;
+  if (ab && !cabe) pags.push(ab.pag);
+  const pag = cabe ? ab.pag : []; let y = cabe ? ab.y + 26 : PG.Y;
+  paginas.mapa.peso = pags.length + 1;
+  const s = secao(ox, y, TIT_PESO, SUB_PESO); pag.push(...s.el); y += s.h;
+  const b = blocoParam(W, W.p, ox, y); pag.push(...b.el); y += b.h;
+  return { pag, y, propria: cabe ? ab.propria : true };
 }
 function secao(ox, oy, titulo, sub) { return { el: [T(ox, oy + 15, titulo, 17, { b: true, c: COR.VERMELHO }), T(ox, oy + 28, sub, 9, { c: COR.MARROM })], h: 38 }; }
 
@@ -1283,8 +1302,9 @@ function paginas(D, a) {
   IMG_DIN = {};
   const pags = [capa(D, a)], ox = PG.X;
   if (capa.extra) pags.push(capa.extra);
-  paginas.mapa = { moleculares: D.comp.linhas.length ? pags.length + 1 : 0, tipagem: 0, hemograma: 0 };
-  const ab = secaoTipagem(D, pags, ox, complementares(D, pags, ox));
+  paginas.mapa = { moleculares: D.comp.linhas.length ? pags.length + 1 : 0, tipagem: 0, peso: 0, hemograma: 0 };
+  const cp = complementares(D, pags, ox), semTip = !(D.tipagens || []).length && (D.pesos || []).length;
+  const ab = secaoPeso(D, pags, ox, semTip ? cp && { ...cp, propria: false } : secaoTipagem(D, pags, ox, cp));
   const abTip = ab && ab.propria ? ab : null;   // só a página que a tipagem abriu sozinha recebe o hemograma
   if (ab && !ab.propria) pags.push(ab.pag);
   if (D.datas.length) numericas(D, pags, ox, abTip); else if (abTip) pags.push(abTip.pag);
@@ -1955,15 +1975,16 @@ function paginasMobile(D, a) {
   }
 
   // ---------- parâmetros: gráfico e tabela vertical (uma data por linha) ----------
-  const grupos = [["Hemograma", "H"], ["Bioquímica sérica", "B"], ["Coagulação", "C"]];
-  for (const [tit, s] of grupos) {
+  const Dtudo = D, grupos = [[TIT_PESO, "X", dadosPeso(D), SUB_PESO], ["Hemograma", "H"], ["Bioquímica sérica", "B"], ["Coagulação", "C"]];
+  for (const [tit, s, Dg, subG] of grupos) {
+    const D = Dg || Dtudo;
     const lista = D.params.filter((p) => p.s === s && !p.zerado);
     if (!lista.length) continue;
-    nova(); titSecao(tit, "");
+    nova(); titSecao(tit, subG || "");
     lista.forEach((p0) => {
       const p = vistaBloco(D, p0), temS = p.sv.some(Boolean), temT = p.tv && p.tv.some(Boolean);
       const refSegs = p.ref ? [seg(`Referência${temS && p.refSec ? " " + D.labP : ""} `, 9, { c: COR.MARROM }), seg(refTxt(p.ref), 9, { b: true, c: COR.MARROM }),
-        ...(temS && p.refSec ? [seg("  ·  IDEXX ", 9, { c: COR.MARROM }), seg(refTxt(p.refSec), 9, { b: true, c: COR.MARROM })] : []), seg(" ", 9), ...unidadeSegs(p.un || "", 9, COR.MARROM)] : null;
+        ...(temS && p.refSec ? [seg("  ·  IDEXX ", 9, { c: COR.MARROM }), seg(refTxt(p.refSec), 9, { b: true, c: COR.MARROM })] : []), seg(" ", 9), ...unidadeSegs(p.un || "", 9, COR.MARROM)] : p.lado ? [seg(p.lado, 9, { c: COR.MARROM })] : null;
       const colunas = [["Data", 70], [D.labP, 0]];
       if (temS) colunas.push(["IDEXX", 0]);
       if (temT) colunas.push([p.k === "ppt" ? "CVH" : "HemoCX", 0]);
@@ -2358,7 +2379,9 @@ function gerarDocx(D, a, anexo = null) {
         { w: w[i + 1], f: c && c.fora ? COR.ROSA : l.fundo || null, bordas: { bottom: linhaB, right: i < l.cel.length - 1 ? linhaV : null }, m: [50, 20, 50, 20] }))]));
     return tab(w, [cab, ...corpoT]);
   };
-  const bloco = (p) => {
+  const Dtudo = D;
+  const bloco = (p, Dg) => {
+    const D = Dg || Dtudo;
     p = vistaBloco(D, p);
     const temS = p.sv.some(Boolean), out = [];
     const esq = rn(p.nome, { tam: 13, b: true, c: COR.BORDO }) + rn("  ", { tam: 9 }) + rnSegs(unidadeSegs(p.un, 9, COR.MARROM2));
@@ -2366,7 +2389,8 @@ function gerarDocx(D, a, anexo = null) {
     if (p.ref && p.refSec && temS) dir += rn("Referência " + D.labP + " ", { tam: 8.5, c: COR.MARROM }) + rn(refTxt(p.ref), { tam: 8.5, b: true, c: COR.MARROM }) + rn("  ·  IDEXX ", { tam: 8.5, c: COR.MARROM }) + rn(refTxt(p.refSec), { tam: 8.5, b: true, c: COR.MARROM }) + rn(" ", { tam: 8.5 }) + rnSegs(unidadeSegs(p.un, 8.5, COR.MARROM));
     else if (p.ref) dir += rn("Intervalo de referência ", { tam: 8.5, c: COR.MARROM }) + rn(refTxt(p.ref), { tam: 8.5, b: true, c: COR.MARROM }) + rn(" ", { tam: 8.5 }) + rnSegs(unidadeSegs(p.un, 8.5, COR.MARROM));
 
-    if (!dir) dir = rn("Sem intervalo de referência no laudo", { tam: 8.5, c: COR.MARROM });
+    if (p.lado) dir = rn(p.lado, { tam: 8.5, c: COR.MARROM });
+    if (!dir && !p.semRef) dir = rn("Sem intervalo de referência no laudo", { tam: 8.5, c: COR.MARROM });
     out.push(barraX(esq, dir), espaco(4));
     const g = chartXml({ ...D, datas: p.datas }, p), n = graficos.length + 1, rid = novoRel(T_CHART, `charts/chart${n}.xml`);
     graficos.push({ n, ...g });
@@ -2431,8 +2455,9 @@ function gerarDocx(D, a, anexo = null) {
       corpo.push(tab(wt, [lin([cel(txt, { w: wt[0], f: COR.CLARO, bordas: { left: { sz: 24, c: COR.BORDO } }, m: [160, 240, 160, 120], va: "top" }), cel(img || pa(""), { w: wt[1], f: COR.CLARO, m: [120, 120, 120, 160], va: "center" })])]), espaco(8));
     });
     if (D.tipagens.some((tp) => tp.grau)) corpo.push(pa(rn(NOTA_TIPAGEM, { tam: 7.6, c: COR.TXT2 }), { antes: 40 }));
-    if (MAPA.hemograma && MAPA.hemograma === MAPA.tipagem) corpo.push(espaco(16)); else quebra();
+    if ((MAPA.peso || MAPA.hemograma) && (MAPA.peso || MAPA.hemograma) === MAPA.tipagem) corpo.push(espaco(16)); else quebra();
   }
+  { const W = dadosPeso(D); if (W) { corpo.push(secaoX(TIT_PESO, SUB_PESO), bloco(W.p, W)); if (MAPA.hemograma && MAPA.hemograma === MAPA.peso) corpo.push(espaco(16)); else quebra(); } }
   if (temNum) {
   const H = D.params.filter((p) => p.s === "H" && !p.zerado), B = D.params.filter((p) => p.s === "B" && !p.zerado), Cg = D.params.filter((p) => p.s === "C" && !p.zerado), porPag = D.datas.length <= 16 ? 2 : 1;
   const temPPT = H.some((p) => p.k === "ppt");
@@ -3295,7 +3320,11 @@ function montarDados() {
   const colDe = (e) => colunaDe.get(e) || e.data;
   const todas = [...new Set([...inc.filter((e) => e.data).map(colDe), ...medidas.map((m) => m.data)])].sort((x, y) => ordData(x).localeCompare(ordData(y)));
   const labsData = Object.fromEntries(todas.map((d) => [d, [...new Set([...inc.filter((e) => colDe(e) === d).map((e) => e.lab), ...(medidas.some((m) => m.data === d) ? ["CVH"] : [])])].sort(porLab).join(" e ")]));
-  return { datas, prim, sec, labP, params, P, S, inc, comp, fotos, labs, todas, labsData, lpi, medidas, tipagens };
+  // pesos: a lista do painel (fichas, HemoPlus, vacinas e vermífugos); sem ela, os das fichas que estão no histórico
+  const pesos = ((window.CVH_CTX || {}).pesos || []).map((x) => ({ data: normalizarData(String(x.data || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")), v: +x.v })).filter((x) => dataValida(x.data) && x.v > 0);
+  for (const e of inc) { const v = parseFloat(String((e.ficha || {}).peso || "").replace(",", ".")); if (v > 0 && !pesos.some((x) => x.data === e.data)) pesos.push({ data: e.data, v }); }
+  pesos.sort((x, y) => ordData(x.data).localeCompare(ordData(y.data)));
+  return { datas, prim, sec, labP, params, P, S, inc, comp, fotos, labs, todas, labsData, lpi, medidas, tipagens, pesos };
 }
 
 // abrir o PDF original de um exame da lista: o arquivo guardado no painel (laudos do Gmail) ou o que foi enviado nesta tela
@@ -4413,6 +4442,30 @@ async function lerHistorico(doc, nome) {
   document.addEventListener('focusin', function (e) { var x = e.target; if (x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') && !x.hasAttribute('autocomplete') && x.type !== 'password') x.setAttribute('autocomplete', 'off'); }, true); })();
 </script>
 <script>
+// PDF no celular, dentro do painel e dos módulos (Plínio, 28/12/2026): "PDF digital", "PDF smartphone", "Ver" e parecidos abrem o arquivo direto
+// no visor do painel. Antes o iPhone mostrava a tela "Abrir com Pré-Visualização", saía do app e às vezes travava na volta.
+// Vale só no painel da equipe; nos links dos responsáveis nada muda.
+(function () {
+  var ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)), cel = ios || /Android|Mobile/i.test(ua);
+  if (!cel) return;
+  function painel() { try { var w = window.CVH_PAINEL && typeof window.CVH_PONTE === 'function' ? window : window.parent !== window && typeof window.parent.CVH_PONTE === 'function' && window.parent.CVH_PAINEL ? window.parent : null; return w; } catch (e) { return null; } }
+  function idDe(u) { var m = /[?&]arquivo=([^&#]+)/.exec(String(u || '')); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } }
+  function ver(x, nome) { var w = painel(); if (w) w.CVH_PONTE('verArquivo', [x, nome]); }
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest && ev.target.closest('a[href]'), w; if (!a || !(w = painel())) return;
+    // PDF montado na hora e baixado por código (só no iPhone; no Android o download funciona)
+    if (ios && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.pdf$/i.test(a.download)) {
+      var nome = a.download, url = a.href; ev.preventDefault();
+      fetch(url).then(function (r) { return r.blob(); }).then(function (b) { ver(b, nome); }).catch(function () { window.open(url, '_blank'); });
+      return;
+    }
+    // arquivo guardado, dentro de um módulo (na tela do painel o próprio painel já cuida)
+    if (w !== window && !a.hasAttribute('download')) { var id = idDe(a.href); if (id) { ev.preventDefault(); ver(id, a.getAttribute('data-nome') || (a.textContent || '').trim() || 'PDF'); } }
+  });
+  var abrir = window.open;
+  window.open = function (u) { var id = idDe(u); if (id && painel()) { ver(id, 'Arquivo'); return { closed: false, close: function () {}, focus: function () {} }; } return abrir.apply(window, arguments); };
+})();
+
 // Painel DEA+ · campo de digitação sempre visível acima do teclado do celular (vale para todas as telas e módulos).
 // O iPhone não rola a tela quando o campo está no fim da página ou dentro de um módulo: aqui o sistema abre espaço
 // embaixo e sobe o campo para o meio da parte visível, e repete enquanto o teclado abre ou muda de tamanho.
