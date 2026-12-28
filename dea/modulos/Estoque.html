@@ -3671,26 +3671,49 @@ function microAuto(cv) {
     for (let q = 0; q < w * h; q++) L[q] = (D[q * 4] + D[q * 4 + 1] + D[q * 4 + 2]) / 3;
     const med = (v) => { const z = Array.from(v).sort((p, q) => p - q); return z.length ? z[z.length >> 1] : 0; };
     const amostra = []; for (let q = 0; q < w * h; q += 7) amostra.push(L[q]); const thr = Math.min(70, med(amostra) * 0.45);
-    // manchas escuras ligadas; fica a maior que for comprida
-    const lab = new Int32Array(w * h), pilha = []; let melhor = null;
-    for (let q0 = 0; q0 < w * h; q0++) { if (lab[q0] || L[q0] >= thr) continue; const id = q0 + 1; lab[q0] = id; pilha.push(q0); const X = [], Y = [];
-      while (pilha.length) { const q = pilha.pop(), x = q % w, y = (q - x) / w; X.push(x); Y.push(y);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const nq = ny * w + nx; if (!lab[nq] && L[nq] < thr) { lab[nq] = id; pilha.push(nq); } } }
-      if (X.length < 60) continue; let borda = false, red = 0; for (let i = 0; i < X.length; i++) { if (X[i] === 0 || Y[i] === 0 || X[i] === w - 1 || Y[i] === h - 1) { borda = true; break; } const o = (Y[i] * w + X[i]) * 4; red += D[o] - D[o + 2]; }
-      if (borda) continue; red /= X.length; const n = X.length, cx = X.reduce((a, b) => a + b, 0) / n, cy = Y.reduce((a, b) => a + b, 0) / n; let sxx = 0, syy = 0, sxy = 0;
-      for (let i = 0; i < n; i++) { const dx = X[i] - cx, dy = Y[i] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-      const tr = (sxx + syy) / n, dt = (sxx * syy - sxy * sxy) / n / n, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(1e-6, tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - dt)));
-      if (Math.sqrt(l1 / l2) < 4) continue; const sc = n * (1 + Math.max(0, red) / 20); if (!melhor || sc > melhor.sc) melhor = { X, Y, cx, cy, sc, ang: 0.5 * Math.atan2(2 * sxy, sxx - syy) }; }
-    if (!melhor) return null;
-    const { X, Y } = melhor, ax = [Math.cos(melhor.ang), Math.sin(melhor.ang)], nr = [-ax[1], ax[0]], T = [], Wd = [];
+    // manchas escuras ligadas; fica a maior que for comprida. Antes, afina o escuro (r) para soltar do tubo os risquinhos do escalímetro, que encostam nele e chegam à borda da foto recortada
+    const M0 = new Uint8Array(w * h); for (let q = 0; q < w * h; q++) M0[q] = L[q] < thr ? 1 : 0;
+    const passa = (A, r, v) => { let B = A; for (const [pw, ph] of [[1, 0], [0, 1]]) { const C = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let ok = 1 - v; for (let d = -r; d <= r; d++) { const nx = x + pw * d, ny = y + ph * d; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; if (B[ny * w + nx] === v) { ok = v; break; } } C[y * w + x] = ok; } B = C; } return B; };   // v = 0 afina, v = 1 engorda
+    const maior = (r) => { const M = r ? passa(M0, r, 0) : M0, lab = new Uint8Array(w * h), pilha = []; let melhor = null;
+      for (let q0 = 0; q0 < w * h; q0++) { if (lab[q0] || !M[q0]) continue; lab[q0] = 1; pilha.push(q0); let Q = [];
+        while (pilha.length) { const q = pilha.pop(), x = q % w, y = (q - x) / w; Q.push(q);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const nq = ny * w + nx; if (!lab[nq] && M[nq]) { lab[nq] = 1; pilha.push(nq); } } }
+        if (Q.length < 60) continue; let borda = false, red = 0, verm = 0; for (const q of Q) { const x = q % w, y = (q - x) / w; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { borda = true; break; } red += D[q * 4] - D[q * 4 + 2]; verm += D[q * 4]; }
+        if (borda || verm / Q.length > 95) continue; red /= Q.length;   // vermelho vivo é a faixa do escalímetro, não a hemácia
+        const X = Q.map((q) => q % w), Y = Q.map((q) => (q - q % w) / w), n = X.length, cx = X.reduce((a, b) => a + b, 0) / n, cy = Y.reduce((a, b) => a + b, 0) / n; let sxx = 0, syy = 0, sxy = 0;
+        for (let i = 0; i < n; i++) { const dx = X[i] - cx, dy = Y[i] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+        const tr = (sxx + syy) / n, dt = (sxx * syy - sxy * sxy) / n / n, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - dt)), l2 = Math.max(1e-6, tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - dt)));
+        if (Math.sqrt(l1 / l2) < 4) continue; const sc = n * (1 + Math.max(0, red) / 20) * Math.max(0.05, 1 - Q.reduce((a, q) => a + L[q], 0) / n / (thr + 10)); if (!melhor || sc > melhor.sc) melhor = { Q, X, Y, cx, cy, sc, ang: 0.5 * Math.atan2(2 * sxy, sxx - syy) }; }
+      if (melhor && r) { const E = new Uint8Array(w * h); melhor.Q.forEach((q) => { E[q] = 1; }); const G2 = passa(E, r, 1); let c = 0; for (let q = 0; q < w * h; q++) if (G2[q] && M0[q]) c++; melhor.sc *= c / melhor.X.length; }
+      if (melhor) melhor.r = r;   // o eixo sai da mancha afinada, sem os risquinhos; a largura devolve o r
+      return melhor; };
+    const L1 = [0, 1, 2, 4, 6, 9].map(maior).filter(Boolean), mx = Math.max(0, ...L1.map((x) => x.sc)); if (!L1.length) return null; const pri = L1.filter((x) => x.sc >= mx * 0.6).pop();
+    const ler = (melhor) => {
+    // a parede do tubo pode sair escura também ao lado do plasma e entrar na mancha (Plínio, 28/12/2026: marcas 1, 2 e 3 fora do lugar): a hemácia é
+    // escura na largura toda do tubo, o plasma só na parede. Corta a mancha onde a largura toda deixa de ser escura e refaz o eixo só com as hemácias
+    for (let vez = 0; vez < 2; vez++) { const { X, Y, cx, cy, ang } = melhor, a = [Math.cos(ang), Math.sin(ang)], b = [-a[1], a[0]], N = X.length, tt = [], ww = []; for (let i = 0; i < N; i++) { const dx = X[i] - cx, dy = Y[i] - cy; tt.push(dx * a[0] + dy * a[1]); ww.push(dx * b[0] + dy * b[1]); }
+      const m0 = Math.floor(Math.min(...tt)), m1 = Math.ceil(Math.max(...tt)), wa = [...ww].sort((p, q) => p - q), meio = wa[N >> 1], hh = Math.max(1.5, wa[Math.floor(N * 0.75)] - wa[Math.floor(N * 0.25)] + melhor.r), F = [];
+      for (let u = m0; u <= m1; u++) { const z = []; for (let j = -4; j <= 4; j++) { const v = meio + j / 4 * hh * 0.75, x = Math.round(cx + a[0] * u + b[0] * v), y = Math.round(cy + a[1] * u + b[1] * v); if (x >= 0 && y >= 0 && x < w && y < h) z.push(L[y * w + x]); } z.sort((p, q) => p - q); F.push(z.length ? z[Math.floor(z.length * 0.75)] : 255); }
+      const o = [...F].sort((p, q) => p - q), esc0 = o[Math.floor(o.length * 0.1)], cl0 = o[Math.floor(o.length * 0.97)], fundo0 = med(amostra); let lm = esc0 + Math.max(18, 0.22 * (fundo0 - esc0)); if (cl0 - esc0 > 50) lm = Math.min(lm, (esc0 + cl0) / 2);
+      let bi = 0, bf = -1, ini = -1, falha = 0; for (let i = 0; i <= F.length; i++) { if (i < F.length && F[i] <= lm) { if (ini < 0) ini = i; falha = 0; } else if (ini >= 0 && (i === F.length || ++falha > 3)) { const f = i - falha; if (f - ini > bf - bi) { bi = ini; bf = f; } ini = -1; falha = 0; } }
+      if (bf - bi < 8) break; melhor.cort = lm; if (bf - bi > F.length * 0.93) break; const X2 = [], Y2 = []; for (let i = 0; i < N; i++) if (tt[i] >= m0 + bi && tt[i] <= m0 + bf) { X2.push(X[i]); Y2.push(Y[i]); }
+      const n = X2.length; if (n < 40) break; const mx = X2.reduce((p, q) => p + q, 0) / n, my = Y2.reduce((p, q) => p + q, 0) / n; let sxx = 0, syy = 0, sxy = 0; for (let i = 0; i < n; i++) { const dx = X2[i] - mx, dy = Y2[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+      let an = 0.5 * Math.atan2(2 * sxy, sxx - syy); if (Math.cos(an - ang) < 0) an += Math.PI; melhor = { X: X2, Y: Y2, cx: mx, cy: my, ang: an, cort: lm, r: melhor.r }; }
+    const { X, Y } = melhor, T = [], Wd = []; let ax = [Math.cos(melhor.ang), Math.sin(melhor.ang)], nr = [-ax[1], ax[0]];
     for (let i = 0; i < X.length; i++) { const dx = X[i] - melhor.cx, dy = Y[i] - melhor.cy; T.push(dx * ax[0] + dy * ax[1]); Wd.push(Math.abs(dx * nr[0] + dy * nr[1])); }
     const pct = (v, q) => { const z = [...v].sort((p, r) => p - r); return z[Math.min(z.length - 1, Math.max(0, Math.floor(z.length * q)))]; };
-    const cx = melhor.cx / k, cy = melhor.cy / k, hw = Math.max(2, pct(Wd, 0.9)) / k; let t0 = pct(T, 0.005) / k, t1 = pct(T, 0.995) / k;
+    let cx = melhor.cx / k, cy = melhor.cy / k, hw = Math.max(2, pct(Wd, 0.9) + melhor.r) / k; let t0 = pct(T, 0.005) / k, t1 = pct(T, 0.995) / k;
     // as paredes do vidro também saem escuras com flash: as pontas da coluna de hemácias vêm da linha do centro do tubo
-    const lumC = (tt) => { let s = 0, q = 0; for (let j = -2; j <= 2; j++) { const ww = j / 2 * hw * 0.3, x = Math.round(cx + ax[0] * tt + nr[0] * ww), y = Math.round(cy + ax[1] * tt + nr[1] * ww); if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = (y * W + x) * 4; s += (FD[o] + FD[o + 1] + FD[o + 2]) / 3; q++; } return q ? s / q : NaN; };
-    { const L0 = t1 - t0, vs = []; for (let tt = t0 + L0 * 0.25; tt < t1 - L0 * 0.25; tt++) vs.push(lumC(tt)); const rbc = med(vs.filter((x) => !isNaN(x))), lr = rbc + Math.max(30, 0.35 * (med(amostra) - rbc)), mid = (t0 + t1) / 2;
+    const lumC = (tt) => { const z = []; for (let j = -4; j <= 4; j++) { const ww = j / 4 * hw * 0.7, x = Math.round(cx + ax[0] * tt + nr[0] * ww), y = Math.round(cy + ax[1] * tt + nr[1] * ww); if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = (y * W + x) * 4; z.push((FD[o] + FD[o + 1] + FD[o + 2]) / 3); } return z.length > 4 ? z.sort((p, q) => p - q)[Math.floor(z.length * 0.6)] : NaN; };   // a maior parte da largura, para o reflexo do vidro não cortar as hemácias
+    const pontas = () => { const L0 = t1 - t0, vs = []; for (let tt = t0 + L0 * 0.25; tt < t1 - L0 * 0.25; tt++) vs.push(lumC(tt)); const rbc = med(vs.filter((x) => !isNaN(x))), lr = melhor.cort != null ? Math.min(melhor.cort + 12, rbc + Math.max(30, 0.35 * (med(amostra) - rbc))) : rbc + Math.max(30, 0.35 * (med(amostra) - rbc)), mid = (t0 + t1) / 2;
       const anda = (sg) => { let tt = mid; for (;;) { let fim = false; for (let j = 1; j <= 3; j++) { const v = lumC(tt + sg * j); if (isNaN(v)) { fim = true; break; } if (v <= lr) { fim = false; break; } fim = true; } if (fim || Math.abs(tt - mid) > L0 * 1.5) return tt; tt += sg; } };
-      t1 = anda(1); t0 = anda(-1); }
+      t1 = anda(1); t0 = anda(-1); return lr; };
+    // o eixo fica no meio do tubo, medido de borda a borda ao longo das hemácias (o reflexo e os risquinhos puxavam para um lado)
+    { const lr = pontas(), A = [], B = [], C = [], Lz = t1 - t0, mais = Math.round(hw * 1.8), med2 = (v) => med(v), esc1 = (tt, ww) => { const x = Math.round(cx + ax[0] * tt + nr[0] * ww), y = Math.round(cy + ax[1] * tt + nr[1] * ww); if (x < 0 || y < 0 || x >= W || y >= H) return 255; const o = (y * W + x) * 4; return (FD[o] + FD[o + 1] + FD[o + 2]) / 3; };
+      const borda = (tt, sg) => { let b = null; for (let v = mais; v >= 1; v--) if (esc1(tt, sg * v) <= lr && esc1(tt, sg * (v - 1)) <= lr) { b = sg * v; break; } return b; };
+      if (Lz >= 40) { for (let f = 0.08; f <= 0.92; f += 0.01) { const tt = t0 + Lz * f, a = borda(tt, 1), b = borda(tt, -1); if (a == null || b == null) continue; const z = [tt, a, b]; if (f < 0.36) A.push(z); else if (f > 0.64) B.push(z); C.push(z); }
+        if (A.length > 8 && B.length > 8) { const u = (v) => [med2(v.map((z) => z[0])), (med2(v.map((z) => z[1])) + med2(v.map((z) => z[2]))) / 2], [ta, ma] = u(A), [tb, mb] = u(B), inc = (mb - ma) / (tb - ta), tm = (t0 + t1) / 2, dm = ma + inc * (tm - ta), hn = (med2(C.map((z) => z[1])) - med2(C.map((z) => z[2]))) / 2;
+          if (Math.abs(inc) < 0.12 && Math.abs(dm) < hw && hn > 1.5) { cx += ax[0] * tm + nr[0] * dm; cy += ax[1] * tm + nr[1] * dm; const g2 = Math.atan2(ax[1], ax[0]) + Math.atan(inc); ax = [Math.cos(g2), Math.sin(g2)]; nr = [-ax[1], ax[0]]; hw = hn; t0 = -Lz / 2; t1 = Lz / 2; pontas(); } } } }
     const Lr = t1 - t0;
     if (Lr < 40) return null;
     // perfil em resolução cheia: brilho e amarelo médios numa faixa no meio do tubo
@@ -3713,12 +3736,32 @@ function microAuto(cv) {
       let st = -1, di = -1; for (let i = s0; i < lum.length; i++) { if (st < 0 && G[i] > lim) st = i; if (di < 0 && base[i] - lum[i] > dipl) di = i; if (st >= 0 && di >= 0) break; }
       let e = -1, tipo = "";
       if (di >= 0 && (st < 0 || di <= st + Lr * 0.06)) { e = fundo(di); tipo = "linha"; } else if (st >= 0) { e = st; while (e + 1 < G.length && G[e + 1] > lim * 0.5) e++; tipo = "degrau"; }
-      if (e > 0 && e < Lr * 1.6) lados.push({ e, tipo, ini, sg });
+      // o menisco tem que estar dentro da foto: o que parou na borda dela não é menisco
+      if (e > 0 && e < Lr * 1.6 && e < lum.length - 2 * d6) lados.push({ e, tipo, ini, sg });
     }
-    if (!lados.length) return null;
+    // de que lado está o plasma: os risquinhos do escalímetro seguem ao lado do tubo e acabam no zero, junto da massa de vedação. Sem os risquinhos, vale a leitura de antes
+    const riscos = (ini, sg) => { let mx = 0; for (const lado of [1, -1]) for (const dw of [1.45, 1.8, 2.2]) { const v = []; for (let i = Math.round(hw * 1.2); i < Lr * 0.75; i++) { const tt = ini + sg * i, x = Math.round(cx + ax[0] * tt + nr[0] * hw * dw * lado), y = Math.round(cy + ax[1] * tt + nr[1] * hw * dw * lado); if (x < 0 || y < 0 || x >= W || y >= H) break; const o = (y * W + x) * 4; v.push((FD[o] + FD[o + 1] + FD[o + 2]) / 3); }
+        if (v.length < 12) continue; const b = medJan(v, Math.max(6, Math.round(Lr * 0.03))); let c = 0, dentro = false; for (let i = 0; i < v.length; i++) { const e = b[i] - v[i] > Math.max(12, b[i] * 0.12); if (e && !dentro) c++; dentro = e; } mx = Math.max(mx, c); } return mx; };
+    const r1 = riscos(t1, 1), r0 = riscos(t0, -1), sgP = Math.max(r1, r0) >= 5 && Math.min(r1, r0) <= Math.max(r1, r0) * 0.4 ? (r1 > r0 ? 1 : -1) : 0;
+    // sabendo o lado, o menisco é a primeira mudança forte no desenho do tubo inteiro (plasma de um lado, tubo vazio do outro), e não uma sujeira ou reflexo no meio do plasma
+    if (sgP) { lados.length = 0; const ini = sgP === 1 ? t1 : t0, m = Math.round(Lr * 1.9), FX = [];
+      for (let i = 0; i < m; i++) { const tt = ini + sgP * i, l = []; let fora = 0; for (let j = -6; j <= 6; j++) { const ww = j / 6 * hw * 0.95, x = Math.round(cx + ax[0] * tt + nr[0] * ww), y = Math.round(cy + ax[1] * tt + nr[1] * ww); if (x < 0 || y < 0 || x >= W || y >= H) { fora = 1; break; } const o = (y * W + x) * 4; l.push(FD[o], FD[o + 1], FD[o + 2]); } if (fora) break; FX.push(l); }
+      const jan = Math.max(6, Math.round(Lr * 0.075)), vao = Math.max(1, Math.round(Lr * 0.012)), n = FX.length, ac = [new Float64Array(39)]; for (let i = 0; i < n; i++) { const z = Float64Array.from(ac[i]); for (let c = 0; c < 39; c++) z[c] += FX[i][c]; ac.push(z); }
+      const cen = (i, q) => { if (i - q < 0 || i + q > n) return 0; let d = 0; for (let c = 9; c < 30; c++) d += Math.abs((ac[i + q][c] - ac[i][c]) - (ac[i][c] - ac[i - q][c])) / q; return d / 21; };
+      const dif = (i, g, q) => { if (i - g - q < 0 || i + g + q > n) return 0; let d = 0; for (let c = 0; c < 39; c++) d += Math.abs((ac[i + g + q][c] - ac[i + g][c]) - (ac[i - g][c] - ac[i - g - q][c])) / q; return d / 39; };
+      const com = Math.ceil(Lr * 0.03 + jan + vao), S2 = []; for (let i = 0; i < n; i++) S2.push(i < com ? 0 : dif(i, vao, jan)); const mxS = Math.max(0, ...S2); let e = -1; 
+      const pic = []; for (let i = com + 2; i < n - 1; i++) if (S2[i] >= Math.max(9, mxS * 0.3) && S2[i] === Math.max(...S2.slice(Math.max(0, i - jan), i + jan + 1))) pic.push(i);
+      const i1 = Math.round(Lr * 0.06), verm = n > i1 + jan && [18, 21, 24].every((c) => (ac[i1 + jan][c] - ac[i1][c] - ac[i1 + jan][c + 2] + ac[i1][c + 2]) / jan > 80);   // plasma com hemólise: a primeira mudança é a da cor, e pede para conferir o menisco
+      { let q = pic.findIndex((i, z) => !(z + 1 < pic.length && pic[z + 1] - i < Lr * 0.5 && S2[i] < S2[pic[z + 1]] * 0.7)); if (verm && q >= 0 && q + 1 < pic.length && pic[q + 1] - pic[q] < Lr * 0.5 && S2[pic[q + 1]] > S2[pic[q]] * 0.4) q++; if (q >= 0) e = pic[q]; }
+      if (e > 0) { const f = Math.max(2, Math.round(Lr * 0.01)), r0 = Math.round(Lr * 0.035); const a0 = Math.max(f, e - Math.round(Lr * 0.045)), V = []; for (let i = a0; i <= e + r0 * 0.6; i++) V.push(cen(i, f)); const mv = Math.max(...V); let k3 = V.findIndex((v) => v >= mv * 0.7); while (k3 + 1 < V.length && V[k3 + 1] >= V[k3]) k3++; const b = a0 + k3; if (b < Lr * 1.7) lados.push({ e: b, tipo: verm ? "degrau" : "linha", ini, sg: sgP }); } }
+    // sem achar o menisco, ficam as duas marcas das hemácias e a pessoa toca na 3
+    if (!lados.length) { const Q = (tt) => ({ x: cx + ax[0] * tt, y: cy + ax[1] * tt }); return sgP ? { p: sgP === 1 ? [Q(t0), Q(t1)] : [Q(t1), Q(t0)], certo: false, esc: true } : null; }
     const m = lados.sort((a, b) => b.e - a.e)[0], ht = Lr / (Lr + m.e) * 100; if (ht < 15 || ht > 90) return null;
     const P = (tt) => ({ x: cx + ax[0] * tt, y: cy + ax[1] * tt }), fechada = m.sg === 1 ? t0 : t1;
-    return { p: [P(fechada), P(m.ini), P(m.ini + m.sg * m.e)], certo: m.tipo === "linha" };
+    return { p: [P(fechada), P(m.ini), P(m.ini + m.sg * m.e)], certo: m.tipo === "linha", esc: !!sgP };
+    };
+    // sombra comprida da mesa também é escura: fica a mancha que tem o escalímetro ao lado; sem ele em nenhuma, a principal
+    const R1 = ler(pri); if (R1 && R1.esc) return R1; for (const x of L1.slice().sort((a, b) => b.sc - a.sc)) { if (x === pri) continue; const R2 = ler(x); if (R2 && R2.esc && R2.p.length === 3) return R2; } return R1;
   } catch (_) { return null; }
 }
 // tela das marcas; "Recortar" deixa só o pedaço do capilar (fica maior e mais fácil de marcar) e a IA lê de novo o recorte
@@ -3821,7 +3864,8 @@ function marcasMicro(cv, campo) {
       IDB.pôr(k2, MICRO_LIDO[k2]); rascGuardar(); ov.remove(); campo.focus(); toast("Micro-Ht pela foto: " + fmt(v, 1) + "%. Confira antes de salvar.", 7000); if ($("#val_" + campo.id) && num($("#val_" + campo.id).value) != null) salvarValMicro(campo.id); } });
   pintar();
   // primeiro a leitura automática na própria foto; a IA entra só se ela não achar o capilar
-  { const A = microAuto(cv); if (A) { P.push(...A.p); iaP.push(...A.p); pintar(); ov.querySelector(".mh-ia").innerHTML = (A.certo ? "Marcas feitas automaticamente. <b>Confira as 3 marcas.</b>" : "Marcas feitas automaticamente, mas o menisco não ficou nítido na foto. <b>Confira principalmente a marca 3.</b>") + " Toque na foto para abrir em tela cheia e ampliar com dois dedos."; return; } }
+  { const A = microAuto(cv); if (A && A.p.length === 2) { P.push(...A.p); pintar(); ov.querySelector(".mh-ia").innerHTML = "Marquei o começo e o fim das hemácias. <b>Toque no menisco, onde termina o plasma, para a marca 3.</b>"; return; }
+    if (A) { P.push(...A.p); iaP.push(...A.p); pintar(); ov.querySelector(".mh-ia").innerHTML = (A.certo ? "Marcas feitas automaticamente. <b>Confira as 3 marcas.</b>" : "Marcas feitas automaticamente, mas o menisco não ficou nítido na foto. <b>Confira principalmente a marca 3.</b>") + " Toque na foto para abrir em tela cheia e ampliar com dois dedos."; return; } }
   // sem IA (Plínio, 07/12/2026): quando a leitura automática não acha o capilar com segurança, as marcas ficam para a pessoa
   ov.querySelector(".mh-ia").innerHTML = "Não achei o capilar com segurança nesta foto. <b>Marque os 3 pontos</b> (toque na foto; depois, Tela cheia para ampliar e ajustar)."; return;
   // (IA desligada) a IA marcava os 3 pontos em milésimos da largura e da altura
