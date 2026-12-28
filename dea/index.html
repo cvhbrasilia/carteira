@@ -2189,7 +2189,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261228205351">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261228210552">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3631,7 +3631,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261228205351';
+  var VERSAO = '20261228210552';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -17864,7 +17864,7 @@ async function abrirModulo(nome, aid, rid) {
     responsavel: { nome: rp.nome || '', cpf: rp.cpf || '' }, vet: v ? { nome: v.nome, crmv: v.crmv, rubrica: v.rubrica || '' } : null, temGemini: !!(E.d.config || {}).temGemini, fichas: an ? fichasDe(aid) : [],
     racasExtra: { cao: racasExtra(false), gato: racasExtra(true) }, aba: E.abrirAba || '', item: E.abrirItem || '' }; E.abrirAba = ''; E.abrirItem = '';
   if (nome === 'historico' && an) { let hp = []; try { hp = await api('hemoDoacoesAnimal', E.sessao, aid) || []; } catch (_) { /* sem o HemoPlus, ficam os pesos do painel */ } E.ponte.pesos = pesosDe(aid, hp); }
-  if (nome === 'fichas') { E.ponte.urlVerificacao = (E.d.config || {}).urlExec || '';
+  if (nome === 'fichas') { E.ponte.corrigeCad = pode('cadastro') || pode('carteiras'); if (an && E.ponte.animal) E.ponte.animal.outrosNomes = an.outrosNomes || ''; E.ponte.urlVerificacao = (E.d.config || {}).urlExec || '';
     // lotes de bolsa já usados e a validade de cada um (o mais recente vale)
     E.ponte.lotes = {}; [...E.d.registros.filter(r => r.tipo === 'doacao' && r.excluido !== '1').sort((a, b) => String(a.data).localeCompare(b.data)).map(r => ((r.dados || {}).ficha || {})), ...andamentoDe().map(f => f.ficha || {})]
       .forEach(f => { const l = String(f.lote || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), v = String(f.validade || ''); if (l.length >= 4 && /^\d{2}\/\d{2}$/.test(v)) E.ponte.lotes[l] = v; }); E.ponte.rascunhos = an ? andamentoDe(aid) : []; E.ponte.abrir = E.fichaAbrir || null; E.fichaAbrir = null;
@@ -18258,6 +18258,16 @@ const PONTE = {
   trocarChip: async (id, chip) => { const an = animalDe(id); if (!an || !an.responsavelId) throw new Error('Animal não encontrado no cadastro.');
     const salvo = await api('salvarAnimal', E.sessao, Object.assign({}, an, { microchip: String(chip || '').replace(/\D/g, ''), doador: an.doador === '1' || an.doador === true, ativo: an.ativo !== '0' }));
     const i = E.d.animais.findIndex(x => x.id === salvo.id); if (i >= 0) E.d.animais[i] = salvo; return true; },
+  // ficha em papel que não bate com o cadastro (COL-V01-11, 28/12/2026): o dado do papel é o certo e passa para o cadastro; o nome antigo do animal fica nos outros nomes
+  corrigirCadastro: async o => { const an = animalDe(E.animal); if (!an || !an.responsavelId) throw new Error('Animal não encontrado no cadastro.'); if (!pode('cadastro') && !pode('carteiras')) throw new Error('A correção é feita por quem tem acesso ao Cadastro.');
+    const m = {}, gato = /fel|gat/i.test(an.especie || '');
+    if (o.animal) { m.nome = an.nome === an.nome.toLocaleUpperCase('pt-BR') ? o.animal.trim().toLocaleUpperCase('pt-BR') : nomePessoa(o.animal); m.outrosNomes = [an.outrosNomes, an.nome].filter(Boolean).join(', '); }
+    if (o.raca) { const ch = v => { const r = semAc(v).replace(/\(.*?\)/g, '').trim(); return /^(srd|sem raca|vira ?lata|mestic)/.test(r) ? 'srd' : r; }; m.raca = (gato ? RACAS_GATO : RACAS_CAO).concat(racasExtra(gato)).find(x => ch(x) === ch(o.raca)) || nomePessoa(o.raca); }
+    if (o.sexo) m.sexo = o.sexo === 'F' ? 'Fêmea' : 'Macho';
+    if (o.microchip) m.microchip = String(o.microchip).replace(/\D/g, '');
+    let salvo = an; if (Object.keys(m).length) { salvo = await api('salvarAnimal', E.sessao, Object.assign({}, an, m, { doador: an.doador === '1' || an.doador === true, ativo: an.ativo !== '0' })); const i = E.d.animais.findIndex(x => x.id === salvo.id); if (i >= 0) E.d.animais[i] = salvo; }
+    let resp = ''; if (o.responsavel) { const r = respDe(an); if (!r) throw new Error('Responsável não encontrado no cadastro.'); const { contatos, ...R } = r, n = await api('salvarResponsavel', E.sessao, Object.assign(R, { nome: nomePessoa(o.responsavel) })), i = E.d.responsaveis.findIndex(x => x.id === n.id); if (i >= 0) E.d.responsaveis[i] = Object.assign({}, r, n); resp = n.nome; }
+    return { animal: { nome: salvo.nome, raca: salvo.raca, sexo: salvo.sexo, microchip: salvo.microchip, outrosNomes: salvo.outrosNomes || '' }, responsavel: resp }; },
   kitNovo: async (chave, o) => { const K = await api('kitNovo', E.sessao, chave, o); E.d.config.kits = K; return K; },
   hemoReceptor: num => api('receptoresHemo', E.sessao, num),
   kitMapa: async (kit, mapa) => { const K = await api('kitMapa', E.sessao, kit, mapa); E.d.config.kits = K; return K; },

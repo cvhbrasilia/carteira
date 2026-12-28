@@ -462,7 +462,7 @@ table.kv{width:100%;border-collapse:collapse;table-layout:fixed}
 .inap-tp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inap-tp .chip{justify-content:center;text-align:center;margin:0}
 .inap-err{color:#7E287F;font-size:14px;min-height:1em;margin:8px 0 0}
 .inap-bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.inap-bts .btn{width:100%;justify-content:center;text-align:center}
-#confBtns.iguais{display:flex;gap:8px;flex-wrap:wrap}#confBtns.iguais.dois .btn{flex:1 1 calc(50% - 4px)}#confBtns.iguais .btn{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+.pp-l{margin:0 0 12px}.pp-l>b{display:block;margin:0 0 5px}.pp-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pp-b button{min-width:0;font:inherit;text-align:left;padding:9px 10px;border:1px solid #BFB6AD;border-radius:9px;background:#fff;color:inherit;overflow-wrap:anywhere}.pp-b button small{display:block;color:#6C6C6C}.pp-b button[aria-pressed=true]{background:#F3F0EC;border-color:#BFB6AD;font-weight:700}.pp-b button:disabled{opacity:.7}.pp-n{display:block;margin-top:4px;color:#6C6C6C}#confBtns.iguais{display:flex;gap:8px;flex-wrap:wrap}#confBtns.iguais.dois .btn{flex:1 1 calc(50% - 4px)}#confBtns.iguais .btn{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
 </style>
 <style id="paleta-cvh">
 /* paleta inteira do manual (26/11/2026): o vinho fica no botão principal; secundários em areia, destaques em caramelo, títulos em vinho com traço caramelo */
@@ -3679,6 +3679,39 @@ init();
     if (semColeta()) return null;
     try { return await ponte("conflitoDoacao", { data: data || (/^\d{4}-\d{2}-\d{2}$/.test(S.data || "") ? S.data : todayISO()), numero: S.numero || "", rascId: S.srvId || "", regId: S.regId || "" }); } catch (e) { return null; }
   }
+  // ficha em papel lida que não bate com o cadastro (Patrícia, COL-V01-11, 28/12/2026): os dois valores lado a lado; o papel certo corrige o cadastro, sem resposta vale o cadastro
+  const PAPEL_ROT = { animal: "Animal", responsavel: "Responsável", raca: "Raça", sexo: "Sexo", microchip: "Microchip" };
+  const papelTk = (v) => norm(v).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x));
+  const racaCh = (v) => { const r = norm(v).replace(/\(.*?\)/g, " ").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim(); return /^(srd|sem raca|vira ?lata|mestic)/.test(r) ? "srd" : r; };
+  function papelBate(k, p, c) {
+    if (k === "microchip") return dig(p) === dig(c);
+    if (k === "raca") return racaCh(p) === racaCh(c);
+    if (k === "sexo") return p === c;
+    if (k === "animal") return [c].concat(String((ctx.animal || {}).outrosNomes || "").split(/[,;]/)).some((x) => x.trim() && papelTk(x).join("") === papelTk(p).join(""));
+    const A = papelTk(p), B = papelTk(c), men = A.length <= B.length ? A : B, mai = men === A ? B : A; return men.every((x) => mai.includes(x));   // nome sem um dos sobrenomes é a mesma pessoa
+  }
+  const papelDif = (papel) => { const c = cadastro(); return Object.keys(PAPEL_ROT).filter((k) => papel[k] && papel[k] !== "NI" && c[k] && !papelBate(k, papel[k], c[k])); };
+  // na ficha vale o cadastro até a escolha
+  function papelIgual(papel) { const c = cadastro(); for (const k of Object.keys(PAPEL_ROT)) if (papel[k] && c[k]) S[k] = c[k]; }
+  async function papelConferir(papel) {
+    const D = papelDif(papel); if (!D.length) return;
+    const c = cadastro(), esc1 = {}, vis = (k, v) => k === "sexo" ? (v === "F" ? "Fêmea" : "Macho") : v;
+    // outra pessoa: o cadastro do responsável não é renomeado por aqui
+    const outra = D.includes("responsavel") && (() => { const A = papelTk(papel.responsavel), B = papelTk(c.responsavel); return A[0] !== B[0] && A.filter((x) => B.includes(x)).length < 2; })();
+    const trava = (k) => !ctx.corrigeCad || (k === "responsavel" && outra);
+    await new Promise((res) => {
+      $("#hConf").textContent = "Papel e cadastro diferentes"; $("#confBtns").classList.add("iguais"); $("#confBtns").classList.remove("dois");
+      const pinta = () => { $("#confTx").innerHTML = `<p style="margin:0 0 10px">${D.includes("animal") || D.includes("microchip") ? "Confira se a ficha é deste animal. " : ""}Toque no dado certo.</p>` + D.map((k) => `<div class="pp-l"><b>${PAPEL_ROT[k]}</b><div class="pp-b">${[["papel", "Papel", papel[k]], ["cad", "Cadastro", c[k]]].map(([o, r, v]) => `<button type="button" data-pp="${k}" data-o="${o}" aria-pressed="${esc1[k] === o}"${o === "papel" && trava(k) ? " disabled" : ""}><small>${r}</small>${esc(vis(k, v))}</button>`).join("")}</div>${trava(k) ? `<small class="pp-n">${k === "responsavel" && outra ? "Outra pessoa. A troca do responsável é feita no Cadastro." : "A correção é feita por quem tem acesso ao Cadastro."}</small>` : ""}</div>`).join("") + '<p id="ppSt" aria-live="polite" style="margin:8px 0 0;color:#6A1F6B"></p>'; };
+      pinta(); $("#confTx").onclick = (e) => { const b = e.target.closest("[data-pp]"); if (!b || b.disabled) return; esc1[b.dataset.pp] = b.dataset.o; pinta(); };
+      $("#confBtns").innerHTML = '<button class="btn" data-ci="0">Agora não</button><button class="btn pri" data-ci="1">Confirmar</button>';
+      const fim = () => { $("#confTx").onclick = null; fechar("#ovConf"); res(); };
+      $("#confBtns").onclick = async (e) => { const b = e.target.closest("[data-ci]"); if (!b) return; const L = b.dataset.ci === "1" ? D.filter((k) => esc1[k] === "papel") : []; if (!L.length) return fim();
+        b.disabled = true; try { const n = await ponte("corrigirCadastro", Object.fromEntries(L.map((k) => [k, papel[k]]))); Object.assign(ctx.animal, n.animal); if (n.responsavel && ctx.responsavel) ctx.responsavel.nome = n.responsavel;
+          const k2 = cadastro(); for (const k of L) S[k] = k2[k]; syncAll(); schedule(); toast("Cadastro corrigido: " + L.map((k) => PAPEL_ROT[k].toLowerCase()).join(", ") + ".", 5000); fim(); }
+        catch (x) { $("#ppSt").textContent = "Não foi possível corrigir o cadastro. " + ((x && x.message) || ""); b.disabled = false; } };
+      abrir("#ovConf");
+    });
+  }
   async function conferirData() {
     const cf = await conflito(), f = $("#i_data"); if (f) f.style.borderColor = cf ? "#7E287F" : "";
     if (cf) { toast(cf.texto, 9000); return false; }
@@ -3904,7 +3937,8 @@ init();
     const lerOrig = aplicarLeitura; 
     // foto da ficha em papel (lida ou digitada olhando a imagem): continua a mesma ficha, com os dados do cadastro e a data (Patrícia, COL-V01-09, 28/12/2026)
     const daMesma = () => { const p = !(fila.feitos && fila.feitos.size) ? { srvId: S.srvId, regId: S.regId, liberacaoAb: S.liberacaoAb, data: S.data } : {}; return () => { for (const k of ["srvId", "regId", "liberacaoAb"]) if (p[k]) S[k] = p[k]; if (!S.data) S.data = p.data || todayISO(); }; };
-    aplicarLeitura = function (j, it) { const volta = daMesma(); lerOrig(j, it); volta(); preencher(false); travarAssinante(); conferirData(); };
+    aplicarLeitura = function (j, it) { const volta = daMesma(); lerOrig(j, it); const papel = {}; for (const k of ["animal", "responsavel", "raca", "sexo", "microchip"]) papel[k] = S.lidos[k] ? S[k] : "";
+      volta(); papelIgual(papel); preencher(false); travarAssinante(); papelConferir(papel).then(conferirData); };
     const digOrig = digitarManual; digitarManual = async function () { const volta = daMesma(); await digOrig(); volta(); preencher(false); travarAssinante(); };
     $("#bManual").onclick = digitarManual;
     const syncOrig = syncAll; syncAll = function () { syncOrig(); travarAssinante(); acFotoPintar(); };
