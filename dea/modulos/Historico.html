@@ -737,12 +737,13 @@ function lerGenoma(t) {
   ex.data = dataBR(c(/Data d[ae] (?:Coleta|Recebimento|Entrada):\s*([^\n]+)/i)) || dataBR(c(/Data de Emiss[ãa]o:\s*([^\n]+)/i)) || dataBR(c(/Assinado eletronicamente em:\s*([^\n]+)/i));
   // a DEA+ manda com o código da doação antes do nome ("1.659-4 Thor")
   let nome = v("Nome do Animal");
-  const cod = nome.match(/^([\d.]{1,6}-\d)\s+(.*)$/);
-  if (cod) { ex.codigoDoacao = cod[1].replace(/\./g, ""); nome = cod[2]; ex.equip = `GenomaVet código ${ex.codigoDoacao}`; }
+  // na DEA+ vai só o número da doação ("100200-3" ou "1002003"; 28/12/2026)
+  const cod = nome.match(/^([\d.]{1,7}-\d|\d{6,7})(?:\s+(.*))?$/);
+  if (cod) { ex.codigoDoacao = cod[1].replace(/\./g, "").replace(/^(\d+)(\d)$/, "$1-$2"); nome = cod[2] || ""; ex.equip = `GenomaVet código ${ex.codigoDoacao}`; }
   const resp = v("Tutor", "Responsável", "Proprietário"), sexo = v("Sexo"), raca = v("Raça");
   const vet = (t.match(/([A-ZÀ-Ý][A-ZÀ-Ý ]{4,}?)\s*\(\d{2,6}-[A-Z]{2}\)/) || [])[1] || "";
   ex.cab = { nome: titulo1(nome), especie: capit(v("Espécie")), raca: /sem identifica|^n[ãa]o inform/i.test(raca) ? "" : racaTxt(raca), sexo: /indefin|n[ãa]o inform/i.test(sexo) ? "" : capit(sexo),
-    idade: v("Idade"), responsavel: /^(CVH|CHV)$/i.test(resp) ? "" : resp, vet: titulo1(vet.replace(/^.*HEMOTERAPIA/i, "").trim()), registro: "", chip: "" };
+    idade: v("Idade"), responsavel: /^(CVH|CHV|DEA\+?)$/i.test(resp) ? "" : resp, vet: titulo1(vet.replace(/^.*HEMOTERAPIA/i, "").trim()), registro: "", chip: "" };
   const pcr = /PCR|qPCR|DNA|molecular/i.test(t);
   const ini = linhas.findIndex((l) => /RESULTADOS DA AN[ÁA]LISE/i.test(l)), fim = linhas.findIndex((l, k) => k > ini && /^(CONTROLE DE QUALIDADE|INTERPRETA[ÇC][ÃA]O|OBSERVA[ÇC][ÕO]ES)/i.test(l.trim()));
   if (ini >= 0) for (let k = ini + 1; k < (fim > ini ? fim : linhas.length); k++) {
@@ -3359,7 +3360,7 @@ function renderLista() {
     const fichaTxt = e.medida ? [e.medida.hb != null ? `Hb ${fmt(e.medida.hb, 1)}` : "", e.medida.ht != null ? `Ht ${fmt(e.medida.ht, 1)}` : "", e.medida.ppt != null ? `PPT ${fmt(e.medida.ppt, 1)}` : "", e.ficha && e.ficha.peso ? `${String(e.ficha.peso).replace(".", ",")} kg` : ""].filter(Boolean).join("   ") : "";
     const qtxt = fichaTxt ? fichaTxt : q.length ? (pos.length ? `Positivo para ${pos.map((x) => x.alvo).join(", ")}` : q.length > 1 ? `${q.length} ${tipoQ[1]}, todos negativos` : `1 ${tipoQ[0]}, negativo`) : tipTxt;
     const av = [...(e.avisos || []), ...(e.alertas || [])];
-    const rotulo = e.fonte === "ficha" ? `DEA+, ficha de doação${e.numero ? " " + e.numero : ""}` : e.fonte === "CVH" ? `Laudo DEA+, exame TECSA código ${e.codigoDoacao || "?"}` : e.codigoDoacao ? `TECSA código ${e.codigoDoacao}` : e.lab === "IDEXX" ? e.equip : e.tipagem ? "DEA+, tipagem sanguínea" : e.lab;
+    const rotulo = e.fonte === "ficha" ? `DEA+, ficha de doação${e.numero ? " " + e.numero : ""}` : e.fonte === "CVH" ? `Laudo DEA+, exame TECSA código ${e.codigoDoacao || "?"}` : e.codigoDoacao ? `${e.lab === "GenomaVet" ? "GenomaVet" : "TECSA"} código ${e.codigoDoacao}` : e.lab === "IDEXX" ? e.equip : e.tipagem ? "DEA+, tipagem sanguínea" : e.lab;
     const num = e.numero && !e.codigoDoacao && e.fonte !== "ficha" ? ` ${e.lab === "Vetex" ? "OS" : e.lab === "Progen" ? "protocolo" : e.lab === "GenomaVet" ? "amostra" : "nº"} ${esc(e.numero)}` : "";
     const fotosH = (e.fotos || []).map((f, i) => `<button class="mini" type="button" data-acao="corte" data-i="${i}" title="Ajustar recorte da foto"><img src="${f.recorte}" alt="Foto do teste ${esc(f.titulo)}"><span>Ajustar recorte</span>${f.tipo === "lpi" ? (f.lpi && f.lpi.razao != null ? `<b>Intensidade ${fmt(f.lpi.razao, 2)}</b>` : `<b>Alinhe para medir</b>`) : ""}</button>`).join("");
     return `<li class="${e.incluir ? "" : "off"}${e.id === ULTIMO.id ? " ultimo" : ""}" data-id="${e.id}">
@@ -5304,9 +5305,9 @@ window.CVH_TERMO_ENTREGA = {
     const cab = '<div class="te-b"><div class="te-g">' + f('Paciente', A.nome) + f('Espécie', A.especie) + f('Raça', A.raca) + f('Sexo', A.sexo) + f('Idade', A.idade) + f('Peso', A.peso ? nb(A.peso) + ' kg' : '') + f('Tipagem do receptor', A.tipagem) + (A.codigo ? f('Código do paciente', A.codigo) : '') + (A.microchip ? f('Microchip', A.microchip) : '') + '</div>' +
       '<div class="te-g">' + f('Responsável', R.nome, 2) + f(String(R.cpf || '').replace(/\D/g, '').length === 14 ? 'CNPJ' : 'CPF', cpfF(R.cpf)) + '</div>' +
       '<div class="te-g">' + f('Clínica', C.nome) + f('M.V. solicitante', V.nome) + f('CRMV', V.crmv && !/^crmv/i.test(String(V.crmv).trim()) ? 'CRMV-' + String(V.crmv).trim().replace(/\s+/, ' ') : V.crmv) + (C.endereco ? f('Endereço da clínica', C.endereco, 2) : '') + (C.telefone ? f('Telefone', telF(C.telefone)) : '') + f('Liberação', quando(doc.liberadoEm)) + f('Liberado por', doc.liberadoPor) + (doc.numero ? f('Liberação nº', doc.numero) : '') + '</div></div>';
-    const PROVA = { compativel: 'Compatível', incompativel: 'Incompatível', nao: 'Não realizada (termo de responsabilidade)' };
+    const PROVA = { compativel: 'Compatível', incompativel: 'Incompatível', nao: 'Não realizada (termo de responsabilidade)', andamento: 'Teste em andamento' };
     const bolsas = (doc.bolsas || []).map((u, k) => '<div class="te-b" style="margin-top:6px"><div class="te-bol">Bolsa ' + (k + 1) + '</div><div class="te-g">' + f('Nº da bolsa', u.id) + f('Hemocomponente', u.nome + (u.sigla ? ' (' + u.sigla + ')' : ''), 2) + f('Volume', u.volume != null ? u.volume + ' mL' : '') + f('Hematócrito', u.ht != null ? nb(u.ht) + '%' : '') + f('Tipagem sanguínea', u.tipagem) +
-      f('Data da coleta', br(u.coleta)) + f('Vencimento', br(u.vencimento)) + (u.componente === 'CH' ? f('Prova de compatibilidade', PROVA[u.prova] || '') : '') + f('Inspeção visual', 'Íntegra, sem vazamentos, sem coágulos visíveis ou hemólise aparente', 3) + '</div></div>').join('') || '<p class="te-p">Nenhuma bolsa vinculada a esta liberação.</p>';
+      f('Data da coleta', br(u.coleta)) + f('Vencimento', br(u.vencimento)) + (u.componente === 'CH' && PROVA[u.prova] ? f('Prova de compatibilidade', PROVA[u.prova]) : '') + f('Inspeção visual', 'Íntegra, sem vazamentos, sem coágulos visíveis ou hemólise aparente', 3) + '</div></div>').join('') || '<p class="te-p">Nenhuma bolsa vinculada a esta liberação.</p>';
     const COMPS = ['Sangue total (ST)', 'Concentrado de hemácias (CH)', 'Plasma fresco congelado (PFC)', 'Crioprecipitado (CRIO)', 'Concentrado de plaquetas (CP)'];
     const bolsasB = [1, 2].map((k) => '<div class="te-b" style="margin-top:6px"><div class="te-bol">Bolsa ' + k + '</div><div class="te-g">' + f('Nº da bolsa') + f('Volume (mL)') + f('Hematócrito (%)') + f('Tipagem sanguínea') + f('Data da coleta') + f('Vencimento') + f('Temperatura na liberação (°C)', '', 2) + '</div>' +
       '<div style="margin-top:6px;font-size:9px;letter-spacing:.05em;text-transform:uppercase;color:' + rotC + ';font-weight:700">Hemocomponente</div><div>' + COMPS.map((t) => ck(false, t)).join('') + '</div>' +

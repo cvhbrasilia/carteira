@@ -1952,6 +1952,29 @@ function lerTecsa(paginas) {
   if (!exames.length) throw new Error("Não encontrei resultados de PCR ou sorologia neste PDF da TECSA.");
   return { cab, exames };
 }
+// ---------- leitura do PDF da GenomaVet (28/12/2026): PCR em tempo real, no mesmo laudo da TECSA ----------
+const RT_TECSA = "Maria Cecilia C. Ferreira Martins, CRMV-MG 14208";
+const ehGenoma = (txt) => /GenomaVet/i.test(txt) && /RESULTADOS DA AN[ÁA]LISE|ID da Amostra/i.test(txt);
+function lerGenoma(paginas) {
+  const L = linhasPdf(paginas).map((l) => l.t.trim()).filter(Boolean), txt = L.join("\n"), cel = {};
+  const ROT = /^(Nome do Animal|Esp[ée]cie|Ra[çc]a|Idade|Sexo|Tutor|Respons[áa]vel|Propriet[áa]rio|Exame Solicitado|Material Analisado.*)$/i, partes = (l) => l.split(/\s{3,}/).map((x) => x.trim()).filter(Boolean);
+  // cabeçalho em tabela: os rótulos numa linha e os valores na de baixo
+  L.forEach((l, i) => { const a = partes(l), b = partes(L[i + 1] || ""); if (a.length && a.every((x) => ROT.test(x)) && a.length === b.length) a.forEach((k, j) => { cel[semAc(k).replace(/\(.*$/, "").trim()] = b[j]; }); });
+  const v = (k) => { const x = cel[k] || ""; return /^(n[ãa]o informad[oa]|indefinid[oa]|sem identifica.*|[-–.]+)$/i.test(x) ? "" : x; };
+  const c = (re) => ((txt.match(re) || [])[1] || "").trim(), emissao = c(/Data de Emiss[ãa]o:\s*(\d\d\/\d\d\/\d{4})/i), assinado = c(/Assinado eletronicamente em:\s*(\d\d\/\d\d\/\d{4})/i);
+  let nome = v("nome do animal"), registro = ""; const m = nome.match(/^(\d{1,3}\.\d{3}-\d|\d{2,6}\s*[-.]\s*\d|\d{4,7})(?:\s+(.*))?$/);
+  if (m) { registro = chaveDoacao(m[1]) || m[1]; nome = m[2] || m[1]; }
+  const tutor = v("tutor") || v("responsavel") || v("proprietario"), material = v("material analisado"), iA = L.findIndex((l) => /^Assinado eletronicamente/i.test(l)), reg = L[iA - 1] || "", rt = iA > 1 && /\d{2,}[\d.]*-[A-Z]{2}/.test(reg) ? L[iA - 2] + ", " + reg : "";
+  const secao = (a, b) => { const i = L.findIndex((l) => a.test(l)), f = L.findIndex((l, k) => k > i && b.test(l)); return i < 0 ? [] : L.slice(i + 1, f > i ? f : L.length); }, TIT = /^(METODOLOGIA|RESULTADOS DA AN[ÁA]LISE|CONTROLE DE QUALIDADE|INTERPRETA[ÇC][ÃA]O DE RESULTADOS|OBSERVA[ÇC][ÕO]ES)$/i;
+  const notas = [secao(/^CONTROLE DE QUALIDADE$/i, TIT).join(" "), secao(/^OBSERVA[ÇC][ÕO]ES$/i, /^(Assinado|Este laudo)|\d-[A-Z]{2}( \/|$)/i).filter((x) => !rt || !rt.startsWith(x)).join(" ")].filter(Boolean), exames = [], RES = secao(/^RESULTADOS DA AN[ÁA]LISE/i, TIT);
+  RES.forEach((l, i) => { const q = l.match(/^(.+?)\s{2,}(N[ÃA]O DETECTADO|DETECTADO|INCONCLUSIVO|INDETERMINADO|NEGATIVO|POSITIVO)\b(.*)$/i); if (!q || /^PAT[ÓO]GENO/i.test(q[1])) return;
+    const ct = ((q[3] + " " + (/(?:N[ÃA]O )?DETECTADO/i.test(RES[i + 1] || "") ? "" : RES[i + 1] || "")).match(/\bC[tq]\b[\s:=]*([\d.,]+)/i) || [])[1] || "";
+    exames.push({ tipo: "pcr", titulo: q[1].trim(), agente: q[1].trim(), resultado: q[2], ct, cutoff: "", od: "", titulacao: "", ref: "", metodo: /TaqMan/i.test(txt) ? "PCR em tempo real (qPCR), sondas de hidrólise TaqMan" : "PCR em tempo real (qPCR)", material, kit: "", liberado: assinado || emissao, interp: "", comentarios: notas }); });
+  if (!exames.length) throw new Error("Não encontrei resultados neste PDF da GenomaVet.");
+  return { lab: "GenomaVet", rt, cab: { numero: c(/ID da Amostra:\s*([\w-]+)/i), nome, registro, especie: v("especie"), raca: v("raca"), sexo: v("sexo"), idade: (v("idade").match(/\d+/) || [""])[0], tutor: /^(DEA+|CHV|DEA\+?|Dea\+?\s*Hemocentro.*)$/i.test(tutor) ? "" : tutor, cadastro: "" }, exames };
+}
+const lerPcr = (pags) => (ehGenoma(linhasPdf(pags).map((l) => l.t).join("\n")) ? lerGenoma(pags) : lerTecsa(pags));
+
 // ===================== Laudos da DEA+ (IDEXX, TECSA, tipagem, testes rápidos e compatibilidade) =====================
 const CTX = window.CVH_CTX || {};
 const CVH_RT = "Patrícia Estevam M. Patriarca · CRMV-BA 10637";
@@ -2017,7 +2040,8 @@ function sincAc() {
   return mudou_;
 }
 // número da doação cadastrado pelo laboratório sem o hífen ou com zero a mais (6033 = 603-3, 606-08 = 606-8; Plínio, 22/12/2026), a mesma regra do robô do TECSA
-const chaveDoacao = (s) => { const c = codNorm(s), m = c.match(/^0*(\d{2,5})[-.](\d{1,2})$/) || c.match(/^0*(\d{3,5})(\d)$/); return m ? m[1] + "-" + (+m[2]) : ""; };
+// na DEA+ o número tem 6 algarismos e pode vir com o ponto de milhar (100.200-3 = 1002003; 28/12/2026)
+const chaveDoacao = (s) => { const c = codNorm(s).replace(/^(\d{1,3})\.(\d{3}-\d)$/, "$1$2"), m = c.match(/^0*(\d{2,6})[-.](\d{1,2})$/) || c.match(/^0*(\d{3,6})(\d)$/); return m ? m[1] + "-" + (+m[2]) : ""; };
 const acharDoacao = (cod) => { const c = codNorm(cod); if (!c) return null; const k = chaveDoacao(c); return DOACOES.find((d) => codNorm(d.numero) === c) || (k ? DOACOES.find((d) => chaveDoacao(d.numero) === k) : null) || null; };
 const sexoTxt = (s) => /^m/i.test(s || "") ? "Macho" : /^f/i.test(s || "") ? "Fêmea" : s || "";
 function usarAnimal(id) {
@@ -2054,7 +2078,7 @@ const b64De = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) 
 const TIPOS = {
   idexx: { nome: "Hemograma e bioquímica", sub: "Lê o PDF da IDEXX (ProCyte, Catalyst) ou do Citopet, com valores e referências" },
   tipagem: { nome: "Tipagem sanguínea", sub: "DEA 1 e DAL nos cães, grupos A, B e AB nos gatos" },
-  tecsa: { nome: "PCR e sorologia da TECSA", sub: "Lê o PDF da TECSA pelo número da doação, com Ct, OD e cut-off" },
+  tecsa: { nome: "PCR e sorologia", sub: "Lê o PDF da TECSA ou da GenomaVet pelo número da doação, com Ct, OD e cut-off" },
   fiv: { nome: "Teste rápido FIV e FeLV", sub: "Resultado com a foto do teste", so: "gato" },
   citopet: { nome: "Outros exames do Citopet", sub: "Citologia, mielograma e qualquer outro laudo do Citopet, com o texto e as imagens originais e os créditos ao laboratório" },
   ultrassom: { nome: "Ultrassonografia", sub: "Lê o PDF do laudo de ultrassom, com o texto e as imagens originais e os créditos ao médico veterinário" },
@@ -2190,7 +2214,7 @@ function iniciarTipo(k) {
   if (k === "requisicao") estado.t = { linhas: [], solicitante: null };
   if (k === "ultrassom") estado.t = novaUsg();
   if (k === "citopet") { estado.t = novaCito(); estado.lido = false; estado.linhas = []; estado.notas = ""; estado.interp = ""; estado.avisos = []; estado.arquivos = []; GRAF = {}; LIDOS = []; }
-  if (k === "tecsa") estado.t = { lido: false, exames: [], protocolo: "", liberado: "", rt: "Maria Cecilia C. Ferreira Martins, CRMV-MG 14208", arquivo: "", avisos: [] };
+  if (k === "tecsa") estado.t = { lido: false, exames: [], protocolo: "", liberado: "", rt: RT_TECSA, arquivo: "", avisos: [] };
   if (k === "idexx") { estado.lido = false; estado.linhas = []; estado.notas = ""; estado.interp = ""; estado.avisos = []; estado.arquivos = []; GRAF = {}; LIDOS = []; }
   estado.exame.titulo = tituloPadrao(); ajustarNota(); kitsNoLaudo();
 }
@@ -2339,11 +2363,12 @@ function aplicarLeitura(lidos) {
 }
 function aplicarTecsa(r, nomeArq) {
   const t = estado.t, c = r.cab, av = [];
+  t.lab = r.lab || "TECSA"; if (r.lab) t.rt = r.rt || ""; else if (!t.rt) t.rt = RT_TECSA;
   t.lido = true; t.arquivo = nomeArq || ""; t.protocolo = c.numero || ""; t.cadastro = isoDe(c.cadastro) || ""; t.liberado = r.exames.map((e) => isoDe(e.liberado)).filter(Boolean).sort().pop() || "";
   t.exames = r.exames.map((e, i) => ({ id: i + 1, on: true, tipo: e.tipo, agente: e.agente, resultado: frase(e.resultado), ct: e.ct, od: e.od, cutoff: e.cutoff, titulacao: e.titulacao, metodo: e.metodo, material: frase(e.material), kit: e.kit,
     comNotas: false, notas: [e.interp ? frase(e.resultado) + ". " + e.interp.charAt(0).toUpperCase() + e.interp.slice(1) : "", ...e.comentarios].filter(Boolean).join("\n") }));
   // o "Nome" do pedido da TECSA é o número da doação (ex.: 446-4); por ele achamos o doador e a coleta
-  const cod = c.registro || (/^\d{2,5}\s*[-.]\s*\d{1,2}$/.test(c.nome || "") ? c.nome.replace(/\s/g, "").replace(".", "-") : /^\d{4,6}$/.test(String(c.nome || "").trim()) ? (acharDoacao(c.nome) || {}).numero || "" : ""), doa = cod ? acharDoacao(cod) : null;
+  const cod = c.registro || (/^\d{2,5}\s*[-.]\s*\d{1,2}$/.test(c.nome || "") ? c.nome.replace(/\s/g, "").replace(".", "-") : /^(\d{4,7}|\d{1,3}\.\d{3}-\d)$/.test(String(c.nome || "").trim()) ? (acharDoacao(c.nome) || {}).numero || "" : ""), doa = cod ? acharDoacao(cod) : null;
   estado.sugestao = null;
   if (estado.receptor) {
     if (doa) estado.sugestao = { animalId: doa.animalId, numero: doa.numero, nome: (ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "" };
@@ -2358,13 +2383,13 @@ function aplicarTecsa(r, nomeArq) {
       if (!estado.animalId) usarAnimal(doa.animalId);
       if (doa.animalId !== estado.animalId) av.push(`A doação ${cod} é de outro animal (${(ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "outro cadastro"}). Confira se o PDF é deste animal.`);
       estado.exame.doacao = doa.numero; if (doa.data) estado.exame.data = doa.data;
-    } else { av.push(`Não achei a doação ${cod} no cadastro. Confira o número${CTX.animalId ? "" : " e escolha o animal abaixo"}.`); estado.exame.doacao = cod; estado.exame.data = isoDe(c.cadastro) || estado.exame.data; }
+    } else { av.push(`Não achei a doação ${cod} no cadastro. Confira o número${CTX.animalId ? "" : " e escolha o animal abaixo"}.`); estado.exame.doacao = cod; estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data."); }
   } else {
     avisoNome(c, an, av);
-    estado.exame.data = isoDe(c.cadastro) || estado.exame.data;
+    estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data.");
   }
   t.avisos = av; estado.exame.titulo = tituloPadrao();
-  if (doa && !estado.receptor) lembrarExtraTecsa(doa, r.exames);
+  if (doa && !estado.receptor && !r.lab) lembrarExtraTecsa(doa, r.exames);
 }
 // exame acrescentado ao protocolo do TECSA para este doador (ex.: sorologia): lembra ao chegar o resultado e diz se apareceu neste PDF
 async function lembrarExtraTecsa(doa, exames) {
@@ -3052,7 +3077,7 @@ function notaMetodo() {
   if (t === "citopet") { const X = estado.exame; return "Exame realizado pelo laboratório " + (X.labNome || "Citopet") + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Texto e imagens reproduzidos do laudo original, sem alterações. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx" && estado.exame.labNome) { const X = estado.exame; return "Exame realizado pelo laboratório " + X.labNome + (X.labNumero ? " sob o número " + X.labNumero : "") + (X.data ? ", com coleta em " + br(X.data) : "") + (X.labLiberado ? ", liberado em " + br(X.labLiberado) + (X.labHora ? " às " + X.labHora : "") : "") + (X.labRt ? " por " + X.labRt : "") + ". Intervalos de referência do laboratório. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "idexx") return "Exame realizado na DEA+, no analisador " + (estado.exame.equip || "IDEXX") + ". Intervalos de referência do fabricante para a espécie. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
-  if (t === "tecsa") { const rg = registroTecsa(); return "Exames realizados pelo laboratório TECSA" + (rg ? " sob o registro " + rg : x.protocolo ? " (protocolo " + x.protocolo + ")" : "") + (x.liberado ? ", liberados em " + br(x.liberado) : "") + "." + (x.rt ? " Responsável técnica do laboratório " + x.rt + "." : "") + " O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
+  if (t === "tecsa") { const rg = registroTecsa(); return "Exames realizados pelo laboratório " + (x.lab || "TECSA") + (x.lab === "GenomaVet" ? (x.protocolo ? " (amostra " + x.protocolo + (rg ? ", registro " + rg : "") + ")" : rg ? " sob o registro " + rg : "") : rg ? " sob o registro " + rg : x.protocolo ? " (protocolo " + x.protocolo + ")" : "") + (x.liberado ? ", liberados em " + br(x.liberado) : "") + "." + (x.rt ? (x.lab === "GenomaVet" ? " Laudo do laboratório assinado por " : " Responsável técnica do laboratório ") + x.rt + "." : "") + " O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico."; }
   if (t === "ultrassom") return "Exame de ultrassonografia realizado fora da DEA+" + ((estado.t.autor || {}).nome ? ", por " + estado.t.autor.nome + ((estado.t.autor || {}).crmv ? ", " + estado.t.autor.crmv : "") : "") + ". O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
   return "Exame realizado na DEA+. O resultado deve ser interpretado pelo médico veterinário junto com o quadro clínico.";
 }
@@ -4003,15 +4028,15 @@ function formTipo() {
         </div>`;
   }
   if (k === "tecsa") {
-    const pdfBox = `<div class="cx"><h3>PDF da TECSA</h3><p class="nota">Escolha o PDF de PCR ou de sorologia. O número da doação que aparece no lugar do nome identifica o doador e a coleta.</p>
-      <button type="button" class="btn" data-a="pdf-tecsa">${t.lido ? "Trocar o PDF" : "Escolher o PDF da TECSA"}</button><input type="file" id="arqT" accept="application/pdf" hidden>
+    const pdfBox = `<div class="cx"><h3>PDF do laboratório</h3><p class="nota">Escolha o PDF da TECSA ou da GenomaVet. O número da doação que aparece no lugar do nome identifica o doador e a coleta.</p>
+      <button type="button" class="btn" data-a="pdf-tecsa">${t.lido ? "Trocar o PDF" : "Escolher o PDF"}</button><input type="file" id="arqT" accept="application/pdf" hidden>
       <p class="st" id="stLer"></p>${t.lido ? `<p class="nota">Lido: ${esc(t.arquivo)} · ${t.exames.length} ${t.exames.length === 1 ? "exame" : "exames"}${estado.exame.doacao ? " · doação " + esc(estado.exame.doacao) + (estado.paciente.nome ? " de " + esc(estado.paciente.nome) : "") : ""}.</p>` : ""}${(t.avisos || []).map((a) => `<p class="aviso">${esc(a)}</p>`).join("")}${caixaSugestao()}</div>`;
     if (!t.lido) return pdfBox;
     return pdfBox + `<div class="cx"><h3>Resultados</h3><p class="nota">Lidos do PDF. Confira e corrija se precisar. Quando o PCR é detectado, o Ct sai junto do resultado.</p>${t.exames.map((e) => `<div class="item${ehPos(e.resultado) ? " pos" : ""}" data-ex="${e.id}">
       <div class="it-top"><label class="chk"><span><input type="checkbox" data-ex-c="on" ${e.on ? "checked" : ""}> <b>${e.tipo === "pcr" ? "PCR" : "Sorologia"}</b></span></label></div>
       <div class="grade">${campo("Agente ou pesquisa", inp('data-ex-c="agente"', e.agente), "larga")}${campo("Resultado", inp('data-ex-c="resultado"', e.resultado))}${e.tipo === "pcr" ? campo("Ct", inp('data-ex-c="ct" inputmode="decimal"', e.ct, 'placeholder="só se detectado"')) : campo("OD", inp('data-ex-c="od" inputmode="decimal"', e.od))}${e.tipo === "sorologia" ? campo("Cut-off", inp('data-ex-c="cutoff" inputmode="decimal"', e.cutoff)) + campo("Título (RIFI)", inp('data-ex-c="titulacao"', e.titulacao)) : ""}</div>
       <label class="chk"><span><input type="checkbox" data-ex-c="comNotas" ${e.comNotas ? "checked" : ""}> Incluir as notas do laboratório para este exame</span></label>${e.comNotas ? `<textarea rows="4" data-ex-c="notas">${esc(e.notas)}</textarea>` : ""}</div>`).join("")}</div>
-      <div class="cx"><h3>Laboratório</h3><div class="grade">${campo("Protocolo TECSA", inp('data-t="protocolo"', t.protocolo))}${campo("Liberado em", inp('data-t="liberado" type="date"', t.liberado))}${campo("Responsável técnica", inp('data-t="rt"', t.rt), "larga")}</div></div>`;
+      <div class="cx"><h3>Laboratório</h3><div class="grade">${campo(t.lab === "GenomaVet" ? "Amostra na GenomaVet" : "Protocolo TECSA", inp('data-t="protocolo"', t.protocolo))}${campo("Liberado em", inp('data-t="liberado" type="date"', t.liberado))}${campo(t.lab === "GenomaVet" ? "Assinado no laboratório por" : "Responsável técnica", inp('data-t="rt"', t.rt), "larga")}</div></div>`;
   }
   return "";
 }
@@ -4295,7 +4320,7 @@ function validar() {
   if (k === "idexx" && (!estado.lido || !estado.linhas.some((l) => l.v != null || l.texto))) return "Escolha o PDF da IDEXX ou do Citopet.";
   if (k === "ultrassom" && (!t.lido || !t.secoes.length)) return "Escolha o PDF do laudo de ultrassom.";
   if (k === "citopet" && (!t.lido || !t.secoes.length)) return "Escolha o PDF do Citopet.";
-  if (k === "tecsa" && (!t.lido || !t.exames.some((e) => e.on))) return "Escolha o PDF da TECSA e deixe pelo menos um exame marcado.";
+  if (k === "tecsa" && (!t.lido || !t.exames.some((e) => e.on))) return "Escolha o PDF do laboratório e deixe pelo menos um exame marcado.";
   if (k === "tipagem" && !estado.paciente.especie) return "Preencha a espécie do paciente.";
   if (k === "tipagem" && !felino() && !t.dea1.on && !t.dal.on) return "Marque o DEA 1, o DAL ou os dois.";
   if (k === "compat" && t.provas.some((p) => !String(p.doador || "").trim())) return t.doadorExterno ? "Preencha a identificação do doador de cada prova." : "Preencha o número da doação de cada bolsa.";
@@ -4507,7 +4532,10 @@ function ligar() {
     if (t.id === "arq" && t.files.length) {
       const st = $("#stLer"); st.className = "st"; st.textContent = "Lendo o PDF…";
       try { const fs = [...t.files], somar = t.dataset.somar === "1" && estado.lido && LIDOS.length; t.dataset.somar = "";
-        let novos; try { novos = await lerArquivos(fs); } catch (e) { if (!somar && fs.length === 1 && /Citopet/.test(e.message || "")) { iniciarTipo("citopet"); await citoArquivo(fs[0]); return; } throw e; }
+        let novos; try { novos = await lerArquivos(fs); } catch (e) { if (!somar && fs.length === 1 && /Citopet/.test(e.message || "")) { iniciarTipo("citopet"); await citoArquivo(fs[0]); return; }
+          // PDF da GenomaVet ou da TECSA escolhido aqui: passa sozinho para PCR e sorologia (28/12/2026)
+          if (!somar && fs.length === 1) { let r = null; try { r = lerPcr((await abrirPdf(fs[0])).pags); } catch (_) {} if (r) { iniciarTipo("tecsa"); aplicarTecsa(r, fs[0].name); estado.origens = await origensDe(fs); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); return; } }
+          throw e; }
         LIDOS = somar ? LIDOS.concat(novos) : novos; aplicarLeitura(LIDOS); estado.origens = (somar ? estado.origens || [] : []).concat(await origensDe(fs)); t.value = ""; salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
@@ -4526,7 +4554,7 @@ function ligar() {
     }
     if (t.id === "arqT" && t.files.length) {
       const st = $("#stLer"); st.className = "st"; st.textContent = "Lendo o PDF…";
-      try { const f0 = t.files[0], { pags } = await abrirPdf(f0); aplicarTecsa(lerTecsa(pags), f0.name); estado.origens = await origensDe([f0]); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
+      try { const f0 = t.files[0], { pags } = await abrirPdf(f0); aplicarTecsa(lerPcr(pags), f0.name); estado.origens = await origensDe([f0]); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); }
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
@@ -4880,7 +4908,7 @@ async function usarProva(i) {
 // número da doação digitado só com algarismos ganha o hífen ao sair do campo (5673 vira 567-3)
 document.addEventListener("change", (e) => { const el = e.target; if (!el || el.dataset.pvC !== "doador" || (estado.t || {}).doadorExterno) return; const v = el.value.trim(); if (/^\d{2,7}$/.test(v)) { el.value = v.slice(0, -1) + "-" + v.slice(-1); estado.t.provas[+el.dataset.i].doador = el.value; preencherSegmentos(); mudou(false); } if (sincAc()) setTimeout(() => mudou(true), 0); }, true);
 window.CVH_LAUDO_TESTE = (lidos) => { if (estado.tipo !== "idexx") iniciarTipo("idexx"); aplicarLeitura(lidos); montarForm(); renderPrevia(); };
-window.CVH_LAUDO = { lerFitaDea, imagemDe, desenharFita, estado, iniciarTipo, aplicarTecsa, lerTecsa, montarForm, renderPrevia, foto: (alvo, f) => { estado.fotos[alvo] = f; montarForm(); renderPrevia(); } };
+window.CVH_LAUDO = { lerFitaDea, imagemDe, desenharFita, estado, iniciarTipo, aplicarTecsa, lerTecsa, lerPcr, montarForm, renderPrevia, foto: (alvo, f) => { estado.fotos[alvo] = f; montarForm(); renderPrevia(); } };
 let avisoAbertura = "";
 if (CTX.edicao && CTX.edicao.texto) {
   try {
@@ -4908,7 +4936,7 @@ if (CTX.pdfLab && CTX.pdfLab.id) (async () => {
   try {
     const r = await ponte("arquivoLab", CTX.pdfLab.id), b = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
     const f = new File([b], r.nome || CTX.pdfLab.nome || "laudo.pdf", { type: "application/pdf" });
-    if (CTX.pdfLab.origem === "tecsa") { iniciarTipo("tecsa"); const { pags } = await abrirPdf(f); aplicarTecsa(lerTecsa(pags), f.name); }
+    if (CTX.pdfLab.origem === "tecsa" || CTX.pdfLab.origem === "genoma") { iniciarTipo("tecsa"); const { pags } = await abrirPdf(f); aplicarTecsa(lerPcr(pags), f.name); }
     else {
       // PDF do Citopet sem hemograma e bioquímica (citologia, mielograma): vai para "Outros exames do Citopet"
       iniciarTipo("idexx"); let geral = false; try { LIDOS = await lerArquivos([f]); } catch (e) { if (!/Citopet/.test(e.message || "")) throw e; iniciarTipo("citopet"); LIDOS = [await lerCito(f)]; geral = true; } const usados = [f];
@@ -5802,9 +5830,9 @@ window.CVH_TERMO_ENTREGA = {
     const cab = '<div class="te-b"><div class="te-g">' + f('Paciente', A.nome) + f('Espécie', A.especie) + f('Raça', A.raca) + f('Sexo', A.sexo) + f('Idade', A.idade) + f('Peso', A.peso ? nb(A.peso) + ' kg' : '') + f('Tipagem do receptor', A.tipagem) + (A.codigo ? f('Código do paciente', A.codigo) : '') + (A.microchip ? f('Microchip', A.microchip) : '') + '</div>' +
       '<div class="te-g">' + f('Responsável', R.nome, 2) + f(String(R.cpf || '').replace(/\D/g, '').length === 14 ? 'CNPJ' : 'CPF', cpfF(R.cpf)) + '</div>' +
       '<div class="te-g">' + f('Clínica', C.nome) + f('M.V. solicitante', V.nome) + f('CRMV', V.crmv && !/^crmv/i.test(String(V.crmv).trim()) ? 'CRMV-' + String(V.crmv).trim().replace(/\s+/, ' ') : V.crmv) + (C.endereco ? f('Endereço da clínica', C.endereco, 2) : '') + (C.telefone ? f('Telefone', telF(C.telefone)) : '') + f('Liberação', quando(doc.liberadoEm)) + f('Liberado por', doc.liberadoPor) + (doc.numero ? f('Liberação nº', doc.numero) : '') + '</div></div>';
-    const PROVA = { compativel: 'Compatível', incompativel: 'Incompatível', nao: 'Não realizada (termo de responsabilidade)' };
+    const PROVA = { compativel: 'Compatível', incompativel: 'Incompatível', nao: 'Não realizada (termo de responsabilidade)', andamento: 'Teste em andamento' };
     const bolsas = (doc.bolsas || []).map((u, k) => '<div class="te-b" style="margin-top:6px"><div class="te-bol">Bolsa ' + (k + 1) + '</div><div class="te-g">' + f('Nº da bolsa', u.id) + f('Hemocomponente', u.nome + (u.sigla ? ' (' + u.sigla + ')' : ''), 2) + f('Volume', u.volume != null ? u.volume + ' mL' : '') + f('Hematócrito', u.ht != null ? nb(u.ht) + '%' : '') + f('Tipagem sanguínea', u.tipagem) +
-      f('Data da coleta', br(u.coleta)) + f('Vencimento', br(u.vencimento)) + (u.componente === 'CH' ? f('Prova de compatibilidade', PROVA[u.prova] || '') : '') + f('Inspeção visual', 'Íntegra, sem vazamentos, sem coágulos visíveis ou hemólise aparente', 3) + '</div></div>').join('') || '<p class="te-p">Nenhuma bolsa vinculada a esta liberação.</p>';
+      f('Data da coleta', br(u.coleta)) + f('Vencimento', br(u.vencimento)) + (u.componente === 'CH' && PROVA[u.prova] ? f('Prova de compatibilidade', PROVA[u.prova]) : '') + f('Inspeção visual', 'Íntegra, sem vazamentos, sem coágulos visíveis ou hemólise aparente', 3) + '</div></div>').join('') || '<p class="te-p">Nenhuma bolsa vinculada a esta liberação.</p>';
     const COMPS = ['Sangue total (ST)', 'Concentrado de hemácias (CH)', 'Plasma fresco congelado (PFC)', 'Crioprecipitado (CRIO)', 'Concentrado de plaquetas (CP)'];
     const bolsasB = [1, 2].map((k) => '<div class="te-b" style="margin-top:6px"><div class="te-bol">Bolsa ' + k + '</div><div class="te-g">' + f('Nº da bolsa') + f('Volume (mL)') + f('Hematócrito (%)') + f('Tipagem sanguínea') + f('Data da coleta') + f('Vencimento') + f('Temperatura na liberação (°C)', '', 2) + '</div>' +
       '<div style="margin-top:6px;font-size:9px;letter-spacing:.05em;text-transform:uppercase;color:' + rotC + ';font-weight:700">Hemocomponente</div><div>' + COMPS.map((t) => ck(false, t)).join('') + '</div>' +
