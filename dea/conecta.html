@@ -14,20 +14,20 @@
   if (!cel) return;
   function painel() { try { var w = window.CVH_PAINEL && typeof window.CVH_PONTE === 'function' ? window : window.parent !== window && typeof window.parent.CVH_PONTE === 'function' && window.parent.CVH_PAINEL ? window.parent : null; return w; } catch (e) { return null; } }
   function idDe(u) { var m = /[?&]arquivo=([^&#]+)/.exec(String(u || '')); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } }
-  function ver(x, nome) { var w = painel(); if (w) w.CVH_PONTE('verArquivo', [x, nome]); }
+  function ver(x, nome, url) { var w = painel(); if (w) Promise.resolve(w.CVH_PONTE('verArquivo', [x, nome])).catch(function () { if (url) location.href = url; }); }
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest && ev.target.closest('a[href]'), w; if (!a || !(w = painel())) return;
     // PDF montado na hora e baixado por código (só no iPhone; no Android o download funciona)
     if (ios && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.pdf$/i.test(a.download)) {
       var nome = a.download, url = a.href; ev.preventDefault();
-      fetch(url).then(function (r) { return r.blob(); }).then(function (b) { ver(b, nome); }).catch(function () { window.open(url, '_blank'); });
+      fetch(url).then(function (r) { return r.blob(); }).then(function (b) { ver(b, nome, url); }).catch(function () { window.open(url, '_blank'); });
       return;
     }
     // arquivo guardado, dentro de um módulo (na tela do painel o próprio painel já cuida)
-    if (w !== window && !a.hasAttribute('download')) { var id = idDe(a.href); if (id) { ev.preventDefault(); ver(id, a.getAttribute('data-nome') || (a.textContent || '').trim() || 'PDF'); } }
+    if (w !== window && !a.hasAttribute('download')) { var id = idDe(a.href); if (id) { ev.preventDefault(); ver(id, a.getAttribute('data-nome') || (a.textContent || '').trim() || 'PDF', a.href); } }
   });
   var abrir = window.open;
-  window.open = function (u) { var id = idDe(u); if (id && painel()) { ver(id, 'Arquivo'); return { closed: false, close: function () {}, focus: function () {} }; } return abrir.apply(window, arguments); };
+  window.open = function (u) { var id = idDe(u); if (id && painel()) { ver(id, 'Arquivo', String(u)); return { closed: false, close: function () {}, focus: function () {} }; } return abrir.apply(window, arguments); };
 })();
 
 // Painel DEA+ · campo de digitação sempre visível acima do teclado do celular (vale para todas as telas e módulos).
@@ -2191,7 +2191,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261228210552">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261228212621">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3633,7 +3633,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261228210552';
+  var VERSAO = '20261228212621';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -18376,7 +18376,8 @@ const PONTE = {
   }
 };
 // o módulo chama o painel direto por esta função; as mensagens abaixo ficam de reserva
-window.CVH_PONTE = (metodo, args) => { if (AUTO_REC.atual && (metodo === 'autoReceita' || (metodo === 'salvarReceita' && (args || [])[0] && args[0].autoAid))) return Promise.resolve().then(() => PONTE[metodo](...(args || [])));
+window.CVH_PONTE = (metodo, args) => { if (metodo === 'verArquivo') return Promise.resolve().then(() => PONTE.verArquivo(...(args || [])));  // abre com ou sem módulo aberto (Plínio, 28/12/2026: na carteira vista como o responsável o Abrir não fazia nada)
+  if (AUTO_REC.atual && (metodo === 'autoReceita' || (metodo === 'salvarReceita' && (args || [])[0] && args[0].autoAid))) return Promise.resolve().then(() => PONTE[metodo](...(args || [])));
   if (AUTO_HIST.aid && ['lerPdf', 'ia', 'salvarHistorico', 'autoHistorico'].includes(metodo) && (metodo === 'autoHistorico' || !E.ponte || ((args || [])[0] && (args[0].autoAid || metodo !== 'salvarHistorico')))) return Promise.resolve().then(() => PONTE[metodo](...(args || [])));
   if ((!E.ponte && !(NOVA_CLI.fim && ['trp', 'clinicaFim', 'qr', 'origem'].includes(metodo))) || !PONTE[metodo]) return Promise.reject(new Error('O módulo foi fechado.')); return Promise.resolve().then(() => PONTE[metodo](...(args || []))); };
 // cadastro completo de clínica por cima de qualquer tela (câmaras, motoboy, receptores): o formulário do módulo Clínicas numa moldura
