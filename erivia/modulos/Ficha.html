@@ -3694,7 +3694,7 @@ init();
         if (fotoAtual) { try { const bl = await (await fetch(fotoAtual)).blob(); foto = { nome: nomeArq("jpg", "ficha original"), mime: bl.type || "image/jpeg", b64: b64De(new Uint8Array(await bl.arrayBuffer())) }; } catch (e) { foto = null; } }
         const r = await ponte("salvarFicha", { data: iso, numero: S.numero || "", vetId: ctx.vet ? "" : vAss.id, dados: Object.assign(dadosCarteira(), liberacao ? { liberacao } : {}, avisos.length ? { avisos } : {}), foto, rascunhoId: S.srvId || "",
           a4: { nome: nomeArq("pdf", "digital"), b64: b64De(a4) }, cel: { nome: nomeArq("pdf", "smartphone"), b64: b64De(cel) } });
-        ctx.fichas = r.fichas || ctx.fichas; S.srvId = "";
+        ctx.fichas = r.fichas || ctx.fichas; S.srvId = ""; ctx.naCarteira = fotoDaFicha();
         try { const o = locais(); if (S.id && o[S.id]) { delete o[S.id]; lsSet(LS_FICHAS, o); } lsSet(LS_ATUAL, null); } catch (e) {}
         dirty = false; ponte("sujo", false).catch(() => {});
         div.remove();
@@ -3703,6 +3703,7 @@ init();
     };
   }
 
+  function fotoDaFicha() { const { lidos, duvidas, srvId, id, _t, ...f } = JSON.parse(JSON.stringify(S)); return JSON.stringify(f); }
   async function comecar() {
     ctx = window.CVH_CTX || null;
     if (!ctx) { try { ctx = await ponte("contexto"); } catch (e) { ctx = null; } }
@@ -3774,8 +3775,10 @@ init();
     // nota da revisão do cadastro: alerta para quem faz a coleta
     try { const rv = await ponte("revisaoAlerta"); if (rv && rv.nota) { ctx.revisaoNota = rv.nota; await confirmar(`<b>Alerta da revisão do cadastro de ${esc(a.nome)}</b><br><br>${esc(rv.nota).replace(/\n/g, "<br>")}`, [["Entendi", true, "pri"]]); } } catch (e) {}
     // salvar antes de terminar: grava a ficha em andamento no painel
+    // ficha que acabou de ir para a carteira: tocar em Salvar de novo sem mudar nada não cria outra em andamento (Plínio, 28/12/2026, DINGO)
     salvar = async function (silencioso) {
       if (!temConteudo(S)) { toast("Preencha pelo menos o número da doação ou o nome do animal antes de salvar."); return false; }
+      if (ctx.naCarteira && ctx.naCarteira === fotoDaFicha()) { dirty = false; $("#bSalvar").classList.remove("dirty"); ponte("sujo", false).catch(() => {}); if (!silencioso) toast("Esta ficha já está salva na carteira.", 4500); return true; }
       // primeira vez que salva (normalmente logo depois da coleta): início e fim entram sozinhos se estiverem vazios.
       // Fim é a hora de agora (conta o repouso de 2 h); início é a hora da etiqueta da doação, ou o fim menos o tempo de coleta
       if (!S.srvId && !S.ass) {
