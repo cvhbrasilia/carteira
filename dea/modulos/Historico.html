@@ -2833,6 +2833,8 @@ async function fotosLaudoTipagem(doc, e) {
     }
   }
 }
+// PDF que repete um exame que já está no histórico: "salvo" quando veio do histórico da carteira, "tela" quando entrou agora
+const REPET = new Map(), SALVOS = new Set();   // SALVOS: exames que vieram do último histórico salvo na carteira
 function processarItens(nome, hash, paginas, exPronto) {
   const txtLaudo = exPronto ? "" : montarLinhas(paginas);
   const ex = exPronto || lerLaudo(txtLaudo);
@@ -2849,6 +2851,7 @@ function processarItens(nome, hash, paginas, exPronto) {
       estado.exames = estado.exames.filter((e) => e !== igual);
       mensagem("info", `${nome} traz o mesmo exame do TECSA com código ${ex.codigoDoacao}, que já tinha sido enviado. Ficou só o laudo da DEA+, com os dados do animal.`);
     } else {
+      REPET.set(hash, igual.fonte === "reaberto" || SALVOS.has(igual.id) ? "salvo" : "tela");
       mensagem("info", ex.codigoDoacao
         ? `${nome} é o mesmo exame do TECSA com código ${ex.codigoDoacao}, já incluído${igual.fonte === "CVH" ? " pelo laudo da DEA+" : ""}, e não entrou de novo.`
         : `${nome} repete um laudo já enviado (${ex.lab === "IDEXX" ? "mesma data e hora" : "mesmo número"}) e não entrou de novo.`);
@@ -2863,7 +2866,7 @@ function processarItens(nome, hash, paginas, exPronto) {
     const nums = Object.entries(ex.valores), qs = ex.quali || [];
     const igual = (nums.length || qs.length) && nums.every(([k, v]) => reab.some((e) => e.valores[k] && Math.abs(e.valores[k].v - v.v) < 1e-6))
       && qs.every((q) => reab.some((e) => (e.quali || []).some((x) => x.alvo === q.alvo && x.res.txt === q.res.txt)));
-    if (igual) { mensagem("info", `${nome} já estava no histórico reaberto.`); return null; }
+    if (igual) { REPET.set(hash, "salvo"); mensagem("info", `${nome} já estava no histórico reaberto.`); return null; }
   }
   estado.exames.push(ex); if (!AUTO && !RASC.restaurando) { ULTIMO.id = ex.id; ULTIMO.rolar = true; }
   revisarExames();
@@ -4257,6 +4260,13 @@ async function lerHistorico(doc, nome) {
 
   // laudos do Gmail que entraram nesta tela e ainda não foram salvos na carteira
   const PEND_FEITO = new Set();
+  // laudo acrescentado pela lista: o que já estava no histórico salvo sai da lista na hora; o que entrou agora sai ao salvar (fica também no
+  // rascunho do aparelho, para não voltar à lista depois de atualizar o app). Plínio, 28/12/2026: "já add e salvei isso várias vezes e volta"
+  const confEntrou = async (x, h) => {
+    const na = estado.exames.some((e) => e.hash === h), rep = REPET.get(h) || ""; if (!na && !rep) return "";
+    if (!na && rep === "salvo") { try { await ponte("conferirMarcar", x.id, "feito"); return "rep"; } catch (e) { /* sem internet: marca ao salvar */ } }
+    PEND_FEITO.add(x.id); await rascAjuste("_conf", { [x.id]: 1 }); return na ? "novo" : "rep";
+  };
   // tocar no exame da lista: abre o PDF dentro do painel (guardado no painel, ou o enviado nesta tela)
   window.CVH_ABRIR_PDF = async (ex) => {
     try {
@@ -4291,7 +4301,8 @@ async function lerHistorico(doc, nome) {
           const r = await ponte("lerPdf", x.arquivoId), u8 = bytesDe(r.base64), antes = estado.exames.length;
           AUTO = true; try { await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })], true); } finally { AUTO = false; }
           const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; });
-          if (estado.exames.length > antes || estado.exames.some((e) => e.hash === h)) { PEND_FEITO.add(x.id); CONF = CONF.filter((y) => y !== x); if (estado.exames.length > antes) ok++; else rep++; } else falhou++;
+          const fim = await confEntrou(x, h);
+          if (fim) { CONF = CONF.filter((y) => y !== x); if (estado.exames.length > antes) ok++; else rep++; } else falhou++;
         } catch (e) { falhou++; }
       }
       if (!CONF.length) ctx.conferir = [];
@@ -4311,9 +4322,9 @@ async function lerHistorico(doc, nome) {
         if (!window.pdfjsLib) throw new Error("O leitor de PDF não carregou. Confira a internet e tente de novo.");
         const antes = estado.exames.length;
         await lerArquivos([new File([u8], x.nome || r.nome || "laudo.pdf", { type: "application/pdf" })], true);
-        { const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; }); }
+        const h = await hashDe(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); estado.exames.filter((e) => e.hash === h).forEach((e) => { e.arquivoId = x.arquivoId; });
         // só sai da lista do servidor quando o histórico for salvo na carteira: fechar a tela antes não perde o laudo
-        PEND_FEITO.add(x.id);
+        if (!await confEntrou(x, h)) { revisarExames(); atualizar(); if (b.isConnected) { b.disabled = false; b.textContent = t0; } return; }   // não reconhecido: fica na lista, com o motivo na tela
         mensagem("info", estado.exames.length > antes ? `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} entrou no histórico. Confira na lista e na prévia.` : `${x.laboratorio || "Laudo"}${x.data ? " de " + x.data : ""} já estava no histórico (repetido).`);
         tira(); revisarExames(); atualizar(); sujo = true;
       }
@@ -4361,6 +4372,7 @@ async function lerHistorico(doc, nome) {
         await lerArquivos([new File([bytesDe(r.base64)], r.nome || ctx.ultimo.nome || "historico.pdf", { type: "application/pdf" })]);
         ULT_OK = estado.exames.length > antes || !(+ctx.ultimo.exames > 0);
         if (!ULT_OK) throw new Error("sem exames");
+        estado.exames.slice(antes).forEach((e) => SALVOS.add(e.id));
       } catch (e) { ULT_OK = false; mensagem("erro", "O último histórico salvo não reabriu. Os exames dele continuam guardados na carteira. Feche e abra o Histórico de novo antes de salvar."); }
       aplicarCadastro(); status(""); atualizar();
     }
@@ -4428,6 +4440,8 @@ async function lerHistorico(doc, nome) {
     }
     // o que tinha sido acrescentado e não foi salvo volta para a lista
     if (!ctx.autoSalvar) { const n = await rascRestaurar(); status(""); if (n) { revisarExames(); aplicarCadastro(); atualizar(); } }
+    // laudos da lista Conferir que já tinham sido acrescentados antes de sair ou de atualizar o app: não voltam para a lista
+    if (!ctx.autoSalvar) { try { const aj = ((await rascTx("aj", "readonly", (o) => o.get(RASC.ak))) || {})._conf || {}, ids = Object.keys(aj); if (ids.length) { ids.forEach((id) => PEND_FEITO.add(id)); CONF = CONF.filter((x) => !aj[x.id]); if (!CONF.length) ctx.conferir = []; pintarConferir(); } } catch (e) { /* sem rascunho */ } }
     sujo = false;
     if (ctx.autoSalvar) { try { const res = await salvarSozinho(); await ponte("autoHistorico", { ok: !!res, exames: estado.exames.length }); } catch (e) { try { await ponte("autoHistorico", { ok: false, erro: e && e.message ? e.message : String(e) }); } catch (_) {} } }
   }
