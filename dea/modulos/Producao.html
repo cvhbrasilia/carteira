@@ -335,9 +335,13 @@ async function estFracionarPin(id, o) {
   try { return await est("estFracionar", id, o); }
   catch (e) { const m = String((e && e.message) || ""); if (!/^GANHO:/.test(m)) throw e;
     const [txt, pid] = m.slice(6).split("|");
-    const sn = await window.cvhPedirPin(txt + " Se o administrador estiver aqui, ponha o PIN dele. Senão, toque em Cancelar: o fracionamento fica esperando a autorização " + (typeof prNovo === "function" && prNovo() ? "na bancada da Produção." : "na aba Fracionamento."));
-    if (!sn) throw new Error("Fracionamento esperando a autorização do administrador. Ele já recebeu o aviso.");
-    return pid ? await est("estFracionarAutorizar", pid, sn) : await est("estFracionar", id, Object.assign({}, o, { senhaAdm: sn })); }
+    // a janela fica esperando: autorizado no aparelho do administrador (ou com o PIN aqui), o fracionamento segue sozinho nesta tela
+    const r = await window.cvhPedirPin(txt + " O administrador já recebeu o aviso. Deixe esta tela aberta: autorizado, o fracionamento continua sozinho aqui.", async () => { const x = await est("estFracionarSituacao", pid); return x && x.situacao !== "esperando" ? x : null; });
+    if (r && r.situacao === "autorizado") { toast("Autorizado pelo administrador."); return r.res; }
+    if (r && r.situacao === "recusado") throw new Error("O administrador recusou este fracionamento. Confira os pesos e faça de novo.");
+    if (r && r.situacao) throw new Error("Este pedido foi trocado por outro mais novo.");
+    if (!r) throw new Error("Fracionamento esperando a autorização do administrador. Ele já recebeu o aviso.");
+    return await est("estFracionarAutorizar", pid, r); }
 }
 let tT = null;
 function toast(m, ms) { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(tT); tT = setTimeout(() => { t.hidden = true; }, ms || 3500); }
@@ -5869,14 +5873,17 @@ window.CVH_DOCX = (() => {
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); num = !num; inp.value = ''; liga(); b.textContent = num ? 'Usar a senha do administrador' : 'Usar o PIN'; inp.blur(); inp.focus(); });
     alvo.parentNode.insertBefore(b, alvo.nextSibling);
   }
-  // pergunta o PIN numa janela própria (a do navegador abre o teclado de letras); devolve '' quando cancela
-  window.cvhPedirPin = function (texto) {
+  // pergunta o PIN numa janela própria (a do navegador abre o teclado de letras); devolve '' quando cancela.
+  // espera (opcional): função chamada a cada 4 s; quando devolve algo, a janela fecha com isso
+  window.cvhPedirPin = function (texto, espera) {
     return new Promise(function (ok) {
       var o = document.createElement('div'); o.className = 'cvh-pin'; o.style.cssText = 'position:fixed;inset:0;z-index:9600;background:rgba(40,15,39,.55);display:flex;align-items:center;justify-content:center;padding:18px';
       o.innerHTML = '<div style="background:#fff;border-radius:16px;padding:18px;width:100%;max-width:380px;box-sizing:border-box;color:#3A2239"><p style="margin:0 0 12px;line-height:1.45;font-size:15px"></p><label style="display:block;margin:0 0 6px;font-size:14px">PIN do administrador</label><input type="password" data-pin="senha" autocomplete="off" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #BFB6AD;border-radius:10px;font:inherit;font-size:16px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px"><button type="button" data-p="0" style="padding:12px 6px;border:1px solid #BFB6AD;border-radius:12px;background:#F3F0EC;color:#7E287F;font:inherit;font-weight:700">Cancelar</button><button type="button" data-p="1" style="padding:12px 6px;border:0;border-radius:12px;background:#7E287F;color:#fff;font:inherit;font-weight:700">Autorizar</button></div></div>';
       o.querySelector('p').textContent = texto; document.body.appendChild(o); var i = o.querySelector('input');
-      o.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-p]'); if (!b) return; if (b.getAttribute('data-p') === '1' && !i.value) return i.focus(); var v = b.getAttribute('data-p') === '1' ? i.value : ''; o.remove(); ok(v); });
-      setTimeout(function () { i.focus(); }, 50);
+      o.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-p]'); if (!b) return; if (b.getAttribute('data-p') === '1' && !i.value) return i.focus(); var v = b.getAttribute('data-p') === '1' ? i.value : ''; fim(v); });
+      var t = null, fim = function (v) { clearInterval(t); o.remove(); ok(v); };
+      if (espera) t = setInterval(function () { if (!o.isConnected) return clearInterval(t); Promise.resolve().then(espera).then(function (v) { if (v && o.isConnected) fim(v); }).catch(function () {}); }, 4000);
+      else setTimeout(function () { i.focus(); }, 50);
     });
   };
   function varrer(raiz) { var L = (raiz || document).querySelectorAll ? (raiz || document).querySelectorAll('input[type="password"], input.mascara') : []; for (var i = 0; i < L.length; i++) { preparar(L[i]); if (L[i].hasAttribute('data-pin')) pin(L[i]); } }
