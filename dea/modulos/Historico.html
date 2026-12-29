@@ -289,7 +289,7 @@ svg.folha { display: block; width: 100%; height: auto; font-family: "Laudo DEA+"
       <div id="conferir" class="conf-gm" hidden></div>
       <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="drop-dica">
         <b>Arraste os PDFs aqui ou toque para escolher</b>
-        <span id="drop-dica">Laudos do Citopet, IDEXX, Vetex, TECSA, Progen e GenomaVet, laudos e fichas de doação da DEA+, e também um histórico já gerado (PDF A4), para atualizar ou acrescentar exames novos. Os arquivos são lidos no próprio navegador e não saem do seu aparelho.</span>
+        <span id="drop-dica">Laudos do Citopet, IDEXX, Vetex, TECSA, Progen, GenomaVet e Vetinlab, laudos e fichas de doação da DEA+, e também um histórico já gerado (PDF A4), para atualizar ou acrescentar exames novos. Os arquivos são lidos no próprio navegador e não saem do seu aparelho.</span>
       </div>
       <input id="arquivos" type="file" accept="application/pdf,.pdf" multiple hidden>
       <p id="status" class="status" aria-live="polite"></p>
@@ -393,6 +393,7 @@ function tipoLaudo(t) {
   if (/TIPAGEM SANGU[ÍI]NEA/i.test(t) && /(DEA|DAL|Tipo\s+A\b|Tipo\s+B\b)/.test(t)) return "Tipagem";
   if (/Médico Vet\. Sol\.|PAINEL DOADORES|realizado pelo laborat[óo]rio/i.test(t) && /Resultado:/.test(t)) return "CVH";
   if (/GenomaVet/i.test(t) && /RESULTADOS DA AN[ÁA]LISE|ID da Amostra/i.test(t)) return "GenomaVet";
+  if (/MultVet|VETINLAB/i.test(t) && /Resp\. pelo animal|Cl[áa]udia Trevisan/i.test(t)) return "Vetinlab";
   if (/vetex/i.test(t) && /Data de entrada/.test(t)) return "Vetex";
   if (/TECSA/.test(t) && /RESULTADO/.test(t)) return "TECSA";
   if (/Progen/i.test(t) && /Protocolo/.test(t)) return "Progen";
@@ -649,6 +650,30 @@ function citopetExtras(t, ex) {
   }
 }
 
+// Vetinlab (DEA+; 28/12/2026): hemograma e bioquímica; no lugar do nome vem o número da doação ("177.620-7")
+function lerVetinlab(t) {
+  const ex = { lab: "Vetinlab", equip: "Vetinlab", valores: {}, pct: {}, refs: {}, refsPct: {}, nomes: {}, unidades: {}, avisos: [], quali: [] };
+  const c = (re) => { const m = t.match(re); return m ? m[1].trim() : ""; }, F = "(?=\\s{2,}|\\s+(?:Sexo|Idade|Raça|CRMV):?|\\n|$)", cp = (r) => c(new RegExp(r + ":\\s*(.*?)" + F));
+  let nome = cp("Paciente"); const cod = nome.match(/^((?:\d{1,3}\.)?\d{2,6}-\d)(?!\d)\s*(.*)$/);
+  if (cod) { ex.codigoDoacao = cod[1].replace(/\./g, ""); nome = cod[2] || ex.codigoDoacao; }
+  const resp = cp("Resp\\. pelo animal"), sexo = cp("Sexo");
+  ex.cab = { nome: titulo1(nome), especie: capit(cp("Espécie")), raca: racaTxt(cp("Raça")), sexo: /^indet|^n[ãa]o/i.test(sexo) ? "" : capit(sexo), idade: cp("Idade"), responsavel: /^(DEA|DEA+)\b/i.test(resp) ? "" : resp, vet: c(/Veterin[áa]ri[oa](?:\(a\))?:\s*(.+?)\s+CRMV/i), registro: "", chip: "" };
+  ex.numero = c(/Laudo:\s*\S*?(\d{3,}-\d+)/); ex.hora = "";
+  ex.data = c(/Data da coleta:\s*(\d\d\/\d\d\/\d{4})/i); if (!ex.data) { ex.data = c(/Data de entrada:\s*(\d\d\/\d\d\/\d{4})/i); ex.semData = true; ex.avisos.push("Laudo sem data de coleta. Confirme a data."); }
+  const N = "(\\d[\\d.,]*)", R = "\\(\\s*" + N + "(?:\\s*-\\s*" + N + ")?\\s*\\)", nb = (x) => (/,/.test(x) ? parseFloat(x.replace(/\./g, "").replace(",", ".")) : /^\d{1,3}(\.\d{3})+$/.test(x) ? parseFloat(x.replace(/\./g, "")) : parseFloat(x));
+  const val = (k, rot, div) => { const m = t.match(new RegExp("(?:^|\\n)\\s*(?:" + rot + "):?\\s+([<>]?)\\s*" + N + "[^\\n(]*?" + R, "i")); if (!m) return; const d = div || 1; ex.valores[k] = { v: nb(m[2]) / d, op: m[1], ast: false, txt: m[2] }; ex.refs[k] = [nb(m[3]) / d, nb(m[4] || m[3]) / d]; };
+  val("hem", "Hem[áa]cias"); val("hb", "Hemoglobina"); val("ht", "HT|Hemat[óo]crito"); val("leuc", "Leuc[óo]citos"); val("plaq", "Plaquetas", 1000); val("ppt", "PPT");
+  for (const [k, rot] of [["seg", "Neutr[óo]filos segmentados"], ["bast", "Neutr[óo]filos bastonetes"], ["linf", "Linf[óo]citos"], ["mono", "Mon[óo]citos"], ["eos", "Eosin[óo]filos"], ["baso", "Bas[óo]filos"]]) {
+    const m = t.match(new RegExp("(?:^|\\n)\\s*" + rot + ":?\\s+" + N + "\\s*%\\s*" + N + "\\s*\\/[^\\n(]*" + R + "\\s*" + R, "i")); if (!m) continue;
+    ex.pct[k] = nb(m[1]); ex.valores[k] = { v: nb(m[2]), op: "", ast: false }; ex.refsPct[k] = [nb(m[3]), nb(m[4] || m[3])]; ex.refs[k] = [nb(m[5]), nb(m[6] || m[5])];
+  }
+  val("alt", "ALT[^\\n\\d]*?"); val("fa", "Fosfatase Alcalina"); val("pt", "Prote[íi]nas Totais"); val("alb", "Albumina"); val("glob", "Globulinas?"); val("ag", "Rela[çc][ãa]o A\\/G"); val("creat", "Creatinina");
+  for (const [k, rot, n, un] of [["q_ureia", "Ur[ée]ia", "Ureia", "mg/dL"], ["q_glicose", "Glicose", "Glicose", "mg/dL"], ["q_ggt", "(?:GGT|Gama)[^\\n\\d]*?", "GGT", "U/L"], ["q_colesterol", "Colesterol[^\\n\\d]*?", "Colesterol", "mg/dL"], ["q_triglicerides", "Triglic[^\\n\\d]*?", "Triglicerídeos", "mg/dL"]]) { val(k, rot); if (ex.valores[k]) { ex.nomes[k] = n; ex.unidades[k] = un; } }
+  const ag = t.match(/Agregados plaquet[áa]rios\s*\(([^)]+)\)/i); if (ag) ex.agregados = ag[1].trim().replace(/^./, (x) => x.toUpperCase()); else if (ex.valores.plaq) ex.agregados = "Não";
+  const pq = t.match(/PESQUISA DE HEMATOZO[ÁA]RIOS\s*\n\s*(?:AMOSTRA\s+)?(NEGATIV[AO]|POSITIV[AO])/i); if (pq) ex.quali.push({ grupo: "Outros exames", alvo: "Hematozoários", titulo: "Pesquisa de hematozoários", res: resultadoQuali(pq[1]), lab: "Vetinlab", metodo: "Microscopia" });
+  ex.chave = "VT" + (ex.numero || ex.data + ex.cab.nome);
+  return ex;
+}
 function lerVetex(t) {
   const ex = { lab: "Vetex", equip: "Vetex", valores: {}, pct: {}, refs: {}, refsPct: {}, avisos: [], quali: [] };
   const c = (re) => { const m = t.match(re); return m ? m[1].trim() : ""; };
@@ -848,6 +873,7 @@ function lerLaudo(texto) {
   if (tipo === "TECSA") return lerTecsa(texto);
   if (tipo === "Progen") return lerProgen(texto);
   if (tipo === "GenomaVet") return lerGenoma(texto);
+  if (tipo === "Vetinlab") return lerVetinlab(texto);
   if (tipo === "IDEXX") return lerIdexx(texto);
   return null;
 }
@@ -2840,7 +2866,7 @@ function processarItens(nome, hash, paginas, exPronto) {
   const txtLaudo = exPronto ? "" : montarLinhas(paginas);
   const ex = exPronto || lerLaudo(txtLaudo);
   if (ex && txtLaudo && !ex.extras) ex.extras = indicesHemat(txtLaudo);
-  if (!ex) { mensagem("erro", `${nome} não foi reconhecido como laudo do Citopet, IDEXX, Vetex, TECSA, Progen, GenomaVet ou da DEA+.`); return null; }
+  if (!ex) { mensagem("erro", `${nome} não foi reconhecido como laudo do Citopet, IDEXX, Vetex, TECSA, Progen, GenomaVet, Vetinlab ou da DEA+.`); return null; }
   const nq = (ex.quali || []).length; ex.quali = ajustarQuali(ex.quali);
   if (nq && !ex.quali.length && !Object.keys(ex.valores).length && !(ex.tipagem && Object.keys(ex.tipagem).length) && !ex.medida) { mensagem("info", `${nome} só tem IgG de Babesia ou de Ehrlichia, que não entra no histórico.`); return null; }
   if (!Object.keys(ex.valores).length && !(ex.quali || []).length && !(ex.tipagem && Object.keys(ex.tipagem).length) && !ex.medida) { mensagem("erro", `${nome} foi aberto, mas não tem resultados que eu reconheça.`); return null; }
@@ -3137,7 +3163,7 @@ function revisarExames() {
   // laudo pedido com o número da doação no lugar do nome (TECSA "493.6", IDEXX "577-0"): é deste animal se a doação é dele
   const numsDoacao = new Set([...((window.CVH_CTX || {}).fichas || []).map((f) => f && f.numero), ...((window.CVH_CTX || {}).doacoesHemo || []), ...estado.exames.filter((e) => /^FD/.test(e.chave || "")).map((e) => e.chave.slice(2))]
     .map((x) => String(x || "").replace(/\D/g, "")).filter((x) => x.length >= 3));
-  const doacaoPropria = (nome) => { const m = String(nome || "").match(/^\s*(\d{2,5})\s*[-.]\s*(\d{1,2})(?!\d)/); return !!m && numsDoacao.has(m[1] + m[2]); };
+  const doacaoPropria = (nome) => { const m = String(nome || "").match(/^\s*(\d{2,6})\s*[-.]\s*(\d{1,2})(?!\d)/); return !!m && numsDoacao.has(m[1] + m[2]); };
   // grafia parecida (Sweeny x Sweeney): até 2 letras de diferença, só com o mesmo responsável (primeiro nome)
   const distN = (a, b) => { const m = a.length, k = b.length; if (Math.abs(m - k) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= k; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= k; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][k]; };
   const pNome = (s) => norm(s).split(/\s+/)[0] || "";
@@ -3186,11 +3212,11 @@ function juntarLaudos(lista) {
 // ---------- dados para o laudo ----------
 function montarDados() {
   const inc = estado.exames.filter((e) => e.incluir && /^\d\d\/\d\d\/\d{4}$/.test(e.data));
-  const temCit = inc.some((e) => e.lab === "Citopet");
-  const labP = temCit ? "Citopet" : "IDEXX";
+  const temCit = inc.some((e) => e.lab === "Citopet"), temVtl = !temCit && inc.some((e) => e.lab === "Vetinlab");
+  const labP = temCit ? "Citopet" : temVtl ? "Vetinlab" : "IDEXX";
   const ord = (a, b) => (ordData(a.data) + a.hora).localeCompare(ordData(b.data) + b.hora);
   const prim = inc.filter((e) => e.lab === labP && Object.keys(e.valores).length).sort(ord);
-  const sec = temCit ? inc.filter((e) => e.lab === "IDEXX" && Object.keys(e.valores).some((k) => estado.idexx[k])).sort(ord) : [];
+  const sec = temCit || temVtl ? inc.filter((e) => e.lab === "IDEXX" && Object.keys(e.valores).some((k) => estado.idexx[k])).sort(ord) : [];
   const medidas = estado.cvh.map((m) => ({ ...m, data: normalizarData(m.data), aspecto: semLevemente(m.aspecto) })).filter((m) => dataValida(m.data) && (m.ht != null || m.hb != null || m.ppt != null || m.cor || m.aspecto || m.hemolise || m.lipemia));
   const colunaDe = new Map();
   const atribuir = (lista) => {
@@ -3246,7 +3272,7 @@ function montarDados() {
     const comRefS = sv.some(Boolean) ? [...sec].reverse().find((e) => e.refs[p.k] && e.valores[p.k]) : null;
     const refSec = comRefS ? comRefS.refs[p.k] : null;
     const nome = p.k === "seg" && labP === "IDEXX" ? "Neutrófilos" : p.nome;
-    const agreg = p.k === "plaq" && labP === "Citopet" ? datas.map((d) => (P[d] && P[d].agregados) || null) : null;
+    const agreg = p.k === "plaq" && labP !== "IDEXX" ? datas.map((d) => (P[d] && P[d].agregados) || null) : null;
     // aspecto do plasma (na proteína plasmática total) e do soro (nas proteínas totais), como o Citopet informa
     let amostraLinha = null, amostraRot = "", notas = [];
     const qual = (fs) => fs.map((f) => f.tipo + (f.grau ? " " + f.grau : "")).join(" · ");
@@ -3290,7 +3316,7 @@ function montarDados() {
     const c = l.cel[e.data];
     l.cel[e.data] = c ? { txt: c.txt === q.res.txt ? c.txt : c.txt + " / " + q.res.txt, pos: c.pos || q.res.pos, det: [c.det, q.det].filter(Boolean).join(" · ") } : { ...q.res, det: q.det || "" };
   }
-  const ORD_L = ["Citopet", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet", "CVH"], porLab = (x, y) => ORD_L.indexOf(x) - ORD_L.indexOf(y);
+  const ORD_L = ["Citopet", "Vetinlab", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet", "CVH"], porLab = (x, y) => ORD_L.indexOf(x) - ORD_L.indexOf(y);
   const labsQ = Object.fromEntries(colsQ.map((d) => [d, [...new Set(qual.filter((e) => e.data === d).map((e) => e.lab))].sort(porLab).join(" e ")]));
   // detalhes que o laboratório informa junto do resultado (densidade óptica, Ct), menos os do LPI, que tem seção própria
   const notasQ = [];
@@ -3310,7 +3336,7 @@ function montarDados() {
     const resQ = qs.length === 1 ? qs[0].res : { txt: qs.length && qs.every((q) => q.res.pos === false) ? "Todos negativos" : qs.map((q) => `${q.alvo} ${q.res.txt.toLowerCase()}`).join(", "), pos: qs.some((q) => q.res.pos) };
     fotos.push({ ...f, data: e.data, lab: e.lab, res: !qs.length && f.resFixo ? f.resFixo : resQ, obs: qs.length === 1 ? qs[0].obs || "" : "" });
   }
-  const ORD_LAB = ["Citopet", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet", "CVH"];
+  const ORD_LAB = ["Citopet", "Vetinlab", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet", "CVH"];
   // tipagem sanguínea: resultado, cruzes de positividade, método e foto do cartão
   const tipagens = [];
   for (const e of [...inc].filter((x) => x.tipagem && Object.keys(x.tipagem).length).sort(ord)) {
@@ -3373,7 +3399,7 @@ function renderLista() {
   }).join("");
   if (ULTIMO.rolar) { ULTIMO.rolar = false; const li = ul.querySelector("li.ultimo"); if (li) setTimeout(() => li.scrollIntoView({ block: "center", behavior: "smooth" }), 80); }
   $("#msgs").innerHTML = estado.msgs.map((m) => `<p class="msg ${m.tipo}">${esc(m.txt)}</p>`).join("");
-  const temIdexx = estado.exames.some((e) => e.lab === "IDEXX" && e.incluir), temCit = estado.exames.some((e) => e.lab === "Citopet" && e.incluir);
+  const temIdexx = estado.exames.some((e) => e.lab === "IDEXX" && e.incluir), temCit = estado.exames.some((e) => (e.lab === "Citopet" || e.lab === "Vetinlab") && e.incluir);
   $("#opc-idexx").hidden = !(temIdexx && temCit);
   const ks = PARAMS.filter((p) => p.k in estado.idexx);
   $("#idexx-params").innerHTML = ks.map((p) => `<label><input type="checkbox" data-k="${p.k}" ${estado.idexx[p.k] ? "checked" : ""}> ${esc(p.nome)}</label>`).join("");
@@ -3769,7 +3795,7 @@ window.cvhTeste = { adicionar(nome, pags) { processarItens(nome, nome, pags); at
 document.addEventListener("DOMContentLoaded", iniciar);
 
 // ===== Reabrir um histórico já gerado =====
-const ROT_LABS = ["Citopet", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet"];
+const ROT_LABS = ["Citopet", "IDEXX", "Vetex", "TECSA", "Progen", "GenomaVet", "Vetinlab"];
 // Os PDFs novos trazem os dados completos anexados (historico-cvh.json). Os antigos são lidos pelo texto das páginas A4.
 
 function estadoParaSalvar() {
@@ -3916,7 +3942,7 @@ async function reconstruirAntigo(doc, nome) {
   const porNome = Object.fromEntries(PARAMS.map((p) => [norm(p.nome), p.k]));
   const cel = {};   // cel[lab|data][k] = valor
   const linhaRef = { labs: new Set() }, refs = {}, refsSec = {}, extras = {}, agreg = {}, obsAm = {}, cvhVal = {}, cvhObs = {}, notasAm = {};
-  const ESPECIAIS = /^(IDEXX|Citopet|HemoCX|Hemochromax|CVH|Agregados|Obs\. Citopet|Obs\. CVH|Plasma|Plasma CVH|Soro|%)$/;
+  const ESPECIAIS = /^(IDEXX|Citopet|Vetinlab|HemoCX|Hemochromax|CVH|Agregados|Obs\. Citopet|Obs\. CVH|Plasma|Plasma CVH|Soro|%)$/;
   let temCitopet = /Citopet/.test(labsCapa);
   for (const p of pags.filter((x) => ["H", "B", "C"].includes(x.secao))) {
     const tits = p.itens.filter((i) => i.t >= 12.4 && i.t <= 13.6 && i.x > 74 && i.x < 86).sort((a, b) => a.y - b.y);
@@ -3968,7 +3994,7 @@ async function reconstruirAntigo(doc, nome) {
       });
     });
   }
-  const labP = temCitopet || linhaRef.labs.has("Citopet") ? "Citopet" : "IDEXX";
+  const labP = temCitopet || linhaRef.labs.has("Citopet") ? "Citopet" : /Vetinlab/.test(labsCapa) || linhaRef.labs.has("Vetinlab") ? "Vetinlab" : "IDEXX";
 
   // ---- exames: um por laboratório e data ----
   const exame = (lab, dataCol) => {
@@ -4427,7 +4453,7 @@ async function lerHistorico(doc, nome) {
       if (n) mensagem("info", n > 1 ? `${n} laudos de tipagem do painel entraram no histórico.` : "1 laudo de tipagem do painel entrou no histórico.");
       revisarExames(); aplicarCadastro(); atualizar();
     }
-    // laudos da IDEXX e da TECSA salvos na seção Laudos de exames: o PDF original entra sozinho, sem repetir o que já está no histórico
+    // laudos salvos na seção Laudos de exames: o PDF original entra sozinho, sem repetir o que já está no histórico
     if ((ctx.laudosOrigem || []).length) {
       for (let i = 0; i < 40 && !window.pdfjsLib; i++) await new Promise((ok) => setTimeout(ok, 200));   // espera o leitor de PDF carregar
       const antes = estado.exames.length; AUTO = true;
@@ -4436,7 +4462,7 @@ async function lerHistorico(doc, nome) {
       }
       AUTO = false;
       const n = estado.exames.length - antes;
-      if (n) mensagem("info", n > 1 ? `${n} laudos da IDEXX e da TECSA salvos no painel entraram no histórico.` : "1 laudo da IDEXX ou da TECSA salvo no painel entrou no histórico.");
+      if (n) mensagem("info", n > 1 ? `${n} laudos salvos no painel entraram no histórico.` : "1 laudo salvo no painel entrou no histórico.");
       revisarExames(); aplicarCadastro(); atualizar();
     }
     // o que tinha sido acrescentado e não foi salvo volta para a lista
