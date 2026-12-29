@@ -1952,11 +1952,13 @@ function lerTecsa(paginas) {
   // junta as linhas em parágrafos: ". " abre um parágrafo novo, as outras continuam o anterior
   const paragrafos = (ls) => { const out = []; ls.forEach((s) => { if (/^_{5,}/.test(s) || /^-{5,}/.test(s)) return; if (/^\.\s/.test(s) || !out.length) out.push(s.replace(/^\.\s*/, "")); else out[out.length - 1] += " " + s; });
     return out.map((p) => limpa(p).replace(/(\w)-\s(?=[a-zà-ú])/g, "$1")); };
+  // amostra cadastrada pelo nome do animal: o responsável vem na mesma linha, com um espaço só (29/12/2026)
+  { const m = txt.match(/Nome(?: do Pet)?\s*\.*\s*:[^\n]*?\bTutor\s*\.*\s*:\s*([^\n]*?)(?:\s{2,}|\n|$)/i); if (m) cab.tutor0 = m[1].trim(); }
   // modelo novo da TECSA: "Nome do Pet : 575-4 Tutor: DEA+" na mesma linha; o número de registro é o da doação
   { const m = txt.match(/Nome(?: do Pet)?\s*\.*\s*:\s*(\d{2,5})\s*[-.]\s*(\d{1,2})(?!\d)/i); if (m) cab.registro = m[1] + "-" + m[2]; }
   for (let i = 0; i < paginas.length; i++) {
     const ls = L.filter((l) => l.pg === i).map((l) => l.t.trim()).filter(Boolean); if (!ls.length) continue;
-    if (!cab.nome) { cab.nome = campo(ls, "Nome(?: do Pet)?").replace(/\s*Tutor\s*:.*$/i, "").trim(); cab.especie = campo(ls, "Esp[ée]cie"); cab.raca = campo(ls, "Ra[çc]a"); cab.sexo = campo(ls, "Sexo"); cab.idade = (campo(ls, "Idade").match(/\d+/) || [""])[0]; cab.tutor = campo(ls, "Tutor"); }
+    if (!cab.nome) { cab.nome = campo(ls, "Nome(?: do Pet)?").replace(/\s*Tutor\s*:.*$/i, "").trim(); cab.especie = campo(ls, "Esp[ée]cie"); cab.raca = campo(ls, "Ra[çc]a"); cab.sexo = campo(ls, "Sexo"); cab.idade = (campo(ls, "Idade").match(/\d+/) || [""])[0]; cab.tutor = campo(ls, "Tutor") || cab.tutor0 || ""; }
     const iTr = ls.findIndex((s) => /^-{20,}/.test(s));
     const corpo = ls.slice(iTr + 1).filter((s) => !/^(A interpreta[çc][ãa]o dos exames laboratoriais dever|Liberado Tecnicamente|Belo Horizonte|\d\d\/\d\d\/\d{4}$)/i.test(s));
     const lib = (ls.join("\n").match(/Liberado Tecnicamente:[^\n]*?(\d\d\/\d\d\/\d{4})/) || ls.join("\n").match(/Liberado Tecnicamente:.*\n\s*.*?(\d\d\/\d\d\/\d{4})/) || [])[1] || "";
@@ -2323,7 +2325,7 @@ function caixaOutroPdf() {
 }
 function tituloExame(linhas) {
   const g = new Set(linhas.map((l) => l.grupo)), hemo = ["Eritrograma", "Leucograma", "Plaquetograma"].some((x) => g.has(x)), bio = ["Bioquímica", "Eletrólitos", "Endocrinologia"].some((x) => g.has(x));
-  return hemo && bio ? "Hemograma e bioquímica" : hemo ? "Hemograma" : bio ? "Bioquímica sérica" : "Resultado de exame";
+  return hemo && bio ? "Hemograma e bioquímica" : hemo ? "Hemograma" : bio ? "Bioquímica sérica" : linhas.length && linhas.length <= 2 && linhas.every((l) => l.texto) ? linhas.map((l) => l.nome).join(" e ") : "Resultado de exame";
 }
 async function lerArquivos(files) {
   const lidos = [];
@@ -2407,6 +2409,13 @@ function aplicarLeitura(lidos) {
   estado.avisos = av; estado.lido = true;
   if (estado.tipo === "citopet") estado.exame.titulo = tituloPadrao();
 }
+// PDF com o nome do animal no lugar do número da doação: mesmo nome e o responsável (ou o sobrenome dele) igual, só quando é um animal só
+function doadorPeloNome(c) {
+  const nm = normNome(c.nome), t = normNome(c.tutor), sobre = (s) => { const p = normNome(s).split(" "); return p.length > 1 ? p[p.length - 1] : ""; }; if (!nm || !t) return null;
+  const L = ANIMAIS.filter((a) => normNome(a.nome) === nm), resps = (a) => [a.resp].concat(a.respOutros || []).filter(Boolean);
+  const m = L.filter((a) => resps(a).some((r) => normNome(r).split(" ")[0] === t.split(" ")[0])), f = m.length ? m : L.filter((a) => sobre(c.tutor) && resps(a).some((r) => sobre(r) === sobre(c.tutor)));
+  return f.length === 1 ? f[0] : null;
+}
 function aplicarTecsa(r, nomeArq) {
   const t = estado.t, c = r.cab, av = [];
   t.lab = r.lab || "TECSA"; if (r.lab) t.rt = r.rt || ""; else if (!t.rt) t.rt = RT_TECSA;
@@ -2431,7 +2440,9 @@ function aplicarTecsa(r, nomeArq) {
       estado.exame.doacao = doa.numero; if (doa.data) estado.exame.data = doa.data;
     } else { av.push(`Não achei a doação ${cod} no cadastro. Confira o número${CTX.animalId ? "" : " e escolha o animal abaixo"}.`); estado.exame.doacao = cod; estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data."); }
   } else {
+    if (!estado.animalId && c.nome) { const a = doadorPeloNome(c); if (a) usarAnimal(a.id); else av.push(`Não achei ${c.nome}${c.tutor ? ", de " + c.tutor + "," : ""} no cadastro. Escolha o animal abaixo.`); }
     avisoNome(c, an, av);
+    { const cad = (estado.resp || {}).nome || ""; if (estado.animalId && c.tutor && cad && !/^(CVH|CHV|DEA.*)$/i.test(c.tutor) && mesmoNome(c.nome, an.nome) && ![cad].concat(an.respOutros || []).some((x) => respConfere(c.tutor, x))) av.push(`O responsável no PDF é ${c.tutor} e no cadastro é ${cad}. Confira se é o mesmo animal.`); }
     estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data.");
   }
   t.avisos = av; estado.exame.titulo = tituloPadrao();

@@ -2202,7 +2202,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261229215214">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cartão doador"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#7E287F"><link rel="apple-touch-icon" href="carteirinha-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="carteirinha-escuro-192.png?v=2"><link rel="icon" type="image/png" href="carteirinha-192.png?v=2"><link rel="manifest" href="carteirinha.webmanifest?v=20261229224334">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3644,7 +3644,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261229215214';
+  var VERSAO = '20261229224334';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -5383,10 +5383,12 @@ async function atualizarLaudosCvh(bt) {
   finally { if (bt) { bt.disabled = false; bt.textContent = t0; } }
 }
 function examesRecentes(aid) {
+  // o mesmo exame do laboratório (mesmo número) com dois laudos salvos: aparece só o mais novo (Plínio, 29/12/2026: dois Citopet iguais)
+  const vistos = new Set(), unico = r => { const d = r.dados || {}, X = d.exame || {}; if (!X.labNumero) return true; const k = [X.labNome, X.labNumero, d.titulo].join('|'); if (vistos.has(k)) return false; vistos.add(k); return true; };
   // laudos da última coleta: até 20 dias antes do mais recente (IDEXX, TECSA e Citopet da mesma coleta ficam juntos)
   const ultima = L => { const m = L.reduce((a, x) => (x.data > a ? x.data : a), ''), lim = Date.parse(m) - 20 * 864e5; return L.filter(x => x.data === m || Date.parse(x.data) >= lim).slice(0, 8); };
   if (E.d && Array.isArray(E.d.exames)) return ultima(E.d.exames.filter(x => x.animalId === aid));
-  return ultima(((E.d && E.d.registros) || []).filter(r => r.tipo === 'laudo' && r.animalId === aid && r.excluido !== '1' && !((r.dados || {}).envio && r.dados.envio.carteira === false)).sort((a, b) => (b.data + (b.assinadoEm || '')).localeCompare(a.data + (a.assinadoEm || '')))
+  return ultima(((E.d && E.d.registros) || []).filter(r => r.tipo === 'laudo' && r.animalId === aid && r.excluido !== '1' && !((r.dados || {}).envio && r.dados.envio.carteira === false)).sort((a, b) => (b.data + (b.assinadoEm || '')).localeCompare(a.data + (a.assinadoEm || ''))).filter(unico)
     .map(r => { const d = r.dados || {}, t = d.tipoLaudo || '', X = d.exame || {}; return { data: r.data, titulo: d.titulo || 'Exame', lab: t === 'tecsa' ? (d.detalhe || {}).lab || 'TECSA' : t === 'idexx' ? (/citopet/i.test(X.labNome || '') ? 'Citopet' : /vetinlab/i.test(X.labNome || '') ? 'Vetinlab' : 'IDEXX') : t ? 'CVH' : '', a4: d.a4 && d.a4.url || '', cel: d.cel && d.cel.url || '' }; }).filter(x => x.a4 || x.cel));
 }
 function abrirExameResp(x) {
@@ -16801,6 +16803,8 @@ function laudoJaFeito(x, an) {
     // teste de FIV e FeLV da coleta: só um laudo de FIV e FeLV da mesma doação (ou de até 3 dias) resolve
     if (x.origem === 'cvh') return D.tipoLaudo === 'fiv' && ((x.codigo && String(X.doacao || '').replace(/\s/g, '') === x.codigo) || perto(X.data || r.data, 3));
     if (x.origem === 'genoma') { const n = numLab(x); return labPcr(D) === 'genoma' && (((D.detalhe || {}).protocolo && D.detalhe.protocolo === x.numero) || (!!n && soDig(X.doacao) === n)); }
+    // com o número do laboratório no laudo e no PDF, só o mesmo número resolve: a doação pode ter mais de um exame (Plínio, 29/12/2026: a Pesquisa de Leishmania saiu da fila por causa do hemograma da mesma doação)
+    { const nl = x.origem === 'citopet' && D.tipoLaudo === 'idexx' && X.labNome === 'Citopet' ? X.labNumero : x.origem === 'tecsa' && labPcr(D) === 'tecsa' ? (D.detalhe || {}).protocolo : ''; if (nl && x.numero) return String(nl).indexOf(x.numero) >= 0; }
     if (x.codigo && String(X.doacao || '').replace(/\s/g, '') === x.codigo && ((x.origem === 'tecsa' && labPcr(D) === 'tecsa') || (x.origem !== 'tecsa' && D.tipoLaudo === 'idexx' && (x.origem === 'citopet' ? X.labNome === 'Citopet' : x.origem === 'vetinlab' ? X.labNome === 'Vetinlab' : !X.labNome)))) return true;
     if (x.origem === 'tecsa') return labPcr(D) === 'tecsa' && ((x.codigo && String(X.doacao || '').replace(/\s/g, '') === x.codigo) || perto(r.data, 3));
     // Citopet: com o número do exame no laudo, só o mesmo número resolve; a doação diferente também não (Plínio, 10/12/2026: o exame da coleta do Otto sumiu porque o laudo da triagem era da véspera)
@@ -16827,7 +16831,9 @@ function animalDoLab(x) {
   const nome = semAc(String(x.animal || '').replace(/\(.*?\)/g, '').replace(/\d{2,5}\s*[-.]\s*\d{1,2}/, '').trim()); if (!nome) return null;
   const c = (E.d.animais || []).filter(a => nomesDe(a).includes(nome)), rp = semAc(x.responsavel || '');
   const mesmoResp = a => rp && nomesRespDe(a).some(r => semAc(r).split(' ')[0] === rp.split(' ')[0]);
-  const achado = (rp && c.find(mesmoResp)) || (c.length === 1 ? c[0] : null); if (achado) return achado;
+  // a família do responsável (a esposa, por exemplo): mesmo nome do animal e mesmo sobrenome, só quando é um animal só (Plínio, 29/12/2026)
+  const sobre = s => { const p = semAc(s).trim().split(/\s+/); return p.length > 1 ? p[p.length - 1] : ''; }, familia = rp && sobre(rp) ? c.filter(a => nomesRespDe(a).some(r => sobre(r) === sobre(rp))) : [];
+  const achado = (rp && c.find(mesmoResp)) || (familia.length === 1 ? familia[0] : null) || (c.length === 1 && !(x.origem === 'tecsa' && rp) ? c[0] : null); if (achado) return achado;
   // grafia parecida (uma letra a mais ou a menos) só com o mesmo responsável
   const dist = (a, b) => { const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; };
   const par = (E.d.animais || []).filter(a => mesmoResp(a) && nomesDe(a).some(n => dist(n, nome) <= 2)); return par.length === 1 ? par[0] : null;
