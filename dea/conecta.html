@@ -2203,7 +2203,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261229012318">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261229124716">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3645,7 +3645,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261229012318';
+  var VERSAO = '20261229124716';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (Plínio, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -14122,6 +14122,22 @@ function fxOrcForm() {
     (fxCir() && window.CVH_MARCA !== 'DEA+' ? '<label class="rot">Cirurgia programada. Fazer a reserva da câmara refrigerada?</label><div class="fx-bts"><button class="btn ' + (o.camara === true ? '' : 'sec2') + '" data-acao="fx-camara" data-v="1">Sim, reservar a câmara</button><button class="btn ' + (o.camara === false ? '' : 'sec2') + '" data-acao="fx-camara" data-v="0">Não</button></div>' + (o.camara ? '<label class="rot">Data e hora da cirurgia, se já souber</label><input type="datetime-local" id="fxCir" value="' + esc(o.cir || '') + '"><div id="fxCirPrev"></div><p class="nota">O orçamento leva o aluguel da câmara e o transporte da Fiorino (levar e buscar). Com a data, a câmara já fica pré-reservada (entrega 2 horas antes da cirurgia, quando o horário da DEA+ permite, e busca 24 horas depois). Sem a data, a reserva é feita no atendimento, quando a cirurgia for marcada.</p>' : '') : '') +
     '<button class="btn" data-acao="fx-orc-gerar" style="margin-top:10px">Gerar e ver o orçamento</button><p class="nota">Nada é enviado: o orçamento abre para você conferir e só vai para o responsável quando você tocar em WhatsApp ou copiar a mensagem.</p><div id="fxOrcRes"></div></section>';
 }
+// clínica escolhida com o valor calculado já vai para o link (Márcia, 29/12/2026: a tela mostrava o valor e o link era enviado ainda pedindo para calcular,
+// porque faltava tocar em "Enviar o valor ao link"). Não mexe no orçamento aceito, no transporte tirado, no valor digitado pela equipe nem na clínica
+// que só parece com a que o link informou (aí a pessoa toca na clínica certa).
+async function fxTaxaSozinha(orcId, R, OD) {
+  const c = R.clinica, T = R.orcamento.transporte || {}, toque = !!c && E.fxTxToque === c.id; E.fxTxToque = '';
+  if (!c || !(R.sugerido > 0) || !OD || OD.aceito || OD.pago || T.manual || !(R.semLink || toque)) return false;
+  if ((OD.itens || []).some(x => x.k === 'transporte' && x.removido) || !(OD.itens || []).some(x => x.k === 'transporte')) return false;
+  if (R.salvo && !(toque && T.clinicaId && T.clinicaId !== c.id)) return false;
+  try { await api('fxTaxaDefinir', E.sessao, orcId, { trajetos: E.fxTxTraj, clinicaId: c.id, valor: String(R.sugerido), camara: R.camara && R.camara.zerado ? '0' : '', nova: E.fxTaxaNova === c.id }); toast('O link já está com o transporte.', 4000); return true; } catch (e) { toast(e.message, 6000); return false; }
+}
+// só a ida ou ida e volta e o valor mudado na tela também gravam na hora
+async function fxTaxaGravar() {
+  const R = E.fxTaxaR || {}, OD = E.fxTaxaOD || {}, F = E.fxTaxa || {}, v = $('#fxTxV'); if (!v || !F.orc || !F.cli || OD.aceito || OD.pago || !(+String(v.value).replace(',', '.') > 0)) return;
+  try { await api('fxTaxaDefinir', E.sessao, F.orc, { trajetos: E.fxTxTraj, clinicaId: F.cli, valor: v.value, camara: ($('#fxTxCam') || {}).value || '', nova: E.fxTaxaNova === F.cli }); R.salvo = +String(v.value).replace(',', '.'); toast('O link já está com o transporte.', 3000); } catch (e) { toast(e.message, 6000); }
+}
+document.addEventListener('change', ev => { const t = ev.target; if (t && ['fxTxV', 'fxTxCam', 'fxTxKm'].includes(t.id)) fxTaxaGravar(); });
 // taxa de transporte pedida pelo link do orçamento: a equipe confirma a clínica no cadastro e envia o valor (estimativa do Uber + 25%)
 async function telaFxTaxa(orcId, cliId, trocar) {
   if (E.fxTxParaOrc !== orcId) { E.fxTxPara = ""; E.fxTxParaOrc = orcId; }
@@ -14131,6 +14147,7 @@ async function telaFxTaxa(orcId, cliId, trocar) {
   // só a ida ou ida e volta (Plínio, 12/12/2026): sem a escolha salva, dois trajetos quando o orçamento tem testes
   if (E.fxTxTrajOrc !== E.fxTaxa.orc) { E.fxTxTrajOrc = E.fxTaxa.orc; E.fxTxTraj = R.trajetos || (R.comTestes ? 2 : 1); }
   E.fxTaxaR = R; E.fxTaxaOD = OD; if (R.clinica && !E.fxTaxa.cli) E.fxTaxa.cli = R.clinica.id;
+  if (await fxTaxaSozinha(orcId, R, OD)) return telaFxTaxa(orcId, R.clinica.id);
   const listaCli = !R.clinica || !!E.fxTaxa.trocar; const T = R.orcamento.transporte || {}, c = R.clinica, MOD = { endereco: 'Endereço informado', maps: 'Link do Google Maps informado', nome: 'Só o nome e a cidade' };
   if (!cliId && R.candidatos.length === 1 && T.modo !== 'nome') return telaFxTaxa(orcId, R.candidatos[0].id);
   // a equipe calcula antes, pela clínica que já conhece: busca no cadastro; no link, o responsável confirma a clínica
@@ -20442,7 +20459,7 @@ const ACOES = {
   'fx-req-novo': async b => { if (!confirm('Gerar um link novo para a requisição? O link enviado antes deixa de abrir.')) return; b.disabled = true; try { await api('fxAtRequisicao', E.sessao, E.fxAt, true); await telaFx(E.fxAt); toast('Link novo gerado. Copie a mensagem ou mande pelo WhatsApp.', 6000); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fx-req': async b => { b.disabled = true; try { await api('fxAtRequisicao', E.sessao, E.fxAt); telaFx(E.fxAt); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
   'fx-taxa': b => telaFxTaxa(b.dataset.id),
-  'fx-taxa-cli': b => { E.fxTxRolar = true; telaFxTaxa(E.fxTaxa.orc, b.dataset.v); },
+  'fx-taxa-cli': b => { E.fxTxRolar = true; E.fxTxToque = b.dataset.v; if (E.fxTaxa) E.fxTaxa.busca = ''; telaFxTaxa(E.fxTaxa.orc, b.dataset.v); },
   'fx-taxa-trocar': () => { E.fxTxRolar = true; telaFxTaxa(E.fxTaxa.orc, E.fxTaxa.cli, true); },
   'fx-taxa-comp': async b => { const T = E.fxTaxaR.orcamento.transporte || {}; const c = await novaClinica('', b.dataset.v, { maps: T.maps || '', endereco: T.endereco || '', semVet: true }).catch(e => { toast(e.message, 6000); return null; }); telaFxTaxa(E.fxTaxa.orc, b.dataset.v); },
   'fx-taxa-buscar': () => { E.fxTaxa.busca = ($('#fxTxBusca') || {}).value || ''; E.fxTxRolar = true; telaFxTaxa(E.fxTaxa.orc, '', true); },
@@ -20452,10 +20469,10 @@ const ACOES = {
     try { await api('fxOrcEditar', E.sessao, X.id, { itens: fxEdItensEnvio(X), desconto: X.desc || '0', obs: X.obs || '', tipagemPrevia: fxTipPrevEnvio(X) }); } catch (e) { b.disabled = false; return toast(e.message, 7000); }
     // abre a taxa já na parte da clínica, não no alto do orçamento
     if (X.ov) X.ov.remove(); E.fxEd = null; E.fxTaxa = null; E.fxTxRolar = true; telaFxTaxa(X.id); },
-  'fx-taxa-nova': async b => { const T = E.fxTaxaR.orcamento.transporte || {}; const c = await novaClinica(T.clinica || (E.fxTaxaR.semLink ? E.fxTaxa.busca || E.fxTaxaR.busca || '' : ''), '', { endereco: T.endereco || '', maps: T.maps || '', bairro: T.cidade || '', semVet: true, vets: E.fxTaxaR.orcamento.vet && E.fxTaxaR.orcamento.vet.nome ? [Object.assign({ telefone: '' }, E.fxTaxaR.orcamento.vet)] : [] }).catch(e => { toast(e.message, 6000); return null; }); if (c) E.fxTaxaNova = c.id; E.fxTxRolar = true; telaFxTaxa(E.fxTaxa.orc, c ? c.id : E.fxTaxa.cli); },
+  'fx-taxa-nova': async b => { const T = E.fxTaxaR.orcamento.transporte || {}; const c = await novaClinica(T.clinica || (E.fxTaxaR.semLink ? E.fxTaxa.busca || E.fxTaxaR.busca || '' : ''), '', { endereco: T.endereco || '', maps: T.maps || '', bairro: T.cidade || '', semVet: true, vets: E.fxTaxaR.orcamento.vet && E.fxTaxaR.orcamento.vet.nome ? [Object.assign({ telefone: '' }, E.fxTaxaR.orcamento.vet)] : [] }).catch(e => { toast(e.message, 6000); return null; }); if (c) E.fxTaxaNova = E.fxTxToque = c.id; E.fxTxRolar = true; telaFxTaxa(E.fxTaxa.orc, c ? c.id : E.fxTaxa.cli); },
   'fx-taxa-tarifa': async b => { const n = id => +String($(id).value || '').replace(',', '.') || 0; if (!(n('#fxTrB') || n('#fxTrK'))) return toast('Preencha a tarifa base e o valor por km.');
     b.disabled = true; try { const C = E.fxTaxaR.cfg; await api('finConfigSalvar', E.sessao, Object.assign({}, C, { uber: Object.assign({}, C.uber, { base: n('#fxTrB'), km: n('#fxTrK') }) })); toast('Tarifa guardada no Financeiro.'); telaFxTaxa(E.fxTaxa.orc, E.fxTaxa.cli); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
-  'fx-tx-traj': b => { E.fxTxTraj = +b.dataset.v === 1 ? 1 : 2; const bx = $('#fxTxTraj'); if (bx) bx.innerHTML = fxTxTrajBts(); const so = $('#fxTxSoma'); if (so) so.innerHTML = fxTaxaSoma(($('#fxTxV') || {}).value); fxTaxaTotPinta(); },
+  'fx-tx-traj': b => { E.fxTxTraj = +b.dataset.v === 1 ? 1 : 2; const bx = $('#fxTxTraj'); if (bx) bx.innerHTML = fxTxTrajBts(); const so = $('#fxTxSoma'); if (so) so.innerHTML = fxTaxaSoma(($('#fxTxV') || {}).value); fxTaxaTotPinta(); fxTaxaGravar(); },
   'fx-taxa-enviar': async b => { { const lk = ($('#fxTxLink') || {}).value || '', mv = lk.match(/R\$\s*([\d.]+,\d{2})/), t = fxTaxaTotal(); if (lk.trim() && !/https:\/\//.test(lk)) return toast('Cole a mensagem ou o link de pagamento da Stone.', 5000); if (/uber\.com/i.test(lk)) return toast('Esse é o link do Uber. Aqui vai o link de pagamento da Stone.', 6000); if (lk.trim() && !/stone\.com\.br/i.test(lk) && !confirm('Esse link não é da Stone. Anexar como link de pagamento mesmo assim?')) return; if (mv && t && Math.abs(+mv[1].replace(/\./g, '').replace(',', '.') - t) > 0.009 && !confirm('O link da Stone é de R$ ' + mv[1] + ', mas o total com o transporte é ' + finR(t) + '. Enviar mesmo assim?')) return; } b.disabled = true; try { await api('fxTaxaDefinir', E.sessao, E.fxTaxa.orc, { trajetos: E.fxTxTraj, clinicaId: E.fxTaxa.cli, valor: $('#fxTxV').value, camara: ($('#fxTxCam') || {}).value || '', linkBanco: ($('#fxTxLink') || {}).value || '', linkBancoValor: fxTaxaTotal(), nova: E.fxTaxaNova === E.fxTaxa.cli }); toast('Valor enviado. O link já mostra o transporte.', 5000); await telaFxTaxa(E.fxTaxa.orc, E.fxTaxa.cli); const mb = $('#fxTxMsgBox'); if (mb) mb.scrollIntoView({ block: 'center' }); } catch (e) { toast(e.message, 6000); b.disabled = false; } },
   // laudo guardado antes (em qualquer celular) para este paciente: pergunta se continua de onde parou ou começa um novo
   'fx-ex-papel': b => fxExSalvar(X => { const t = X.tip[+b.dataset.i]; if (!t) return; t.papel = b.dataset.v; if (t.papel === 'receptor') X.tip.forEach((o, i) => { if (i !== +b.dataset.i && o.papel === 'receptor') o.papel = 'doador'; }); }),
