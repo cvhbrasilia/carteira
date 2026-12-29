@@ -1844,6 +1844,51 @@ function lerCitopetLaudo(paginas) {
       labRt: rtm ? rtm[1].trim() + ", " + rtm[2].replace(/\s+/g, " ").replace(/CRMV\s*-?\s*/i, "CRMV-") : "Ana Carolina de Q. Machado, CRMV-DF 4332" } };
 }
 
+// ---------- leitura do PDF do Vetinlab (hemograma e bioquímica da DEA+; 28/12/2026) ----------
+// no lugar do nome vem o número da doação ("177.620-7"); cada linha tem o resultado (no leucograma, o percentual e o absoluto) e a referência entre parênteses
+const VTL_MAPA = [["^Hem[áa]cias$", "Hemácias", "Eritrograma", "×10⁶/µL", 1], ["^HT$", "Hematócrito", "Eritrograma", "%", 1], ["^PPT$", "Proteína plasmática total", "Eritrograma", "g/dL", 1], ["^Hem[áa]cias nucleadas", "Hemácias nucleadas", "Eritrograma", "%", 1],
+  ["^Rela[çc][ãa]o A", "Relação albumina/globulina", "Bioquímica", "", 1]].map(([re, nome, grupo, un, f]) => ({ re: new RegExp(re, "i"), nome, grupo, un, f }));
+const LAB_EXT = window.CVH_MARCA === "DEA+" ? "Vetinlab" : "Citopet";
+const ehVetinlab = (t) => /MultVet|VETINLAB/i.test(t) && /Resp\. pelo animal|Cl[áa]udia Trevisan/i.test(t);
+function lerVetinlabLaudo(paginas) {
+  const L = linhasPdf(paginas), t = L.map((l) => l.t).join("\n");
+  const cp = (rot) => { const m = t.match(new RegExp("(?:^|\\s)" + rot + ":\\s*(.*?)(?=\\s{2,}|\\s+(?:Sexo|Idade|Ra[çc]a|Data de entrada|CRMV):|\\n|$)", "im")); return m ? m[1].trim() : ""; };
+  const pac = cp("Paciente"), cod0 = (pac.match(/^((?:\d{1,3}\.)?\d{2,6}\s*-\s*\d)(?!\d)/) || [])[1] || "", resp = cp("Resp\\. pelo animal"), sexo = cp("Sexo"), vet = t.match(/Veterin[áa]ri[oa](?:\(a\))?:\s*(.+?)\s+CRMV:?\s*(?:-?\s*([A-Z]{2}))?\s*:?\s*(\d+)/i) || [];
+  const cab = { responsavel: /^DEA\b/i.test(resp) ? "" : resp, chip: "", nome: pac.replace(cod0, "").trim(), codigo: cod0.replace(/[\s.]/g, ""), especie: cp("Esp[ée]cie"), raca: cp("Ra[çc]a"), sexo: /^indet|^n[ãa]o/i.test(sexo) ? "" : sexo, peso: "", idade: cp("Idade"),
+    doutor: (vet[1] || "").trim(), crmv: vet[3] ? "CRMV-" + (vet[2] || "BA").toUpperCase() + " " + vet[3] : "", clinica: /^DEA\b/i.test(cp("Cl[íi]nica")) ? "" : cp("Cl[íi]nica") };
+  if (!cab.nome && cab.codigo) cab.nome = cab.codigo;
+  const linhas = [], notas = [], N = "\\d[\\d.,]*", rxL = new RegExp("^([A-Za-zÀ-ÿ/ ()]+?)\\s*:?\\s+([<>]?)\\s*(" + N + ")\\s*(%?)\\s*(?:(" + N + ")(?=\\s*/))?(.*)$");
+  let sec = "", dentro = false, obs = false, hemat = false, pesq = "";
+  const nota = (s) => { if (notas.length && /^[a-zà-ÿ]/.test(s)) notas[notas.length - 1] += " " + s; else notas.push(s); };
+  // rótulo e valor em alturas um pouco diferentes no PDF ("CHCM:" numa linha e "29,0 g/dL (32,0 - 36,0)" na outra) voltam a ser uma linha só
+  const so = (x) => /^[A-Za-zÀ-ÿ/ ()]+:$/.test(x), val = (x) => /^[<>]?\d[\d.,]*\s.*\(\s*\d/.test(x), LL = L.map((l) => l.t.trim()).filter(Boolean);
+  for (let i = 0; i < LL.length - 1; i++) if ((so(LL[i]) && val(LL[i + 1])) || (val(LL[i]) && so(LL[i + 1]))) LL.splice(i, 2, so(LL[i]) ? LL[i] + "   " + LL[i + 1] : LL[i + 1] + "   " + LL[i]);
+  for (const l of LL) {
+    const s = l.replace(/μ/g, "µ").replace(/m³|mm3/g, (x) => (x === "mm3" ? "mm³" : x)).trim(); if (!s) continue;
+    if (/^(Assinado eletronicamente|Data da conclus|Respons[áa]vel T[ée]cnico|Rua |Registro no CRMV|Este laudo possui|CRMV)/i.test(s)) { dentro = obs = hemat = false; continue; }
+    if (/^ERITROGRAMA/i.test(s)) { sec = "hemo"; dentro = true; obs = hemat = false; continue; }
+    if (/^LEUCOGRAMA/i.test(s)) { sec = "hemo"; dentro = true; obs = hemat = false; continue; }
+    if (/^Exame\s+Resultado/i.test(s)) { sec = "bio"; dentro = true; obs = hemat = false; continue; }
+    if (/^PESQUISA DE HEMATOZO[ÁA]RIOS/i.test(s)) { hemat = true; obs = false; continue; }
+    if (!dentro && !obs && !hemat) continue;
+    if (/^Observa[çc][ãõ][oe]s?:?$/i.test(s)) { obs = true; hemat = false; continue; }
+    if (hemat) { pesq += (pesq ? " " : "") + s; continue; }
+    const m = s.match(rxL), refs = m ? [...m[6].matchAll(new RegExp("\\(\\s*(" + N + ")(?:\\s*(?:-|a)\\s*(" + N + "))?\\s*\\)", "g"))] : [];
+    if (!m || !refs.length || /^Dra?\b/.test(m[1])) { if (/^[A-Za-zÀ-ÿ ]+:/.test(s) && !obs) continue; nota(s); continue; }
+    obs = false;
+    const duplo = m[4] === "%" && m[5] != null, rot = m[1].trim(), mp = VTL_MAPA.concat(AX_MAPA).find((x) => x.re.test(rot)), f = mp ? mp.f : 1, cv = (x) => x == null || !isFinite(x) ? null : Math.round(x * f * 1e6) / 1e6, r = refs[duplo ? refs.length - 1 : 0];
+    const un = (m[4] || (m[6].match(/^\s*([^\s(]+)/) || [])[1] || "").replace(/^UI\//, "U/").replace(/^-$/, ""), k = mp ? mp.nome : rot; if (linhas.some((x) => x.k === k)) continue;
+    linhas.push({ k, nome: k, grupo: mp ? mp.grupo : sec === "bio" ? "Bioquímica" : "Outros", un: mp ? mp.un : un, op: m[2], ast: false, v: cv(nBr(duplo ? m[5] : m[3])), rmin: cv(nBr(r[1])), rmax: cv(nBr(r[2] != null ? r[2] : r[1])), pct: duplo ? nBr(m[3]) : null, flag: "", equip: "Vetinlab" });
+  }
+  if (pesq) { const neg = /negativ|n[ãa]o (?:foram|foi) (?:observad|encontrad)/i.test(pesq); linhas.push({ k: "Pesquisa de hematozoários", nome: "Pesquisa de hematozoários", grupo: "Outros", texto: neg ? "Negativo" : /positiv|presen[çc]a|observad|encontrad/i.test(pesq) ? "Positivo" : "Ver observação", equip: "Vetinlab" });
+    if (!neg) notas.push("Pesquisa de hematozoários: " + pesq); else if (/n[ãa]o descarta/i.test(pesq)) notas.push("Pesquisa de hematozoários negativa não descarta a possibilidade de infecção."); }
+  if (!linhas.length) throw new Error("Não encontrei resultados neste PDF do Vetinlab.");
+  linhas.sort((a, b) => GRUPO_ORD.indexOf(a.grupo) - GRUPO_ORD.indexOf(b.grupo));
+  const dt = (re) => isoDe((t.match(re) || [])[1] || "") || "", rt = t.match(/Dra?\.?\s*(Cl[áa]udia Trevisan)[\s\S]*?CRMV-?([A-Z]{2}):?\s*(\d+)/i) || t.match(/Laborat[óo]rio\s*-\s*Dra?\.?\s*(.+?)\s+CRMV-?([A-Z]{2}):?\s*(\d+)/i);
+  return { cab, secoes: [], linhas, notas, data: dt(/Data da coleta:\s*(\d\d\/\d\d\/\d{4})/i) || dt(/Data de entrada:\s*(\d\d\/\d\d\/\d{4})/i), hora: "", equip: "Vetinlab", graf: [], lab: "vetinlab",
+    labInfo: { labNome: "Vetinlab", labNumero: (t.match(/Laudo:\s*\S*?(\d{3,}-\d+)/i) || [])[1] || "", labLiberado: dt(/Data da conclus[ãa]o do laudo\s*(\d\d\/\d\d\/\d{4})/i), labHora: "", labRt: rt ? rt[1].trim() + ", CRMV-" + rt[2].toUpperCase() + " " + rt[3] : "" } };
+}
+
 // ---------- leitura do PDF dos laboratórios no sistema Yzilab (Animalex e outros) ----------
 // cabeçalho "Paciente / Raça / Idade / Tutor / Clínica / Veterinário"; cada exame tem o título, "Material:", "Valores de referência:",
 // as linhas "Rótulo:   valor   [absoluto]   referência" (ou "Resultado:" quando o exame tem um valor só) e "Liberado em ... por ..."
@@ -2285,7 +2330,7 @@ async function lerArquivos(files) {
     const { doc, pags } = await abrirPdf(f);
     const txt0 = pags.map((p) => p.map((i) => i.str || "").join(" ")).join(" ");
     const cit = /CITOPET|citopet\.com\.br/i.test(txt0) && !/ProCyte|Catalyst|VetLab/i.test(txt0);
-    const r = cit ? lerCitopetLaudo(pags) : !/ProCyte|Catalyst|VetLab|IDEXX/i.test(txt0) && ehYzilab(txt0) ? lerYzilabLaudo(pags) : lerIdexxLaudo(pags); r.nome = f.name; r.imgs = [];
+    const r = cit ? lerCitopetLaudo(pags) : ehVetinlab(txt0) ? lerVetinlabLaudo(pags) : !/ProCyte|Catalyst|VetLab|IDEXX/i.test(txt0) && ehYzilab(txt0) ? lerYzilabLaudo(pags) : lerIdexxLaudo(pags); r.nome = f.name; r.imgs = [];
     for (const g of r.graf || []) { try { const im = await recortarGraficos(doc, g); if (im) r.imgs.push(im); } catch (e) {} }
     lidos.push(r);
   }
@@ -4260,7 +4305,7 @@ function montarForm0() {
   const topo = `<div class="topo-tipo"><button type="button" class="lnk" data-a="trocar-tipo">‹ Outro tipo de laudo</button><b>${esc((extDoador() ? TIPOS.compatExt : TIPOS[estado.tipo]).nome)}</b></div>`;
   if (estado.tipo === "idexx") {
     $("#form").innerHTML = topo +
-      `<div class="cx"><h3>Resultado da IDEXX ou do Citopet</h3><p class="nota">Escolha o PDF que o VetLab Station gera (ProCyte, Catalyst e outros) ou o laudo do Citopet. Hemograma e bioquímica da mesma coleta podem entrar juntos, escolhendo os dois arquivos. No Citopet, o número da doação junto do nome do animal liga o laudo à coleta.</p>
+      `<div class="cx"><h3>Resultado da IDEXX ou do ${LAB_EXT}</h3><p class="nota">Escolha o PDF que o VetLab Station gera (ProCyte, Catalyst e outros) ou o laudo do ${LAB_EXT}. Hemograma e bioquímica da mesma coleta podem entrar juntos, escolhendo os dois arquivos. No ${LAB_EXT}, o número da doação ${LAB_EXT === "Citopet" ? "junto" : "no lugar"} do nome do animal liga o laudo à coleta.</p>
         <button type="button" class="btn" data-a="pdf">${estado.lido ? "Trocar o PDF" : "Escolher o PDF da IDEXX ou do Citopet"}</button><input type="file" id="arq" accept="application/pdf" multiple hidden>
         <p class="st" id="stLer"></p>${estado.lido ? `<p class="nota">Lido: ${esc(estado.arquivos.join(", "))} · ${estado.linhas.length} resultados${estado.exame.doacao ? " · doação " + esc(estado.exame.doacao) : ""}.</p>` : ""}
         ${estado.avisos.map((a) => `<p class="aviso">${esc(a)}${/^Confira o valor/.test(a) ? "" : " Confira se o PDF é mesmo deste animal."}</p>`).join("")}${caixaSugestao()}${caixaOutroPdf()}</div>` +
@@ -4926,6 +4971,8 @@ if (CTX.edicao && CTX.edicao.texto) {
   } catch (e) { avisoAbertura = e.message || String(e); if (CTX.tipo && TIPOS[CTX.tipo]) iniciarTipo(CTX.tipo); }
 } else if (CTX.pedido && CTX.pedido.id) aplicarPedido(CTX.pedido);
 else if (CTX.tipo && TIPOS[CTX.tipo]) iniciarTipo(CTX.tipo);
+// tipagem em reteste (Plínio, 28/12/2026): as fitas a mais já vêm contadas no quadro do kit
+if (+CTX.fitasMais > 0) { const F = estado.kitFitas = estado.kitFitas || {}; ["dea1", "gatoAB"].forEach((k) => { const base = (estado.kitsAntes || {})[k]; F[k] = Math.min(10, Math.max(+F[k] || 1, (base || 1) + +CTX.fitasMais)); }); }
 montarForm(); ligar(); renderPrevia();
 if (CTX.pedido && CTX.pedido.id && !avisoAbertura) avisoAbertura = (CTX.pedido.rotulo || "Laudo do pedido " + CTX.pedido.id + " da " + (CTX.pedido.clinica || "Intensivet")) + ". Paciente, solicitante" + ((CTX.pedido.provas || []).length && estado.tipo === "compat" ? " e bolsas da prova" : "") + " já preenchidos. Confira.";
 if (avisoAbertura) { $("#st").className = "st"; $("#st").textContent = avisoAbertura; }
