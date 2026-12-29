@@ -2205,7 +2205,7 @@ function caixaKit(k) {
   if (K && K.insumos) { const nF = Math.max(1, +((estado.kitFitas || {})[k]) || 1);
     if (!(K.total > 0)) return `<div class="kit fim"><p><b>${esc(KIT_NOME[k])}: sem fitas no Estoque de insumos.</b> Lance a caixa nova em Estoque de insumos para o lote e a validade entrarem aqui.</p></div>`;
     return `<div class="kit${r <= 3 ? " pouco" : ""}"><p>Lote ${esc(K.lote || "sem número")}${K.validade ? ", validade " + esc(K.validade) : ""} (caixa aberta, do Estoque de insumos). ${r === 1 ? "Resta 1 fita" : "Restam " + r + " fitas"} neste lote${K.estoque > r ? ", " + K.estoque + " no estoque" : ""}.</p>` +
-      (estado.kitContado ? '' : `<div class="kit-b"><span>Teve que repetir o teste? Fitas usadas neste laudo:</span><span style="display:inline-flex;align-items:center;gap:10px;flex:none;white-space:nowrap"><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="-1">−</button><b style="min-width:20px;text-align:center">${nF}</b><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="1">+</button></span></div>`) + `</div>`; }
+      (estado.kitContado && !estado.regId ? '' : `<div class="kit-b"><span>Teve que repetir o teste? Fitas usadas neste laudo:</span><span style="display:inline-flex;align-items:center;gap:10px;flex:none;white-space:nowrap"><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="-1">−</button><b style="min-width:20px;text-align:center">${nF}</b><button type="button" class="btn sec mini" data-a="kit-fita" data-k="${k}" data-d="1">+</button></span></div>`) + `</div>`; }
   const form = `<div class="grade g3 kit-f">${campo("Lote", `<input data-kf="lote" value="${esc(aberto && K ? "" : "")}">`)}${campo("Validade", '<input data-kf="validade" placeholder="mm/aaaa">')}${campo("Testes no lote", '<input data-kf="total" inputmode="numeric" value="40">')}</div>
     <div class="kit-b"><button type="button" class="btn mini" data-a="kit-salvar" data-k="${k}">Guardar lote novo</button><button type="button" class="lnk" data-a="kit-cancelar">cancelar</button></div>`;
   if (!K) return `<div class="kit"><p>${esc(KIT_NOME[k])}. Nenhum lote cadastrado ainda.</p>${aberto ? form : `<button type="button" class="lnk" data-a="kit-novo" data-k="${k}">cadastrar o lote em uso</button>`}</div>`;
@@ -2214,6 +2214,7 @@ function caixaKit(k) {
 }
 // conta os testes usados uma vez só por laudo
 // corrigir o laudo não baixa as fitas de novo (22/12/2026): o servidor desconta só a diferença do que este laudo já baixou
+let FITA_VEZ = false;
 async function contarKits() {
   if (estado.kitContado) return; const L = kitsDoLaudo().filter((k) => KITS[k] && !kitAntigo(k)); if (!L.length) return;
   try { KITS = await ponte("kitUsar", L, estado.kitFitas || {}, estado.regId || "", estado.kitsAntes || null); estado.kitContado = true; } catch (e) {}
@@ -4692,7 +4693,11 @@ function ligar() {
     if (a === "usar-doador") { const d = estado.sugestao; if (d) { estado.receptor = false; usarAnimal(d.animalId); estado.exame.doacao = d.numero; estado.sugestao = null; estado.avisos = []; if (estado.t) estado.t.avisos = []; ajustarNota(); kitsNoLaudo(); mudou(true); } }
     if (a === "kit-novo") { estado.kitForm = b.dataset.k; mudou(true); }
     if (a === "kit-cancelar") { estado.kitForm = ""; mudou(true); }
-    if (a === "kit-fita") { const F = estado.kitFitas = estado.kitFitas || {}, k = b.dataset.k; F[k] = Math.max(1, Math.min(10, (+F[k] || 1) + (+b.dataset.d || 0))); mudou(true); }
+    if (a === "kit-fita") { const F = estado.kitFitas = estado.kitFitas || {}, k = b.dataset.k, v0 = Math.max(1, +F[k] || 1); F[k] = Math.max(1, Math.min(10, v0 + (+b.dataset.d || 0)));
+      // laudo já salvo: a diferença vale na hora no estoque, sem precisar salvar de novo (Plínio, 28/12/2026)
+      if (estado.kitContado && estado.regId && F[k] !== v0) { if (FITA_VEZ) { F[k] = v0; return; } FITA_VEZ = true;
+        try { KITS = await ponte("kitUsar", [k], F, estado.regId, { [k]: v0 }); const st = $("#st"); if (st) { st.className = "st ok"; st.textContent = F[k] + (F[k] === 1 ? " fita" : " fitas") + " neste laudo. Estoque atualizado."; } } catch (e) { F[k] = v0; const st = $("#st"); if (st) { st.className = "st erro"; st.textContent = "As fitas não mudaram: " + (e.message || e); } } FITA_VEZ = false; }
+      mudou(true); }
     if (a === "kit-salvar" || a === "kit-mesmo") {
       const k = b.dataset.k, box = b.closest(".kit"), at = KITS[k] || {};
       const o = a === "kit-mesmo" ? { lote: at.lote, validade: at.validade, total: at.total || 40 } : { lote: box.querySelector("[data-kf=lote]").value.trim(), validade: box.querySelector("[data-kf=validade]").value.trim(), total: +box.querySelector("[data-kf=total]").value || 40 };
@@ -4961,6 +4966,8 @@ if (CTX.edicao && CTX.edicao.texto) {
     // laudo com a tipagem e a prova juntas que ficou com o título só da prova: o título passa a dizer as duas
     if (estado.tipo === "compat" && estado.tip && /^prova de compatibilidade$/i.test(String((estado.exame || {}).titulo || "").trim())) estado.exame.titulo = tituloPadrao();
     // correção de laudo salvo (ou tipagem reaberta para a prova): as fitas da versão anterior já saíram do estoque
+    // o que já saiu do estoque para este laudo vem do servidor (as fitas podem ter mudado depois de salvar)
+    if (CTX.edicao.regId && CTX.fitasUsadas) estado.kitFitas = Object.assign({}, estado.kitFitas, CTX.fitasUsadas);
     estado.kitContado = false; estado.kitsAntes = null; try { if (CTX.edicao.regId || CTX.edicao.comProva || CTX.edicao.comTipagem) estado.kitsAntes = Object.fromEntries(kitsDoLaudo().map((k) => [k, Math.max(1, +((estado.kitFitas || {})[k]) || 1)])); } catch (e) {}
     if (CTX.edicao.regId) { estado.regId = CTX.edicao.regId; estado.rascunhoId = ""; const mud = atualizarDoCadastro(); avisoAbertura = "Laudo salvo reaberto para correção." + (mud.length ? " Atualizei pelo cadastro: " + mud.join(", ") + "." : "") + (/"antigo":true/.test(CTX.edicao.texto.slice(0, 60)) ? (estado.tipo === "idexx" ? " Como ele é de antes da correção de laudos, os gráficos da IDEXX precisam ser lidos de novo do PDF original." : " Como ele é de antes da correção de laudos, as fotos precisam ser anexadas de novo.") : "") + " Ao salvar, ele substitui o anterior."; }
     else { estado.rascunhoId = CTX.edicao.id || ""; estado.regId = ""; avisoAbertura = "Laudo em edição reaberto."; }
