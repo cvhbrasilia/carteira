@@ -610,6 +610,8 @@ function cropLigar(d) {
 // Puxar para baixo no alto da tela atualiza o app (busca a versão nova e recarrega), como nos apps do celular.
 (function () {
   if (window.__puxar) return; window.__puxar = 1;
+  // o Chrome do Android tem o próprio "puxar para atualizar", que recarregava em qualquer arrastada: fica só o do painel
+  try { document.documentElement.style.overscrollBehaviorY = 'contain'; if (document.body) document.body.style.overscrollBehaviorY = 'contain'; } catch (_) {}
   // dentro de um módulo (iframe do painel), atualiza o painel inteiro e volta ao mesmo módulo; só nos módulos de consulta,
   // nunca nos de preenchimento (ficha, laudo, receita, termo, cartão de vacina), para não perder o que está sendo digitado
   var W = window;
@@ -617,7 +619,14 @@ function cropLigar(d) {
     try { W = window.top; W.document; } catch (_) { return; }
     if (!/Estoque|Produção|Logística|Câmaras|Clínicas|Controle de qualidade|Requisição/.test(document.title)) return;
   }
-  var y0 = null, x0 = 0, dy = 0, alvo = null, ind = null, LIM = 90;
+  var y0 = null, x0 = 0, dy = 0, alvo = null, ind = null;
+  // administrador, 30/12/2026 (atualizava sem querer ao passar o dedo): só começa no alto da tela, com a tela toda no início, puxando bastante e segurando
+  var SEGURA = 500, pronto = false, rel = null;
+  function altura() { return window.innerHeight || 700; }
+  function lim() { return Math.max(200, Math.min(300, altura() * 0.3)); }
+  function zona() { return Math.max(150, Math.min(210, altura() * 0.24)); }
+  function solta() { clearTimeout(rel); rel = null; pronto = false; }
+  function rolado(el) { for (var e = el; e; e = e.parentElement) if ((e.scrollTop || 0) > 0) return true; return (window.scrollY || 0) > 0; }
   function rolagem(el) {
     for (var e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
       var s = getComputedStyle(e); if (/(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 2) return e;
@@ -643,18 +652,21 @@ function cropLigar(d) {
   }
   function esconder() { if (ind) { ind.style.opacity = '0'; ind.style.transform = 'translate(-50%,-60px)'; } }
   document.addEventListener('touchstart', function (e) {
-    y0 = null; dy = 0; if (e.touches.length !== 1 || bloqueado(e.target)) return;
-    alvo = rolagem(e.target); if ((alvo.scrollTop || 0) > 0 || (window.scrollY || 0) > 0) return;
+    y0 = null; dy = 0; solta(); if (e.touches.length !== 1 || bloqueado(e.target)) return;
+    if (e.touches[0].clientY > zona() || rolado(e.target)) return;
+    alvo = rolagem(e.target);
     y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
-    if (y0 == null) return; if (e.touches.length > 1) { y0 = null; dy = 0; esconder(); return; }   // dois dedos (zoom) nunca atualizam
+    if (y0 == null) return; if (e.touches.length > 1) { y0 = null; dy = 0; solta(); esconder(); return; }   // dois dedos (zoom) nunca atualizam
     var t = e.touches[0]; dy = t.clientY - y0;
-    if (Math.abs(t.clientX - x0) > Math.abs(dy) || (alvo && alvo.scrollTop > 0)) { y0 = null; esconder(); return; }
-    if (dy > 14) mostrar(dy > LIM ? 'Solte para atualizar' : '↓ Puxe para atualizar', Math.min(dy * 0.45, 46)); else esconder();
+    if (Math.abs(t.clientX - x0) > Math.abs(dy) || (alvo && alvo.scrollTop > 0)) { y0 = null; solta(); esconder(); return; }
+    if (dy <= lim()) solta();
+    else if (!rel) rel = setTimeout(function () { if (y0 == null) return; pronto = true; mostrar('Solte para atualizar', 46); }, SEGURA);
+    if (dy > 60) mostrar(pronto ? 'Solte para atualizar' : rel ? 'Continue segurando' : '↓ Puxe para atualizar', Math.min(dy * 0.25, 46)); else esconder();
   }, { passive: true });
   document.addEventListener('touchend', function () {
-    if (y0 == null) return; var ok = dy > LIM; y0 = null;
+    if (y0 == null) return; var ok = pronto && dy > lim(); y0 = null; solta();
     if (!ok) { esconder(); return; }
     mostrar('Atualizando…', 40);
     // guarda onde a pessoa estava, para voltar à mesma tela depois de recarregar
@@ -663,6 +675,7 @@ function cropLigar(d) {
     try { var N = W.navigator; if (N.serviceWorker && N.serviceWorker.getRegistration) N.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {}).then(fim); else fim(); } catch (_) { fim(); }
     setTimeout(fim, 2500);
   }, { passive: true });
+  document.addEventListener('touchcancel', function () { y0 = null; dy = 0; solta(); esconder(); }, { passive: true });
 })();
 
 // Tela fixa (administrador, 10/12/2026: "não deixar que a tela fique móvel"): em todas as telas, nada de zoom com os dedos,
