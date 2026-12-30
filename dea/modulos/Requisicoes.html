@@ -1069,7 +1069,8 @@ async function salvar(impresso) {
   r.id = s.id; r.impressoEm = s.impressoEm; r.impressoPor = s.impressoPor; r.prioridade = s.prioridade || ""; r.animais.forEach((a) => delete a.novo); marcarSujo(false);
   return s;
 }
-async function baixar(imp, a5) {
+// junto: lista em que o PDF pronto é guardado em vez de imprimir e salvar na hora (Imprimir todos)
+async function baixar(imp, a5, junto) {
   const r = estado.r, st = $("#st"), erro = validar(r) || (imp && semNovoCito(r) ? "Acrescente o animal novo em Animais. Para imprimir todos de novo, escolha Folha nova com todos, no alto." : ""); if (erro) { st.className = "st erro"; st.textContent = erro; return; }
   st.className = "st"; st.textContent = "Gerando o PDF…";
   try {
@@ -1086,6 +1087,7 @@ async function baixar(imp, a5) {
       if (emb) { P0.forEach((a) => { if (!a.impresso) a.impresso = true; a.exFolha = ec.base; }); ec.novos.forEach((a) => { a.impresso = 2; a.exFolha = ec.base; a.justo = 1; if (ec.soNovos && !soEx(a)) a.soEx = ec.soNovos.slice(); }); r.exames = ec.base.slice(); }
       else r.animais.forEach((a) => { a.impresso = 2; a.exFolha = r.exames.slice(); a.justo = 1; });
       r.encaixeCito = false; }
+    if (junto) { junto.push({ r, nome, b64: b64De(bytes) }); return true; }
     await salvar(imp);
     if (imp) { try { await ponte("imprimirPdf", nome, b64De(bytes)); } catch (_) { await ponte("baixar", nome, b64De(bytes)); } } else await ponte("baixar", nome, b64De(bytes));
     st.textContent = a5 ? "Pronta em A5. Imprima no papel timbrado A5, com A5 escolhido como papel na impressora e escala 100% (tamanho real), sem ajustar à página." : ehProt(r) ? (!imp ? "PDF digital pronto, na cor do papel azul." : prioL(r).length ? "Pronto. Imprima no papel azul, em cores, para a PRIORIDADE sair em vermelho." : "Pronto. Imprima no papel azul, em preto e branco.") : imp ? "Pronta. Imprima no papel timbrado, em preto e branco." : "PDF digital pronto.";
@@ -1169,6 +1171,19 @@ function ligar() {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (estado.tela === "editor") renderPrevia(); });
 }
 // botão ‹ Painel do painel: no editor volta para a lista
+// Imprimir todos (administrador, 30/12/2026): as requisições do dia dos laboratórios pedidos, na ordem em que vieram, num arquivo só. Confere todas antes;
+// faltando alguma coisa, abre a requisição que falta completar e nada é impresso. Só marca como impressa depois que a impressão foi aceita
+async function imprimirTodos(ab) {
+  const ab0 = (k) => { estado.r = labDoDia(ab.data, k); telaEditor(); };
+  const av = document.createElement("div"); av.id = "avTodos"; av.setAttribute("role", "status"); av.style.cssText = "position:fixed;inset:0;z-index:60;background:#F7F5F2;color:#7E287F;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;text-align:center;padding:20px"; av.textContent = "Preparando as requisições…"; document.body.appendChild(av);
+  const P = [];
+  for (const k of ab.todos) { ab0(k); if (validar(estado.r) || !(await baixar(true, false, P))) { av.remove(); if (validar(estado.r)) { $("#st").className = "st erro"; $("#st").textContent = validar(estado.r); } $("#st").scrollIntoView({ block: "center" }); return toast("Nada foi impresso. Complete a requisição do " + LABS[k].nome + ".", 8000); } }
+  try { await ponte("imprimirTodos", P.map((x) => ({ nome: x.nome, b64: x.b64, lab: LABS[x.r.lab].nome })), br(ab.data)); }
+  catch (e) { av.remove(); return toast("Nada foi impresso. " + (e.message || e), 8000); }
+  try { for (const x of P) { estado.r = x.r; if (!(await salvar(true))) throw new Error("salvar"); } }
+  catch (e) { av.remove(); telaEditor(); return toast("As folhas foram para a impressão, mas a requisição do " + LABS[estado.r.lab].nome + " não foi marcada como impressa. " + (e.message || e), 9000); }
+  estado.tela = "lista"; ponte("todosFim").catch(() => {});
+}
 window.CVH_VOLTAR = () => { if (estado.tela === "editor") { telaLista(); return true; } return false; };
 async function iniciar() {
   ligar(); telaLista();
@@ -1176,7 +1191,8 @@ async function iniciar() {
   try { estado.lista = await req("reqListar"); estado.lista.forEach((r) => labFalta(r.lab)); } catch (e) { toast("Não consegui carregar as requisições salvas. " + (e.message || e), 6000); }
   estado.carregou = true;
   // aberta pelo Pra hoje: vai direto para a requisição do dia (Citopet ou protocolo do TECSA)
-  const ab = CTX.abrirReq; if (ab && ab.data && LABS[ab.lab || LAB1()]) { alvoBusca().P.lab = ab.lab || LAB1(); estado.r = labDoDia(ab.data, ab.lab || LAB1()); return telaEditor(); }
+  const ab = CTX.abrirReq; if (ab && ab.data && Array.isArray(ab.todos)) return imprimirTodos(Object.assign({}, ab, { todos: ab.todos.filter((k) => LABS[k]) })).catch((e) => { const a = $("#avTodos"); if (a) a.remove(); toast("Nada foi impresso. " + (e.message || e), 8000); });
+  if (ab && ab.data && LABS[ab.lab || LAB1()]) { alvoBusca().P.lab = ab.lab || LAB1(); estado.r = labDoDia(ab.data, ab.lab || LAB1()); return telaEditor(); }
   if (estado.tela === "lista") telaLista();
 }
 iniciar();
