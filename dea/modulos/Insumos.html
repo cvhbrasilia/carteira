@@ -285,9 +285,16 @@ function itemHtml(it, rec) {
   return '<div class="item' + (conferido ? " conf" : "") + '" data-item="' + it.n + '">' + cab +
     '<p class="nota" style="margin:6px 0">→ <b style="color:var(--vinho)">' + esc(nome) + "</b> · 1 " + esc(it.unidade) + " = " + nfmt(fat) + " " + esc(plural(fat, un)) + (m && m.critico ? ' · <span class="chip av">Crítico, entra em quarentena</span>' : "") + ' <button class="btn sec peq" data-a="ligar" data-v="' + it.n + '" style="margin-left:4px">Trocar</button></p>' +
     '<label>Chegou (' + esc(it.unidade) + ')</label><input type="number" inputmode="decimal" min="0" step="any" data-rec="' + it.n + '" value="' + esc(c.recebido != null ? c.recebido : it.qtd) + '">' +
+    '<p class="nota ent" data-ent="' + it.n + '" style="margin:6px 0">' + entraTx(it, c.recebido != null ? c.recebido : it.qtd) + '</p>' +
     (precisa ? lotes.map((l, k) => '<div class="ltl"><input type="text" placeholder="Lote" data-lt="' + it.n + ":" + k + ':lote" value="' + esc(l.lote || "") + '">' + valInput('data-lt="' + it.n + ":" + k + ':validade"', l.validade, l.soMes) + '<input type="number" inputmode="decimal" step="any" placeholder="Qtd" data-lt="' + it.n + ":" + k + ':qtd" value="' + esc(l.qtd) + '"></div>').join("") +
       '<div class="bts2"><button class="btn sec peq" data-a="ltMais" data-v="' + it.n + '">+ outro lote</button><button class="btn sec peq" data-a="ltLer" data-v="' + it.n + '">Ler a etiqueta</button></div>' : "") + "</div>";
 }
+// quanto entra no estoque, em unidades do material: acompanha o que é digitado (Patrícia, 30/12/2026: digitava as unidades onde vai o número de caixas)
+function entraTx(it, q, fator) {
+  const f = fator != null ? +fator || 0 : +it.fator || 1, m = it.materialId ? mat(it.materialId) : null, un = (m && m.unidade) || "unidade", n = +String(q == null ? "" : q).replace(",", ".") || 0, t = n * f;
+  return (t === 1 ? "Entra " : "Entram ") + '<b style="color:var(--vinho)">' + nfmt(t) + " " + esc(plural(t, un)) + "</b> no estoque" + (f !== 1 ? " (" + nfmt(n) + " " + esc(it.unidade) + " × " + nfmt(f) + ")" : "");
+}
+document.addEventListener("input", (e) => { const n = e.target && e.target.dataset && e.target.dataset.rec; if (!n || !S.nota) return; const it = S.nota.itens.find((x) => x.n === +n), p = $('[data-ent="' + n + '"]'); if (it && p) p.innerHTML = entraTx(it, e.target.value); });
 function lerCamposNota() {
   $$("[data-rec]").forEach((i) => { const c = S.conf[i.dataset.rec] = S.conf[i.dataset.rec] || {}; c.recebido = i.value; });
   $$("[data-lt]").forEach((i) => { const [n, k, campo] = i.dataset.lt.split(":"), c = S.conf[n]; if (c && c.lotes && c.lotes[k]) { c.lotes[k][campo] = campo === "validade" ? valLer(i) : i.value; if (campo === "validade") c.lotes[k].soMes = i.type === "month"; } });
@@ -898,8 +905,10 @@ async function ligarItem(n, mid) {
   const un = it.unidade || "unidade", mu = m.unidade || "unidade";
   abrirGaveta("Quantidade por item da nota", '<p>Na nota, <b>' + esc(it.descricao || m.nome) + '</b> vem em <b>' + esc(un) + '</b>. No estoque da DEA+, <b>' + esc(m.nome) + '</b> é contado em <b>' + esc(mu) + '</b>.</p>' +
     '<label>Quantidade em ' + esc(mu) + ' que entra no estoque para cada ' + esc(un) + ' da nota</label><input type="text" inputmode="decimal" id="lgFat" value="' + esc(String(it.fator || 1).replace(".", ",")) + '">' +
+    '<p class="nota" id="lgEnt" style="margin:8px 0"></p>' +
     '<p class="nota">Exemplo: se cada ' + esc(un) + ' da nota é uma caixa com 2 tubos e o estoque conta tubos, a resposta é 2. Se o estoque conta caixas, a resposta é 1.</p>' +
     '<div class="bts2"><button class="btn sec" id="lgCancela">Cancelar</button><button class="btn" id="lgLiga">Ligar</button></div>');
+  const lgVer = () => { $("#lgEnt").innerHTML = entraTx(Object.assign({}, it, { materialId: mid }), it.qtd, String($("#lgFat").value).replace(",", ".")); }; $("#lgFat").oninput = lgVer; lgVer();
   const fat = await new Promise((ok) => { $("#lgCancela").onclick = () => ok(null); $("#lgLiga").onclick = () => { const v = +String($("#lgFat").value).replace(",", "."); if (!(v > 0)) return toast("Digite a quantidade (número maior que zero)."); ok(v); }; });
   if (fat == null) return fecharGaveta();
   try { await ins("insNotaLigar", S.nota.id, +n, { materialId: mid, fator: fat }); fecharGaveta(); await carregar(true); await abrirNota(S.nota.id); toast("Ligado. As próximas notas deste fornecedor já vêm com " + m.nome + "."); } catch (e) { toast(e.message, 7000); }
