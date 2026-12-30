@@ -2259,7 +2259,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261230185100">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Conecta HBSVet"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="conecta-180.png?v=4"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="conecta-escuro-192.png?v=4"><link rel="icon" type="image/png" href="conecta-192.png?v=4"><link rel="manifest" href="conecta.webmanifest?v=20261230185657">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3767,7 +3767,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261230185100';
+  var VERSAO = '20261230185657';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -18958,6 +18958,9 @@ const PONTE = {
       Promise.all((o.origens || []).map(f => api('salvarArquivo', E.sessao, an.id, 'Original ' + f.nome, 'application/pdf', f.b64, true).then(r => ({ id: r.id, nome: f.nome }), () => null))),
       o.edicao ? api('laudoEdicaoGuardar', E.sessao, an.id, o.edicao).then(r => (r && r.id ? { id: r.id } : null), () => null) : Promise.resolve(null)]);
     const origens = origens0.filter(Boolean);
+    // laudo que tinha sido salvo como paciente (receptor) e era de um doador: passa para o doador, com o PDF do laboratório, e o de paciente vai para a lixeira (DEA+, 30/12/2026)
+    const eraRec = o.regId ? (E.d.laudosReceptor || []).find(r => r.id === o.regId) : null; let labRec = [];
+    if (eraRec) { try { labRec = (await api('laboratoriosListar', E.sessao, true)).filter(x => x.registroId === eraRec.id); } catch (_) {} if (!origens.length) labRec.filter(x => x.arquivoId).forEach(x => origens.push({ id: x.arquivoId, nome: x.nomeArquivo })); }
     if (origens.length) o.dados = Object.assign({}, o.dados, { origens });
     const fotos = await guardarFotosLaudo(an.id, o.fotos); if (fotos.length) o.dados = Object.assign({}, o.dados, { fotos });
     const antigo = o.regId ? regsDe(an.id).find(r => r.id === o.regId && r.tipo === 'laudo') : null;
@@ -18965,6 +18968,8 @@ const PONTE = {
     const envio = antigo ? Object.assign({ carteira: true, historico: !!(antigo.dados || {}).origens }, (antigo.dados || {}).envio || {}) : { carteira: false, historico: false };
     const salvo = await api('salvarRegistro', E.sessao, { id: antigo ? antigo.id : '', animalId: an.id, tipo: 'laudo', grupo: 'laudo', data: o.data, proxima: '', vetId: o.vetId || '', dados: Object.assign({}, o.dados, { a4, cel, envio }, edicao ? { edicao } : {}) });
     guardarRegistro(salvo); tipagemLocal(an.id, salvo.dados || o.dados);
+    if (eraRec) { try { await api('excluirRegistro', E.sessao, eraRec.id); E.d.laudosReceptor = E.d.laudosReceptor.filter(r => r.id !== eraRec.id); } catch (e) { toast('O laudo ficou no doador, mas o de paciente não saiu da lista: ' + e.message, 7000); }
+      for (const x of labRec) { try { await api('laboratorioMarcar', E.sessao, x.id, { situacao: 'feito', registroId: salvo.id }); } catch (_) {} } }
     if (o.rascunhoId) { try { await api('laudoRascunhoApagar', E.sessao, o.rascunhoId); E.rascunhos = null; } catch (_) {} }
     if (!antigo && salvo && salvo.id) api('laudoAvisarPronto', E.sessao, salvo.id).catch(() => {});
     // carteira e histórico: pelos botões Enviar (painel de laudos e lista de laudos do animal); correção de laudo já no histórico atualiza sozinha
