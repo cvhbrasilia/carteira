@@ -2410,9 +2410,29 @@ function aplicarLeitura(lidos) {
   if (estado.tipo === "citopet") estado.exame.titulo = tituloPadrao();
 }
 // PDF com o nome do animal no lugar do número da doação: mesmo nome e o responsável (ou o sobrenome dele) igual, só quando é um animal só
+// o mesmo animal pelo nome (e os outros nomes dele no cadastro)
+const nomesAn = (a) => [a.nome].concat(String(a.outros || "").split(/[,;]/)).map(normNome).filter(Boolean);
+// doador do cadastro salvo como paciente (Patrícia e administrador, 30/12/2026): quem é doador não vai para os pacientes. Mesmo microchip, ou mesmo nome com o responsável igual, passa sozinho;
+// sem o responsável (ou em PCR), pergunta. Não vale para o que é mesmo de receptor: atendimento, prova de compatibilidade, Coombs e requisição
+function doadorIgual() {
+  if (!estado.receptor || estado.pedidoId || CTX.pedido || ["compat", "compatExt", "coombs", "requisicao"].includes(estado.tipo)) return null;
+  const P = estado.paciente, n = normNome(P.nome), chip = String(P.microchip || "").replace(/\D/g, ""), r = normNome(estado.resp.nome), D = ANIMAIS.filter((a) => a.doador);
+  const pc = chip.length === 15 ? D.filter((a) => String(a.microchip || "").replace(/\D/g, "") === chip) : []; if (pc.length === 1) return { certo: pc[0].id };
+  const L = n ? D.filter((a) => nomesAn(a).includes(n)) : []; if (!L.length) return null;
+  const resps = (a) => [a.resp].concat(a.respOutros || []).map(normNome).filter(Boolean), cheio = (x) => { const a = x.split(" "), b = r.split(" "), [m, M] = a.length < b.length ? [a, b] : [b, a]; return x === r || (m.length > 1 && m.every((w) => M.includes(w))); };
+  const f = r ? L.filter((a) => resps(a).some(cheio)) : []; if (f.length === 1) return { certo: f[0].id };
+  const q = f.length ? f : r ? L.filter((a) => resps(a).some((x) => respConfere(r, x))) : L, ids = (q.length ? q : estado.tipo === "tecsa" ? L : []).slice(0, 6).map((a) => a.id);
+  return ids.length && estado.naoDoador !== n + "|" + r ? { ids } : null;
+}
+function passarDoador(id) { estado.receptor = false; estado.rcpSel = ""; estado.sugExame = null; $("#salvo").hidden = true; usarAnimal(id); ajustarNota(); mudou(true); const st = $("#st"); if (st) { st.className = "st"; st.textContent = String(estado.paciente.nome || "O animal").toUpperCase() + " é doador do cadastro. O laudo vai para o doador."; } }
+// confere ao escolher ou digitar o paciente e de novo ao salvar; devolve true quando passou para o doador ou perguntou
+function conferirDoador() {
+  const d = doadorIgual(); if (!d) return false; if (d.certo) { passarDoador(d.certo); return true; }
+  estado.sugExame = { ids: d.ids, rec: true }; montarForm(); return true;
+}
 function doadorPeloNome(c) {
   const nm = normNome(c.nome), t = normNome(c.tutor), sobre = (s) => { const p = normNome(s).split(" "); return p.length > 1 ? p[p.length - 1] : ""; }; if (!nm || !t) return null;
-  const L = ANIMAIS.filter((a) => normNome(a.nome) === nm), resps = (a) => [a.resp].concat(a.respOutros || []).filter(Boolean);
+  const L = ANIMAIS.filter((a) => nomesAn(a).includes(nm)), resps = (a) => [a.resp].concat(a.respOutros || []).filter(Boolean);
   const m = L.filter((a) => resps(a).some((r) => normNome(r).split(" ")[0] === t.split(" ")[0])), f = m.length ? m : L.filter((a) => sobre(c.tutor) && resps(a).some((r) => sobre(r) === sobre(c.tutor)));
   return f.length === 1 ? f[0] : null;
 }
@@ -2438,7 +2458,11 @@ function aplicarTecsa(r, nomeArq) {
       if (!estado.animalId) usarAnimal(doa.animalId);
       if (doa.animalId !== estado.animalId) av.push(`A doação ${cod} é de outro animal (${(ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "outro cadastro"}). Confira se o PDF é deste animal.`);
       estado.exame.doacao = doa.numero; if (doa.data) estado.exame.data = doa.data;
-    } else { av.push(`Não achei a doação ${cod} no cadastro. Confira o número${CTX.animalId ? "" : " e escolha o animal abaixo"}.`); estado.exame.doacao = cod; estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data."); }
+    } else {
+      // número que não está no painel: o nome que vem junto dele no PDF ainda pode achar o doador (30/12/2026)
+      const nm = /[a-zà-ÿ]{2}/i.test(c.nome || "") ? normNome(c.nome) : "", D = nm && !estado.animalId ? ANIMAIS.filter((a) => a.doador && nomesAn(a).includes(nm)) : [], a = nm && !estado.animalId ? doadorPeloNome(c) || (!c.tutor && D.length === 1 ? D[0] : null) : null;
+      if (a) usarAnimal(a.id); else if (D.length) estado.sugExame = { ids: D.slice(0, 6).map((x) => x.id), lido: { pac: c.nome, resp: c.tutor || "" } };
+      av.push(estado.animalId ? `A doação ${cod} não está nas fichas do painel. O doador foi achado pelo ${CTX.animalId ? "cadastro" : "nome"}. Confira se é ele.` : `Não achei a doação ${cod} no cadastro. Escolha o doador em "Animal do cadastro".`); estado.exame.doacao = cod; estado.exame.data = isoDe(c.cadastro) || (r.lab ? "" : estado.exame.data); if (!estado.exame.data) av.push("O PDF não traz a data da coleta. Preencha a data."); }
   } else {
     if (!estado.animalId && c.nome) { const a = doadorPeloNome(c); if (a) usarAnimal(a.id); else av.push(`Não achei ${c.nome}${c.tutor ? ", de " + c.tutor + "," : ""} no cadastro. Escolha o animal abaixo.`); }
     avisoNome(c, an, av);
@@ -2511,7 +2535,7 @@ function segundaVia() {
 const partesTipo = (s) => { s = String(s || ""); return { dea: /dea\s*1\s*(\+|pos)/i.test(s) ? "positivo" : /dea\s*1\s*(-|–|−|neg)/i.test(s) ? "negativo" : "", dal: /dal\s*(\+|pos)/i.test(s) ? "positivo" : /dal\s*(-|–|−|neg)/i.test(s) ? "negativo" : "", gato: ((s.match(/\b(AB|A|B)\b/) || [])[1] || "") }; };
 // receptor do cadastro (ou de um laudo recente) carregado no laudo: paciente, responsável, clínica e solicitante
 function aplicarReceptor(i) { estado.rcpSel = String(i); const r = RECEPTORES[+i]; if (!r) return; Object.assign(estado.paciente, r.paciente || {}); estado.resp.nome = (r.resp && r.resp.nome) || estado.resp.nome; const X = estado.exame, RX = r.exame || {}; // cadastro do receptor vale mais que o que ficou de outro paciente; de um laudo recente, só completa o que está vazio
-["clinica", "solicitante", "solicitanteCrmv"].forEach((k) => { if ((r.cadastro || !X[k]) && RX[k]) X[k] = RX[k]; }); if (!X.amostra && RX.amostra) X.amostra = RX.amostra; $("#st").className = "st"; $("#st").textContent = "Dados de " + (estado.paciente.nome || "paciente") + " carregados do último laudo."; return mudou(true); }
+["clinica", "solicitante", "solicitanteCrmv"].forEach((k) => { if ((r.cadastro || !X[k]) && RX[k]) X[k] = RX[k]; }); if (!X.amostra && RX.amostra) X.amostra = RX.amostra; if (conferirDoador()) return; $("#st").className = "st"; $("#st").textContent = "Dados de " + (estado.paciente.nome || "paciente") + " carregados do último laudo."; return mudou(true); }
 // nome digitado de um receptor já cadastrado: sugere o cadastro e, com o nome completo igual, carrega sozinho
 function sugerirReceptor(nome, final) {
   const box = $("#rcpSug"); if (!estado.receptor) return; const n = semAc(nome).trim();
@@ -2566,11 +2590,11 @@ function nomeConfirmar() {
   return [...new Set(out)];
 }
 function sugExameHtml() {
-  const S = estado.sugExame; if (!S || !S.ids || estado.animalId) return "";
+  const S = estado.sugExame; if (!S || !S.ids || estado.animalId || (estado.receptor && !S.rec)) return "";
   const L = S.ids.map((id) => ANIMAIS.find((a) => a.id === id)).filter(Boolean); if (!L.length) return "";
   const lido = [S.lido && S.lido.pac, S.lido && S.lido.resp ? "responsável " + S.lido.resp : ""].filter(Boolean).join(", ");
   return '<div class="larga cx-sug" style="background:#F1EEE9;border:1px solid #DBD1C5;border-radius:12px;padding:10px 12px"><p style="margin:0 0 8px"><b>' + (L.length === 1 ? "Este exame é deste doador?" : "Este exame é de um destes doadores?") + '</b>' + (lido ? '<br><small>No laudo está ' + esc(lido) + '.</small>' : "") + '</p><span style="display:flex;flex-wrap:wrap;gap:6px">' +
-    L.map((a) => '<button type="button" class="btn mini" data-a="usar-animal" data-v="' + esc(a.id) + '">' + esc([String(a.nome || "").toUpperCase(), a.resp, a.especie].filter(Boolean).join(" · ")) + "</button>").join("") + '<button type="button" class="btn sec mini" data-a="sug-exame-nao">Não é</button></span></div>';
+    L.map((a) => '<button type="button" class="btn mini" data-a="usar-animal" data-v="' + esc(a.id) + '">' + esc([String(a.nome || "").toUpperCase(), a.resp, a.especie].filter(Boolean).join(" · ")) + "</button>").join("") + '<button type="button" class="btn sec mini" data-a="sug-exame-nao">Não é</button>' + '</span></div>';
 }
 function sugerirAnimal(txt) {
   const box = $("#anSug"); if (!box) return; const n = semAc(txt).trim();
@@ -4008,7 +4032,7 @@ function linhaForm(l) {
 function caixaPaciente() {
   const P = estado.paciente;
   const modoRec = !CTX.animalId && (estado.tipo !== "tecsa" || estado.receptor || estado.regId) ? /* PCR do laboratório é exame de doador: não oferece paciente receptor */ `<label class="chk larga"><span><input type="checkbox" data-rec="1" ${estado.receptor ? "checked" : ""}> Paciente receptor (escolha um receptor cadastrado ou digite os dados; o laudo fica salvo e assinado no painel de laudos)</span></label>` : "";
-  const recentes = (estado.receptor && RECEPTORES.length ? `<label class="larga">Receptor cadastrado ou recente<select data-rcp="1"><option value="">Digitar um paciente novo</option>${RECEPTORES.map((r, i) => `<option value="${i}"${estado.rcpSel === String(i) ? " selected" : ""}>${esc([r.cadastro ? "cadastro" : "", r.paciente && r.paciente.nome, r.resp && r.resp.nome, r.exame && r.exame.clinica, r.em && !r.cadastro ? br(r.em.slice(0, 10)) : ""].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "") +
+  const recentes = (estado.receptor ? sugExameHtml() : "") + (estado.receptor && RECEPTORES.length ? `<label class="larga">Receptor cadastrado ou recente<select data-rcp="1"><option value="">Digitar um paciente novo</option>${RECEPTORES.map((r, i) => `<option value="${i}"${estado.rcpSel === String(i) ? " selected" : ""}>${esc([r.cadastro ? "cadastro" : "", r.paciente && r.paciente.nome, r.resp && r.resp.nome, r.exame && r.exame.clinica, r.em && !r.cadastro ? br(r.em.slice(0, 10)) : ""].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "") +
     (estado.receptor && !jaCadastrado() ? `<div class="larga"><button type="button" class="btn sec mini" data-a="rcp-cadastrar">Cadastrar este receptor</button><span class="nota" id="stRcp"> Abre o cadastro de receptores com os dados deste laudo, para usar nos próximos.</span></div>` : "");
   const anSel = estado.animalId ? ANIMAIS.find((a) => a.id === estado.animalId) : null;
   const escolher = !CTX.animalId && !estado.receptor ? `<label class="larga">Animal do cadastro<input data-buscaan="1" autocomplete="off" placeholder="digite o nome do animal, do responsável ou o microchip" value="${esc(anSel ? anSel.nome + (anSel.resp ? " · " + anSel.resp : "") : "")}"></label><div class="larga" id="anSug"></div>${sugExameHtml()}` : "";
@@ -4460,6 +4484,7 @@ function avisoSalvar(msg) {
   if (el) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (_) {} }, 500);
 }
 async function salvar() {
+  if (conferirDoador()) { if (estado.receptor) { const c = $(".cx-sug"), s = $("#st"); s.className = "st erro"; s.textContent = "Este nome está no cadastro de doadores. Toque no doador para continuar."; if (c) c.scrollIntoView({ block: "center", behavior: "smooth" }); } else $("#st").textContent += " Confira e toque de novo em Salvar."; return; }
   const st = $("#st"), erro = validar(); if (erro) { st.textContent = erro; st.className = "st erro"; avisoSalvar(erro); return; }
   // laudo de outro animal (administrador, 11/12/2026: o laudo do BU foi para a ISA e chegou à carteira): nome diferente pede a confirmação antes de assinar
   const nc = nomeConfirmar();
@@ -4674,8 +4699,9 @@ function ligar() {
     if (a === "etiqueta") { const i = $("#arqFoto"); i.dataset.alvo = "etiqueta"; i.click(); }
     if (a === "rcp-usar") { aplicarReceptor(b.dataset.v); return; }
     if (a === "cli-usar") { usarClinica(b.dataset.v); return; }
+    if (a === "usar-animal" && estado.receptor) { passarDoador(b.dataset.v); return; }
     if (a === "usar-animal") { usarAnimal(b.dataset.v); ajustarNota(); mudou(true); return; }
-    if (a === "sug-exame-nao") { estado.sugExame = null; montarForm(); return; }
+    if (a === "sug-exame-nao") { if (estado.receptor) estado.naoDoador = normNome(estado.paciente.nome) + "|" + normNome(estado.resp.nome); estado.sugExame = null; montarForm(); return; }
     if (a === "rcp-cadastrar") {
       // cadastro de receptores do painel, já preenchido com o que está no laudo; ao salvar, vira o receptor escolhido aqui
       const P = estado.paciente, X = estado.exame, st = $("#stRcp");
