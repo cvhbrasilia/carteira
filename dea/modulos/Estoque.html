@@ -415,7 +415,7 @@ function alertaValidade(u) {
 }
 // plasma no freezer sem a conferência do dia seguinte
 // PFC: conferência no dia seguinte; CRIO: 6 horas depois do início do congelamento (fica pendente até alguém conferir)
-const congPendente = (u) => { const c = (u.dados || {}).congelamento; return c && c.inicio && !(c.conferido && c.conferido.congelado) && Date.now() - Date.parse(c.inicio) > (u.componente === "CRIO" ? 6 : 12) * 36e5; };
+const congPendente = (u) => { const c = (u.dados || {}).congelamento; return c && c.inicio && !["descartada", "utilizada", "transito", "retirada", "cancelada"].includes(u.situacao) && !(c.conferido && c.conferido.congelado) && Date.now() - Date.parse(c.inicio) > (u.componente === "CRIO" ? 6 : 12) * 36e5; };
 
 /* ── produção ── */
 // coletas que aparecem para produzir: fichas com coleta a partir do início do estoque (20/11/2026)
@@ -2836,7 +2836,7 @@ function passosEmb(u, r, at) {
     '<div class="emb-p"><b>' + (M.multi ? "3" : "4") + '. Saída</b><div class="emb-a filtros" style="margin:0">' + [["uber", "Uber"], ["motoboy", "Motoboy"]].map(([k, t]) => '<button class="' + (M.via === k ? "on" : "") + '" data-a="embVia" data-v="' + k + '">' + t + "</button>").join("") + "</div>" +
     '<div class="emb-s">' + (M.via === "uber" ? '<input type="text" id="embUber" placeholder="Link do Uber" value="' + esc(M.link || "") + '" style="width:100%;margin-bottom:8px">' : "") +
     embMotHtml(M) +
-    (etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" :
+    (etqFaltaCaixa(r).length ? '<small style="display:block">A saída aparece depois das etiquetas. Falta imprimir: ' + esc(etqFaltaCaixa(r).join("; ")) + ".</small>" + (S.admin ? '<button class="btn" data-a="embSaida" hidden disabled></button><button class="btn sec" data-a="embSemLer" style="width:100%;margin-top:8px">Dar a saída mesmo assim</button>' : "") :
     '<div style="display:grid;grid-template-columns:' + (S.admin && !(embProntas(M) && M.caixa) ? "1fr 1fr" : "1fr") + ';gap:8px"><button class="btn" data-a="embSaida" style="width:100%"' + (embProntas(M) && M.caixa ? "" : " disabled") + ">Dar a saída · " + (M.multi ? "bolsas" : "bolsa") + " em trânsito</button>" + (S.admin && !(embProntas(M) && M.caixa) ? '<button class="btn sec" data-a="embSemLer" style="width:100%">Dar a saída sem ler</button>' : "") + "</div>" + (embProntas(M) && M.caixa ? "" : '<small style="display:block;margin-top:4px">' + (M.multi ? "Leia e fotografe cada bolsa e leia a caixa para liberar a saída." : "Leia a bolsa e a caixa para liberar a saída.") + (S.admin ? " O administrador pode dar a saída sem ler (fica registrado)." : "") + "</small>")) + "</div></div>";
 }
 // bolsa e caixa lidas, tudo pronto, à espera do motorista: os mesmos marcos do cartão Liberação e envio do atendimento, aparecem no link de acompanhamento (administrador, 26/12/2026)
@@ -3103,7 +3103,8 @@ document.addEventListener("change", (e) => { const i = e.target; if (i && i.clas
 function lido(txt) {
   const c = String(txt).trim().replace(/^.*[?&](?:u|c|e)=/, ""), C = c.toUpperCase().replace(/\s+/g, " ");
   if (S.aba === "conf" && S.conf && !$("#gaveta").classList.contains("on")) return lidoConf(C);
-  if (S.emb && document.querySelector('[data-a="embSaida"]')) { const M = S.emb;
+  // a leitura vale enquanto a embalagem está na tela, também com etiqueta por imprimir (antes, sem o botão da saída, a leitura se perdia; caixa de 30/12/2026)
+  if (S.emb && document.querySelector('.emb-p')) { const M = S.emb;
     const ub = S.uni.find((x) => x.id === M.uni) || {}, coletaSo = ub.coleta && S.uni.filter((x) => x.coleta === ub.coleta && !["utilizada", "descartada"].includes(x.situacao)).length === 1;
     // etiqueta do HemoPlusVet: "!" e o número da doação sem o hífen (!5800 = 580-0); com outras bolsas da mesma doação no estoque, confirma o componente
     const dig = (x) => String(x || "").replace(/\D/g, ""), pelaDoacao = !!ub.coleta && /^[!*]?\d[\d-]*$/.test(C) && dig(C) === dig(ub.coleta) && (coletaSo || confirm("Esta etiqueta é da doação " + ub.coleta + ". Confirme que a bolsa lida é a " + M.uni + "."));
@@ -3121,7 +3122,7 @@ function lido(txt) {
     const rc = S.rem.find((x) => x.id === M.rem);
     // digitado à mão: letras e números que se confundem (6 e G, 0 e O, 1 e I, 5 e S, 8 e B, 2 e Z) contam como iguais, com ou sem o ponto e a chave
     const amb = (x) => nz(x).replace(/O/g, "0").replace(/[IL]/g, "1").replace(/G/g, "6").replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2");
-    if (C === M.rem.toUpperCase() || (rc && C === String(qrCaixa(rc)).toUpperCase()) || amb(C) === amb(M.rem) || (rc && amb(C) === amb(qrCaixa(rc)))) { M.caixa = true; embGuardar({ caixa: true }); bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
+    if (C === M.rem.toUpperCase() || (rc && C === String(qrCaixa(rc)).toUpperCase()) || amb(C) === amb(M.rem) || (rc && amb(C) === amb(qrCaixa(rc)))) { M.caixa = true; if (rc) { rc.dados = rc.dados || {}; rc.dados.emb = rc.dados.emb || {}; rc.dados.emb.etqEnt = rc.dados.emb.etqEnt || new Date().toISOString(); } embGuardar({ caixa: true }); bip(); toast("Caixa " + M.rem + " conferida.", 2500); return embalagem({ unidade: M.uni, atendimento: M.at }); }
     if (S.uni.some((x) => x.id.toUpperCase() === C) || S.rem.some((x) => x.id === C)) { bip(false); return toast("Esta não é " + (M.multi ? "uma bolsa desta caixa" : "a bolsa " + M.uni) + " nem a caixa " + M.rem + ". Confira.", 6000); }
     bip(false); return toast("O código " + c + " não confere com a bolsa " + M.uni + " nem com a caixa " + M.rem + ". Confira o que foi digitado.", 7000); }
   // desenho novo: código só com o número da doação e mais de uma bolsa dela no estoque: a lista mostra as opções
@@ -3401,8 +3402,8 @@ document.addEventListener("click", async (ev) => {
     return S.emb ? embalagem({ unidade: S.emb.uni, atendimento: S.emb.at }) : null; }
   if (a === "embFoto") { const de = v || ($("#embFotoDe") || {}).value || ""; if (S.emb) S.emb.fotoAlvo = de; return tirarFoto($("#embFotoIn"), de && S.emb && S.emb.multi ? "Enquadre a bolsa " + de + " com a etiqueta e toque em Tirar a foto" : "Enquadre a embalagem e toque em Tirar a foto"); }
   // saída sem a leitura da bolsa e da caixa: só o administrador, fica registrado na bolsa como "sem leitura" (administrador, 17/12/2026)
-  if (a === "embSemLer") { const M = S.emb; if (!M || !S.admin) return; if (!confirm("Dar a saída da caixa " + M.rem + " sem ler a bolsa e a caixa? Fica registrado que a saída foi sem leitura.")) return;
-    M.semLeitura = true; const bs = document.querySelector('[data-a="embSaida"]'); if (bs) { bs.disabled = false; bs.click(); } return; }
+  if (a === "embSemLer") { const M = S.emb; if (!M || !S.admin) return; if (!confirm("Dar a saída da caixa " + M.rem + (embProntas(M) && M.caixa ? " sem imprimir as etiquetas que faltam?" : " sem ler a bolsa e a caixa? Fica registrado que a saída foi sem leitura."))) return;
+    M.semLeitura = !(embProntas(M) && M.caixa); const bs = document.querySelector('[data-a="embSaida"]'); if (bs) { bs.disabled = false; bs.click(); } return; }
   if (a === "embSaida") { const M = S.emb; if (!M) return;
     // caixa de isopor: precisa estar fria há 15 min
     { const at0 = (S.at || []).find((x) => x.remessa_id === M.rem || x.id === M.at) || {}, g = ((at0.dados || {}).envio || {}).geloEm, min = g ? Math.floor((Date.now() - Date.parse(g)) / 6e4) : null;
