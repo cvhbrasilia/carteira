@@ -2,7 +2,7 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
-  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (_) { m = { titulo: 'CVH', corpo: e.data ? e.data.text() : '' }; }
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (_) { m = { titulo: 'DEA+', corpo: e.data ? e.data.text() : '' }; }
   const crit = m.nivel === 'critico';
   e.waitUntil((async () => {
     const abertos = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -26,7 +26,7 @@ self.addEventListener('message', (e) => {
   if (d.tipo === 'cvh-abrir-ok') pend = null;
   if (d.tipo === 'cvh-pendente' && pend && Date.now() - pend.t < 60000 && e.source) { e.source.postMessage({ tipo: 'cvh-abrir', url: pend.url }); pend = null; }
 });
-// diário do toque no aviso (Plínio, 22/12/2026): o que o iPhone fez em cada passo; a página manda para a auditoria quando abre
+// diário do toque no aviso (administrador, 22/12/2026): o que o iPhone fez em cada passo; a página manda para a auditoria quando abre
 let passos = [];
 async function rastro(p) { passos.push(p); try { const c = await caches.open('cvh-rastro'); await c.put('/toque', new Response(JSON.stringify({ t: Date.now(), p: passos }))); } catch (_) {} }
 self.addEventListener('notificationclick', (e) => {
@@ -36,16 +36,16 @@ self.addEventListener('notificationclick', (e) => {
     const abertos = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // abre o assunto do aviso: com o app já aberto, pede para ele ir até lá; fechado, abre direto no módulo
     const url = new URL((e.notification.data || {}).url || 'painel.html', self.registration.scope).href, pag = url.replace(/[?#].*$/, '');
-    // no iPhone a página parada às vezes perde a mensagem: o destino fica guardado e a página pede de novo quando volta (Plínio, 11/12/2026)
+    // no iPhone a página parada às vezes perde a mensagem: o destino fica guardado e a página pede de novo quando volta (administrador, 11/12/2026)
     // o destino também fica no Cache Storage: no iPhone o service worker é encerrado logo depois do toque e a variável se perde;
-    // a página lê dali quando volta a ficar visível (Plínio, 15/12/2026: tocar no aviso não abria nada)
+    // a página lê dali quando volta a ficar visível (administrador, 15/12/2026: tocar no aviso não abria nada)
     // o destino fica guardado sempre, antes de tudo; qualquer janela do painel serve (no iPhone o app pode estar em outro endereço do mesmo site)
     pend = { url, t: Date.now() };
     try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {}
     const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|carteira|orcamento|acompanhar)\b/i.test(c.url));
     passos = []; await rastro(url.replace(/^.*\?/, '').slice(0, 60) + ' janelas=' + abertos.length + (mesma ? ' visível=' + mesma.visibilityState : ''));
     if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} 
-      // no iPhone o focus às vezes não traz o app para a frente e o toque não faz nada (Plínio, 22/12/2026): confere e, se ele continuar escondido, abre pelo endereço
+      // no iPhone o focus às vezes não traz o app para a frente e o toque não faz nada (administrador, 22/12/2026): confere e, se ele continuar escondido, abre pelo endereço
       try { await mesma.focus(); for (let i = 0; i < 6; i++) { const c = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((x) => x.id === mesma.id); if (c && c.visibilityState === 'visible') { await rastro('veio para a frente'); return; } await new Promise((r) => setTimeout(r, 200)); } await rastro('continuou escondido'); } catch (x) { await rastro('focus falhou: ' + (x && x.message)); } }
     // sem janela aberta, ou o iPhone não deixou trazer a janela para a frente: abre pelo endereço do aviso
     try { const w = await self.clients.openWindow(url); await rastro('abriu pelo endereço' + (w ? '' : ' (sem janela)')); } catch (x) { await rastro('não abriu: ' + (x && x.message)); }
