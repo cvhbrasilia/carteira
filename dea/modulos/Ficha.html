@@ -934,6 +934,7 @@ function aplicarEspecie(){document.body.classList.toggle('gato',gato());{const v
 /* sedação (MPA) e monitoramento da doação: listas com um cartão por fármaco e por medida */
 const MPA_FARM=['Dexmedetomidina','Cetamina','Midazolam','Butorfanol','Metadona','Morfina','Propofol','Alfaxalona','Acepromazina','Tiletamina e zolazepam'];
 const IDX_CAMPOS=[['hora','Hora','time',''],['fc','FC (bpm)','text','numeric'],['fr','FR (mpm)','text','numeric'],['ps','PS (mmHg)','text','numeric'],['pd','PD (mmHg)','text','numeric'],['spo2','SpO₂ (%)','text','numeric'],['tr','TR (°C)','text','decimal'],['mm','MM','text',''],['tpc','TPC (s)','text','decimal']];
+const pamTxt=(ps,pd)=>{const v=pamCalc(ps,pd);return v?' · calculada '+v:'';};
 const pamCalc=(ps,pd)=>{const a=parseFloat(String(ps||'').replace(',','.')),b=parseFloat(String(pd||'').replace(',','.'));return isFinite(a)&&isFinite(b)&&a>0&&b>0?String(Math.round((a+2*b)/3)):'';};
 function renderMpa(){const el=$('#mpaLista');if(!el)return;const L=S.mpa||[];
   el.innerHTML=L.map((m,i)=>`<div class="lc"><div class="lc-top"><b>Fármaco ${i+1}</b><button type="button" class="lc-rm" data-mpa-rm="${i}">Remover</button></div><div class="lc-g">
@@ -975,7 +976,7 @@ window.addEventListener('scroll',sedSolto,{passive:true,capture:true});window.ad
 setInterval(()=>{if(document.getElementById('sedT'))sedTique();},1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.getElementById('sedT'))sedTique();});
 function renderIdx(){const el=$('#idxLista');if(!el)return;const L=S.indices||[];
-  el.innerHTML=L.map((m,i)=>`<div class="lc"><div class="lc-top"><b>Medida ${i+1}</b><label class="lc-mon"><input type="file" accept="image/*" data-idx-foto="${i}" hidden>${m.foto?'Trocar a foto do monitor':'Foto do monitor'}</label><button type="button" class="lc-rm" data-idx-rm="${i}">Remover</button></div><div class="lc-g">${IDX_CAMPOS.map(([k,l,t,im])=>`<label>${l}<input data-idx="${i}:${k}" type="${t}"${im?` inputmode="${im}"`:''} value="${esc(m[k]||'')}"${k==='pam'?` placeholder="${esc(pamCalc(m.ps,m.pd))}"`:''}></label>`).join('')}</div></div>`).join('');}
+  el.innerHTML=L.map((m,i)=>`<div class="lc"><div class="lc-top"><b>Medida ${i+1}</b><label class="lc-mon"><input type="file" accept="image/*" data-idx-foto="${i}" hidden>${m.foto?'Trocar a foto do monitor':'Foto do monitor'}</label><button type="button" class="lc-rm" data-idx-rm="${i}">Remover</button></div><div class="lc-g">${IDX_CAMPOS.map(([k,l,t,im])=>`<label>${l}${k==='pam'?`<small data-pamc="${i}">${pamTxt(m.ps,m.pd)}</small>`:''}<input data-idx="${i}:${k}" type="${t}"${im?` inputmode="${im}"`:''} value="${esc(m[k]||'')}"></label>`).join('')}</div></div>`).join('');}
 
 
 /* ================= sincronização formulário ⇄ estado ================= */
@@ -1127,7 +1128,7 @@ function bind(){
   bindIdade();
   const F=$('#form');
   const lista=(t)=>{const a=t.dataset.mpa||t.dataset.idx;if(!a)return false;const [i,c]=a.split(':'),L=t.dataset.mpa?S.mpa:S.indices;if(!L||!L[+i])return true;L[+i][c]=t.value;
-    if(t.dataset.idx&&(c==='ps'||c==='pd')){const p=$(`[data-idx="${i}:pam"]`);if(p)p.placeholder=pamCalc(L[+i].ps,L[+i].pd);}
+    if(t.dataset.idx&&(c==='ps'||c==='pd')){const p=$(`[data-pamc="${i}"]`);if(p)p.textContent=pamTxt(L[+i].ps,L[+i].pd);}
     touched(t.dataset.mpa?'mpa':'indices');if(t.dataset.mpa)sedTique();return true;};
   F.addEventListener('change',e=>{if(e.target.tagName==='SELECT')lista(e.target);});
   // letra do segmento: troca só se precisar; o valor guardado é letra + números
@@ -6500,6 +6501,18 @@ window.CVH_DOCX = (() => {
   function todas() { try { document.querySelectorAll('.cab-l').forEach(arruma); } catch (_) { /* segue */ } }
   function ligar() { (document.head || document.documentElement).appendChild(st); new MutationObserver(todas).observe(document.body, { childList: true, subtree: true }); window.addEventListener('resize', todas); if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { document.querySelectorAll('.cab-l').forEach(function (e) { e.__cabSig = ''; }); todas(); }); todas(); }
   if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
+})();
+
+// Campo vazio fica vazio (administrador, 30/12/2026: "eu sempre acho que já tá digitado"): nenhum número de exemplo em cinza dentro do campo, em nenhuma tela.
+// Sai o exemplo que parece um valor já escrito (16; 5,2; ex.: 3 anos; 00000-000; CRMV-DF 0000). Dica escrita com palavras continua.
+(function () {
+  if (window.__semExemplo) return; window.__semExemplo = 1;
+  var EX = /^\s*(?:(?:por exemplo|ex)\b[\s.:,]*)?(?:CRMV(?:[-\s]?[A-Z]{2})?\s*)?[(+-]?\d/i, DIZ = /d[ií]gitos|n[uú]meros/i;
+  function um(e) { var p = e.getAttribute('placeholder'); if (p && EX.test(p) && !DIZ.test(p)) e.setAttribute('placeholder', ''); }
+  function ver(n) { if (n.nodeType !== 1) return; if (n.hasAttribute('placeholder')) um(n); var L = n.querySelectorAll('[placeholder]'); for (var i = 0; i < L.length; i++) um(L[i]); }
+  new MutationObserver(function (M) { M.forEach(function (m) { if (m.type === 'attributes') um(m.target); else for (var i = 0; i < m.addedNodes.length; i++) ver(m.addedNodes[i]); }); })
+    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['placeholder'] });
+  ver(document.documentElement);
 })();
 
 </script>
