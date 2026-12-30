@@ -62,7 +62,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261230211415';
+  var VERSAO = '20261230222908';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2337,6 +2337,57 @@ window.CVH_DOCX = (() => {
   if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
 })();
 
+// Apresentação do orçamento como prestação de serviços hemoterápicos (administrador, 30/12/2026): o nome principal é o serviço e o hemocomponente vem embaixo,
+// como especificação técnica. Só muda o que aparece: o item guardado, o código, o valor e a conta continuam os mesmos.
+(function () {
+  if (window.cvhServ) return;
+  var RODAPE = 'O valor do serviço inclui a triagem e os exames do doador, a coleta, o processamento, o controle de qualidade, o armazenamento e a liberação do hemocomponente. O sangue é proveniente de doação voluntária e não é cobrado.';
+  var NOME = { CH: 'Concentrado de hemácias', CP: 'Concentrado de plaquetas', PFC: 'Plasma fresco congelado', PC: 'Plasma comum', PPC: 'Plasma pobre em crio', CRIO: 'Crioprecipitado', ST: 'Sangue total' };
+  var sa = function (t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+  // hemocomponente do item: a bolsa e os itens acrescentados (x…); exame, taxa e transporte nunca entram
+  function comp(x) {
+    var k = String(x.k || ''), n = sa(x.nome), c = String(x.cod || '').toUpperCase(); if (k !== 'bolsa' && !/^x/.test(k)) return '';
+    if (/^(TIP|PROVA|COOMBS|EQUIPO|ALIQ|LEUCO|CAMARA|TRANSP)/.test(c)) return '';
+    if (/pobre em crio/.test(n)) return 'PPC'; if (/crioprecipitado|\bcrio\b/.test(n)) return 'CRIO'; if (/plaqueta/.test(n)) return 'CP';
+    if (/plasma/.test(n)) return /fresco|\bpfc\b/.test(n) ? 'PFC' : 'PC'; if (/sangue total/.test(n)) return 'ST'; if (/concentrado de hemacias|\bch\b/.test(n)) return 'CH';
+    return k === 'bolsa' || /^CH(100|250|F)$/.test(c) ? 'CH' : { CP: 'CP', PFC: 'PFC', PFCF: 'PFC', CRIO: 'CRIO' }[c] || '';
+  }
+  // o: { esp, vol (volume do cálculo, quando o item não diz), tipo: {id, tipo, desleuco, lavado} da bolsa escolhida, interno (equipe) }
+  // devolve t (serviço), c (hemocomponente), d (especificação), q (quantidade) e u (valor unitário)
+  window.cvhServ = function (x, o) {
+    o = o || {}; x = x || {}; var bruto = String(x.nome || x.k || ''), m = /^\s*(\d+)\s*×\s*/.exec(bruto), q = Math.max(1, +x.qtd || (m ? +m[1] : 1) || 1), nome = bruto.replace(/^\s*\d+\s*×\s*/, '');
+    var P = nome.split(' · '), base = P[0], resto = P.slice(1), c = comp(x), v = +x.abonado > 0 && !(+x.valor) ? +x.abonado : +x.valor || 0, R = { q: q, u: Math.round(v / q * 100) / 100, hemo: c, t: nome, c: '', d: '' };
+    if (c) {
+      var b = sa(base), id = '', vol = '', txt = resto.join(' · '), fr = /fracionado da\s+(.+)$/.exec(txt); if (fr) { id = fr[1].trim(); txt = txt.replace(/,?\s*fracionado da\s+.+$/, ''); }
+      txt.split(' · ').forEach(function (s) { s = s.trim(); if (!s) return; if (/\bmL\b/i.test(s)) vol = s; else if (!id && /^(TESTE-|\d)/.test(s)) id = s; else if (s) vol = vol ? vol + ' • ' + s : s; });
+      if (!vol) { var ate = /at[eé]\s*\d+\s*mL/i.exec(base); vol = ate ? ate[0] : c === 'CH' && q === 1 && +o.vol > 0 ? 'aproximadamente ' + Math.round(+o.vol) + ' mL' : ''; }
+      var B = o.tipo && id && o.tipo.id === id ? o.tipo : {}, mod = c === 'CH' ? [/leucorred|desleuco|filtrad/.test(b) || B.desleuco || o.desleuco ? 'desleucocitado' : '', /lavad/.test(b) || B.lavado ? 'lavado' : ''].filter(Boolean).join(' e ') : '';
+      var esp = /felin|gato/.test(b) ? 'Felino' : /canin|\bcao\b|\bcaes\b/.test(b) ? 'Canino' : /fel|gat/.test(sa(o.esp)) ? 'Felino' : o.esp ? 'Canino' : '';
+      R.t = 'Preparo e liberação de hemocomponente'; R.c = NOME[c] + (mod ? ' ' + mod : '') + ' (' + c + ')';
+      // na tela da equipe continua escrito qual é a bolsa da tabela de preços (maior ou menor); no link, não
+      R.d = [esp, B.tipo || '', vol, id ? 'Bolsa ' + id : '', o.interno && (/\((bolsa [^)]+)\)/.exec(base) || [])[1] || ''].filter(Boolean).join(' • ').replace(/(\d) (mL)/g, '$1\u00a0$2').replace(/(\d) (C[HPR]|PFC|ST)\b/g, '$1\u00a0$2');
+      return R;
+    }
+    var k = String(x.k || ''), cod = String(x.cod || '').toUpperCase(), n = sa(base);
+    if (/^transp/.test(k) || /^TRANSP/.test(cod) || /^transporte/.test(n)) { R.t = 'Transporte especializado'; R.d = resto.join(' • ') || (/camara/.test(n) ? 'Câmara, levar e buscar' : ''); }
+    else if (cod === 'ALIQ' || /ali[qc]uotagem|alicotagem/.test(n)) { R.t = 'Alicotagem'; R.d = resto.join(' • ') || (+x.aliqN >= 2 ? x.aliqN + ' alíquotas' + (+x.aliqMl ? ' de ' + String(x.aliqMl).replace('.', ',') + ' mL' : '') : ''); }
+    else if (cod === 'LEUCO' || /leucorred|desleuco/.test(n)) R.t = 'Desleucocitação';
+    else if (/lavagem|lavado/.test(n)) R.t = 'Lavagem de hemácias';
+    else { R.t = base; R.d = resto.join(' • '); }
+    return R;
+  };
+  // nome curto, para listas numa linha só
+  window.cvhServCurto = function (x, o) { var r = window.cvhServ(x, o); return r.c || r.t; };
+  // desleucocitação cobrada à parte no mesmo orçamento: o concentrado aparece como desleucocitado
+  window.cvhServDesleuco = function (I) { return (I || []).some(function (x) { return x && !x.removido && !x.estornado && (String(x.cod || '').toUpperCase() === 'LEUCO' || /leucorred|desleucocita[cç]/i.test(sa(x.nome))) && (x.fixo || x.marcado); }); };
+  window.cvhServTem = function (I) { return (I || []).some(function (x) { return !!comp(x || {}); }); };
+  window.CVH_SERV_TITULO = 'Orçamento de serviços hemoterápicos veterinários';
+  window.cvhServRodape = function () {
+    if (!document.getElementById('cvhServCss')) { var s = document.createElement('style'); s.id = 'cvhServCss'; s.textContent = '@font-face{font-family:Calibri,Carlito,"Proza Libre";src:url(fonte-proza-regular.ttf);font-weight:400}.serv-rod{font:400 12.8px/1.3 Calibri,Carlito,"Proza Libre",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#6e6964;margin:14px 0 0;padding:0;text-align:left}'; document.head.appendChild(s); }
+    return '<p class="serv-rod">' + RODAPE + '</p>';
+  };
+})();
+
 // Campo vazio fica vazio (administrador, 30/12/2026: "eu sempre acho que já tá digitado"): nenhum número de exemplo em cinza dentro do campo, em nenhuma tela.
 // Sai o exemplo que parece um valor já escrito (16; 5,2; ex.: 3 anos; 00000-000; CRMV-DF 0000). Dica escrita com palavras continua.
 (function () {
@@ -2350,7 +2401,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy.webmanifest?v=20261230211415">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Motoboy"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="motoboy-180.png?v=3"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="motoboy-escuro-192.png?v=3"><link rel="icon" type="image/png" href="motoboy-192.png?v=3"><link rel="manifest" href="motoboy.webmanifest?v=20261230222908">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Motoboy</title>
 <style>

@@ -2245,6 +2245,57 @@ window.CVH_DOCX = (() => {
   if (document.body) ligar(); else document.addEventListener('DOMContentLoaded', ligar);
 })();
 
+// Apresentação do orçamento como prestação de serviços hemoterápicos (administrador, 30/12/2026): o nome principal é o serviço e o hemocomponente vem embaixo,
+// como especificação técnica. Só muda o que aparece: o item guardado, o código, o valor e a conta continuam os mesmos.
+(function () {
+  if (window.cvhServ) return;
+  var RODAPE = 'O valor do serviço inclui a triagem e os exames do doador, a coleta, o processamento, o controle de qualidade, o armazenamento e a liberação do hemocomponente. O sangue é proveniente de doação voluntária e não é cobrado.';
+  var NOME = { CH: 'Concentrado de hemácias', CP: 'Concentrado de plaquetas', PFC: 'Plasma fresco congelado', PC: 'Plasma comum', PPC: 'Plasma pobre em crio', CRIO: 'Crioprecipitado', ST: 'Sangue total' };
+  var sa = function (t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+  // hemocomponente do item: a bolsa e os itens acrescentados (x…); exame, taxa e transporte nunca entram
+  function comp(x) {
+    var k = String(x.k || ''), n = sa(x.nome), c = String(x.cod || '').toUpperCase(); if (k !== 'bolsa' && !/^x/.test(k)) return '';
+    if (/^(TIP|PROVA|COOMBS|EQUIPO|ALIQ|LEUCO|CAMARA|TRANSP)/.test(c)) return '';
+    if (/pobre em crio/.test(n)) return 'PPC'; if (/crioprecipitado|\bcrio\b/.test(n)) return 'CRIO'; if (/plaqueta/.test(n)) return 'CP';
+    if (/plasma/.test(n)) return /fresco|\bpfc\b/.test(n) ? 'PFC' : 'PC'; if (/sangue total/.test(n)) return 'ST'; if (/concentrado de hemacias|\bch\b/.test(n)) return 'CH';
+    return k === 'bolsa' || /^CH(100|250|F)$/.test(c) ? 'CH' : { CP: 'CP', PFC: 'PFC', PFCF: 'PFC', CRIO: 'CRIO' }[c] || '';
+  }
+  // o: { esp, vol (volume do cálculo, quando o item não diz), tipo: {id, tipo, desleuco, lavado} da bolsa escolhida, interno (equipe) }
+  // devolve t (serviço), c (hemocomponente), d (especificação), q (quantidade) e u (valor unitário)
+  window.cvhServ = function (x, o) {
+    o = o || {}; x = x || {}; var bruto = String(x.nome || x.k || ''), m = /^\s*(\d+)\s*×\s*/.exec(bruto), q = Math.max(1, +x.qtd || (m ? +m[1] : 1) || 1), nome = bruto.replace(/^\s*\d+\s*×\s*/, '');
+    var P = nome.split(' · '), base = P[0], resto = P.slice(1), c = comp(x), v = +x.abonado > 0 && !(+x.valor) ? +x.abonado : +x.valor || 0, R = { q: q, u: Math.round(v / q * 100) / 100, hemo: c, t: nome, c: '', d: '' };
+    if (c) {
+      var b = sa(base), id = '', vol = '', txt = resto.join(' · '), fr = /fracionado da\s+(.+)$/.exec(txt); if (fr) { id = fr[1].trim(); txt = txt.replace(/,?\s*fracionado da\s+.+$/, ''); }
+      txt.split(' · ').forEach(function (s) { s = s.trim(); if (!s) return; if (/\bmL\b/i.test(s)) vol = s; else if (!id && /^(TESTE-|\d)/.test(s)) id = s; else if (s) vol = vol ? vol + ' • ' + s : s; });
+      if (!vol) { var ate = /at[eé]\s*\d+\s*mL/i.exec(base); vol = ate ? ate[0] : c === 'CH' && q === 1 && +o.vol > 0 ? 'aproximadamente ' + Math.round(+o.vol) + ' mL' : ''; }
+      var B = o.tipo && id && o.tipo.id === id ? o.tipo : {}, mod = c === 'CH' ? [/leucorred|desleuco|filtrad/.test(b) || B.desleuco || o.desleuco ? 'desleucocitado' : '', /lavad/.test(b) || B.lavado ? 'lavado' : ''].filter(Boolean).join(' e ') : '';
+      var esp = /felin|gato/.test(b) ? 'Felino' : /canin|\bcao\b|\bcaes\b/.test(b) ? 'Canino' : /fel|gat/.test(sa(o.esp)) ? 'Felino' : o.esp ? 'Canino' : '';
+      R.t = 'Preparo e liberação de hemocomponente'; R.c = NOME[c] + (mod ? ' ' + mod : '') + ' (' + c + ')';
+      // na tela da equipe continua escrito qual é a bolsa da tabela de preços (maior ou menor); no link, não
+      R.d = [esp, B.tipo || '', vol, id ? 'Bolsa ' + id : '', o.interno && (/\((bolsa [^)]+)\)/.exec(base) || [])[1] || ''].filter(Boolean).join(' • ').replace(/(\d) (mL)/g, '$1\u00a0$2').replace(/(\d) (C[HPR]|PFC|ST)\b/g, '$1\u00a0$2');
+      return R;
+    }
+    var k = String(x.k || ''), cod = String(x.cod || '').toUpperCase(), n = sa(base);
+    if (/^transp/.test(k) || /^TRANSP/.test(cod) || /^transporte/.test(n)) { R.t = 'Transporte especializado'; R.d = resto.join(' • ') || (/camara/.test(n) ? 'Câmara, levar e buscar' : ''); }
+    else if (cod === 'ALIQ' || /ali[qc]uotagem|alicotagem/.test(n)) { R.t = 'Alicotagem'; R.d = resto.join(' • ') || (+x.aliqN >= 2 ? x.aliqN + ' alíquotas' + (+x.aliqMl ? ' de ' + String(x.aliqMl).replace('.', ',') + ' mL' : '') : ''); }
+    else if (cod === 'LEUCO' || /leucorred|desleuco/.test(n)) R.t = 'Desleucocitação';
+    else if (/lavagem|lavado/.test(n)) R.t = 'Lavagem de hemácias';
+    else { R.t = base; R.d = resto.join(' • '); }
+    return R;
+  };
+  // nome curto, para listas numa linha só
+  window.cvhServCurto = function (x, o) { var r = window.cvhServ(x, o); return r.c || r.t; };
+  // desleucocitação cobrada à parte no mesmo orçamento: o concentrado aparece como desleucocitado
+  window.cvhServDesleuco = function (I) { return (I || []).some(function (x) { return x && !x.removido && !x.estornado && (String(x.cod || '').toUpperCase() === 'LEUCO' || /leucorred|desleucocita[cç]/i.test(sa(x.nome))) && (x.fixo || x.marcado); }); };
+  window.cvhServTem = function (I) { return (I || []).some(function (x) { return !!comp(x || {}); }); };
+  window.CVH_SERV_TITULO = 'Orçamento de serviços hemoterápicos veterinários';
+  window.cvhServRodape = function () {
+    if (!document.getElementById('cvhServCss')) { var s = document.createElement('style'); s.id = 'cvhServCss'; s.textContent = '@font-face{font-family:Calibri,Carlito,"Proza Libre";src:url(fonte-proza-regular.ttf);font-weight:400}.serv-rod{font:400 12.8px/1.3 Calibri,Carlito,"Proza Libre",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#6e6964;margin:14px 0 0;padding:0;text-align:left}'; document.head.appendChild(s); }
+    return '<p class="serv-rod">' + RODAPE + '</p>';
+  };
+})();
+
 // Campo vazio fica vazio (administrador, 30/12/2026: "eu sempre acho que já tá digitado"): nenhum número de exemplo em cinza dentro do campo, em nenhuma tela.
 // Sai o exemplo que parece um valor já escrito (16; 5,2; ex.: 3 anos; 00000-000; CRMV-DF 0000). Dica escrita com palavras continua.
 (function () {
@@ -2258,7 +2309,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261230211415">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Painel DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261230222908">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3778,7 +3829,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261230211415';
+  var VERSAO = '20261230222908';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -10009,7 +10060,7 @@ function telaOSver(id) {
   const arqs = osDocumentos(a).map(x => { const tira = x.tipo !== 'os' && x.tipo !== 'laudo' && !(x.tipo === 'requisicao' && rq.assinadoEm) && x.id; const bt = '<button type="button" class="btn sec2 peq" data-acao="' + (x.tipo === 'os' ? 'os-pdf-abrir' : 'fx-ver-arq') + '" data-id="' + esc(x.tipo === 'os' ? a.id : x.id) + '" data-v="' + esc(x.nome) + '">' + esc(x.nome) + '</button>';
     return tira ? '<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center">' + bt + '<button type="button" class="btn sec2 peq" data-acao="fx-arq-tirar" data-at="' + esc(a.id) + '" data-id="' + esc(x.id) + '" data-v="' + esc(x.nome) + '">Tirar</button></div>' : bt; }).join('');
   // 1. OS no padrão dos laudos (administrador, 05/12/2026)
-  const B = osBlocos(a, innerWidth < 700 ? 13 : 26, 'tela');
+  const B = osBlocos(a, innerWidth < 700 ? 13 : 26, 'tela', true);
   let h = passo(1, 'Ordem de serviço', true, '<style>' + OS_CSS + '</style><div class="osd otela"><div class="ob">' + B.cab + '</div>' + B.secs.map(([t, x]) => '<h4 class="os-sub">' + t + '</h4><div class="ob">' + x + '</div>').join('') +
     (B.obs ? '<h4 class="os-sub">Observações da DEA+</h4><div class="ob">' + B.obs + '</div>' : '') + '</div>' +
     '<div class="os-bts">' + (fim ? (D.fluxo && a.etapa === 'concluido' ? '<button class="btn peq" data-acao="fx-reabrir" data-id="' + a.id + '">Reabrir a OS</button>' : '') : '<button class="btn sec2 peq" data-acao="os-editar" data-id="' + a.id + '">Editar</button>') + '<button class="btn sec2 peq" data-acao="os-ver-doc" data-id="' + a.id + '">Ver a OS</button></div>' +
@@ -10133,7 +10184,7 @@ const OS_CSS = '.osd{-webkit-text-size-adjust:100%;text-size-adjust:100%}.osd .o
   '.osd.otela .ob{padding:10px 12px}.osd.otela .os-sub{padding-left:12px}.osd.otela .of{font-size:13px}.osd.otela .oobs{font-size:13.5px}.osd.otela .oe{grid-template-columns:repeat(3,minmax(0,1fr))}.osd.otela .oc b{font-size:13px}.osd.otela .oc span{font-size:10px}.osd.otela .ot{font-size:12.5px}' +
   '@media(min-width:760px){.osd.otela .oe{grid-template-columns:repeat(7,minmax(0,1fr))}}';
 // blocos da OS; cap: letras que cabem numa coluna (o que é longo ocupa 2 ou 3 colunas)
-function osBlocos(a, cap, modo) {
+function osBlocos(a, cap, modo, naOs) {
   const d = a.dados || {}, p = d.pedido || {}, P = p.paciente || {}, Rs = p.responsavel || {}, V = p.vet || {}, rq = d.requisicao || {}, c = rq.clinico || {}, H = Object.assign({}, d.hemograma || {});
   // no celular o rótulo fica em cima do valor (nada quebra no meio do rótulo); no A4, "Rótulo: valor" na mesma linha
   const emp = modo !== 'a4', rot = r => '<span>' + r + '<i>:</i></span> ';
@@ -10172,7 +10223,9 @@ function osBlocos(a, cap, modo) {
   const TT = { tipagem: 'Tipagem sanguínea', prova: 'Prova de compatibilidade', coombs: 'Teste de Coombs' };
   // só exames (administrador, 12/12/2026): cada exame com o papel (doador ou receptor) e o nome do doador
   const nmRo = P.nome || a.paciente || '', testes = XSo ? XSo.tip.map(t => t.papel === 'receptor' ? 'Tipagem sanguínea do receptor' + (nmRo ? ' ' + nmRo : '') : 'Tipagem sanguínea do doador' + (t.nome ? ' ' + t.nome : '')).concat(XSo.prova.map(x => 'Prova de compatibilidade entre o doador' + (x.doador ? ' ' + x.doador : '') + ' e o receptor' + (nmRo ? ' ' + nmRo : ''))).concat(its.filter(x => x.k === 'coombs').map(() => TT.coombs))
-    : its.length ? its.filter(x => TT[x.k]).map(x => TT[x.k]) : (p.testes || []).map(t => TT[t] || t), servs = its.filter(x => !TT[x.k]).map(x => x.k === 'transporte' ? 'Taxa de transporte' : String(x.nome || x.k).replace(/\s*·.*$/, ''));
+    : its.length ? its.filter(x => TT[x.k]).map(x => TT[x.k]) : (p.testes || []).map(t => TT[t] || t), servs = its.filter(x => !TT[x.k]).map(x => naOs ? cvhServCurto(x) : x.k === 'transporte' ? 'Taxa de transporte' : String(x.nome || x.k).replace(/\s*·.*$/, ''));
+  // na OS (nunca na requisição assinada), os mesmos nomes do orçamento (administrador, 30/12/2026)
+  if (naOs && bol.length) servs.unshift('Preparo e liberação de hemocomponente');
   const sem = (p.semTeste || []).map(x => x === 'prova' ? 'prova de compatibilidade' : 'tipagem').join(' e ');
   const uK = p.urgenciaCvh ? p.urgencia : rq.urgencia || p.urgencia, prev = c.previsao ? br(c.previsao.slice(0, 10)) + (c.previsao.length > 10 ? ' às ' + c.previsao.slice(11, 16) : '') : '';
   const rp = String(p.reservaPara || '').replace(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d).*/, '$3/$2/$1 às $4');
@@ -10194,7 +10247,7 @@ function osBlocos(a, cap, modo) {
   return { cab, secs, arqs, obs };
 }
 function fxOsHtml(a, cel) {
-  const d = a.dados || {}, rq = d.requisicao || {}, num = osNumero(a), B = osBlocos(a, cel ? 17 : 34, cel ? 'cel' : 'a4');
+  const d = a.dados || {}, rq = d.requisicao || {}, num = osNumero(a), B = osBlocos(a, cel ? 17 : 34, cel ? 'cel' : 'a4', true);
   const quando = e => br(String(e).slice(0, 10)) + ' às ' + new Date(e).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const base = (fxReqHtml(a, cel).match(/<style>[\s\S]*?<\/style>/) || [''])[0], p = d.pedido || {}, uK = p.urgenciaCvh ? p.urgencia : rq.urgencia || p.urgencia;
   const urgC = uK === 'emergencia' ? '#7E287F' : uK === 'urgente' ? '#BFB6AD' : '#5E7D4F', urgT = String(URG_TXT[uK] || '').toUpperCase();
@@ -14801,6 +14854,9 @@ function fxSobeOrc(D) {
   if (vol == null || ht == null || !isFinite(ht)) return null;
   const b = htMsg(ht); return { vol: Math.round(vol), faixa: (b - 2) + ' a ' + b + '%', bolsa: gato && !!bV };
 }
+// item do orçamento nas telas da equipe, com a mesma apresentação do link (administrador, 30/12/2026)
+const fxServDe = (x, o) => cvhServ(x, Object.assign({ interno: true }, o));
+const fxServHtml = (x, o, un) => { const s = fxServDe(x, o), sm = t => '<small style="display:block;color:#7A6079;font-weight:400">' + esc(t) + '</small>'; return '<b>' + esc(s.t) + '</b>' + (s.c ? '<span style="display:block;font-size:.94em;font-weight:600">' + esc(s.c) + '</span>' : '') + (s.d ? sm(s.d) : '') + (un ? sm('Quantidade ' + s.q + ' • Valor unitário ' + finR(un === true ? s.u : un)) : ''); };
 function fxOrcVerHtml(D) {
   const n = v => v == null || v === '' ? '' : String(v).replace('.', ','), C = D.calc || {}, cr = D.calcRes || {};
   const dados = [['Paciente', C.paciente], ['Responsável', C.responsavel], ['Médico veterinário', C.veterinario + (C.crmv ? ' · CRMV ' + C.crmv : '')], ['Clínica', C.clinica], ['Raça', C.raca], ['Sexo', C.sexo], ['Idade', C.idade], ['Peso', (pk => pk != null && pk !== '' ? n(pk) + ' kg' : '')(cr.peso != null ? cr.peso : C.peso)]].filter(x => String(x[1] || '').trim());
@@ -14811,17 +14867,19 @@ function fxOrcVerHtml(D) {
   const mk = new Set(D.marcados || []), I = (D.itens || []).filter(x => x.k !== 'desconto'), dc = (D.itens || []).find(x => x.k === 'desconto' && !x.removido);
   const marc = I.filter(x => mk.has(x.k) || x.fixo), comT = marc.some(x => ['tipagem', 'prova', 'coombs'].includes(x.k)), comB = marc.some(x => fxEhBolsa(x) && !x.removido);
   const valItem = x => x.k === 'transporte' ? (x.manual ? +x.valor || 0 : x.idaVolta ? (x.trajetos === 1 || x.trajetos === 2 ? fxTrajValor(x) : comT ? (comB ? x.idaVolta.ida + x.idaVolta.volta : x.idaVolta.ida) : x.idaVolta.volta) : null) : +x.valor || 0;
-  const lin = (t, v, sub) => '<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid #EDE8E1;overflow-wrap:break-word"><span><b>' + esc(t) + '</b>' + (sub ? '<small style="display:block;color:#7A6079">' + esc(sub) + '</small>' : '') + '</span><span style="white-space:nowrap">' + v + '</span></div>';
+  const oS = { esp: D.esp || cr.esp, vol: D.vol || cr.vol, tipo: D.bolsaInfo, desleuco: cvhServDesleuco(marc.map(x => Object.assign({}, x, { marcado: true }))) };
+  const lin = (x, v, sub, un) => '<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid #EDE8E1;overflow-wrap:break-word"><span>' + fxServHtml(x, oS, un) + (sub ? '<small style="display:block;color:#7A6079">' + esc(sub) + '</small>' : '') + '</span><span style="white-space:nowrap">' + v + '</span></div>';
   const base = marc.reduce((t, x) => t + (/^transp/.test(x.k) ? 0 : +x.valor || 0), 0), pct = dc ? +dc.pct || 0 : 0, pix = Math.round(base * pct) / 100;
   const tot = marc.reduce((t, x) => t + (valItem(x) || 0), 0), fora = I.filter(x => !(mk.has(x.k) || x.fixo));
   const H = D.hemo || {}, grupos = typeof hemoGrupos === 'function' ? hemoGrupos(H) : [];
-  return '<section class="cartao fx-c"><h3>Orçamento</h3>' + (D.aceito ? '<p class="nota">Aceito pelo responsável no link.</p>' : '<p class="nota">É o que está no link agora. Para mudar, use "Editar o orçamento".</p>') +
+  return '<section class="cartao fx-c"><h3>' + CVH_SERV_TITULO + '</h3>' + (D.aceito ? '<p class="nota">Aceito pelo responsável no link.</p>' : '<p class="nota">É o que está no link agora. Para mudar, use "Editar o orçamento".</p>') +
     (dados.length ? '<div class="fx-ver-g" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px;margin:6px 0 10px">' + dados.map(([t, v]) => '<div style="min-width:0;overflow-wrap:break-word"><small style="display:block;color:#7A6079">' + t + '</small><b>' + esc(v) + '</b></div>').join('') + '</div>' : '') +
     (calc ? '<p class="nota">Cálculo da HemoCalculadora: ' + esc(calc) + '.' + (sobe ? ' ' + (sobe.bolsa ? 'Com a bolsa de ' : 'Com ') + sobe.vol + ' mL, o hematócrito deve subir para uns ' + sobe.faixa + '.' : '') + '</p>' : '') +
-    marc.map(x => { const v = valItem(x); return lin(x.nome, v == null ? 'a calcular' : finR(v), x.k === 'transporte' ? fxTrajTxt(x, comT, comB) : ''); }).join('') +
-    '<div style="display:flex;justify-content:space-between;margin-top:10px;font-weight:700;border-top:1.5px solid #BFB6AD;padding-top:10px"><span>Total no crédito</span><span>' + finR(tot) + '</span></div>' +
+    '<div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:#7A6079;font-weight:600;margin:8px 0 4px"><span>Descrição do serviço</span><span>Valor total</span></div>' +
+    marc.map(x => { const v = valItem(x); return lin(x, v == null ? 'a calcular' : +x.abonado > 0 && !v ? '<s>' + finR(+x.abonado) + '</s> abonado' : finR(v), x.k === 'transporte' ? fxTrajTxt(x, comT, comB) : '', x.k === 'transporte' ? v : true); }).join('') +
+    '<div style="display:flex;justify-content:space-between;margin-top:10px;font-weight:700;border-top:1.5px solid #BFB6AD;padding-top:10px"><span>Total dos serviços</span><span>' + finR(tot) + '</span></div>' +
     '<p class="nota">' + (pix > 0 ? 'No Pix, com desconto de ' + n(pct) + '% (' + finR(pix) + '), fica ' + finR(tot - pix) + '.' : 'Sem desconto no Pix.') + '</p>' +
-    (fora.length ? '<p class="nota">Fora do link: ' + esc(fora.map(x => x.nome).join(', ')) + '.</p>' : '') + '</section>' +
+    (fora.length ? '<p class="nota">Fora do link: ' + esc(fora.map(x => cvhServCurto(x)).join(', ')) + '.</p>' : '') + (cvhServTem(marc.filter(x => !x.removido)) ? cvhServRodape() : '') + '</section>' +
     '<section class="cartao fx-c' + (D.hemoArq ? ' ok' : '') + '"><h3>Hemograma</h3>' +
     (D.hemoArq ? '<p><b class="arq-nome">' + esc(D.hemoArq.nome || 'Hemograma') + ' ✓</b><br><small>Anexado ' + esc(br(String(D.hemoArq.em || '').slice(0, 10))) + '. Vai para os arquivos da OS.</small></p>' + (D.hemoArq.arquivo ? '<div class="fx-bts" style="grid-template-columns:1fr"><button class="btn sec2" data-acao="fx-ver-arq" data-id="' + esc(D.hemoArq.arquivo) + '" data-v="' + esc(D.hemoArq.nome || 'Hemograma') + '">Ver o hemograma</button></div>' : '') : '<p class="nota">Nenhum hemograma anexado. Anexe o PDF ou a foto: ele vai para os arquivos da OS e os números preenchem a requisição.</p>') +
     (grupos.length ? grupos.map(([t, L]) => '<p style="margin:8px 0 2px"><b>' + esc(t) + '</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:4px 12px">' + L.map(([r, v]) => '<div style="min-width:0"><small style="color:#7A6079">' + esc(r) + '</small> <b>' + esc(v) + '</b></div>').join('') + '</div>').join('') : '') +
@@ -14830,7 +14888,7 @@ function fxOrcVerHtml(D) {
 // depois de enviar o valor ao link: a mensagem completa para mandar (valores e link) e o link sozinho
 // mensagem do link do orçamento, simples e igual em todo lugar (administrador, 08/12/2026); para o médico veterinário só muda o final
 // orçamento só de exames (sem bolsa, no Editar o orçamento): "Segue o orçamento do BOB", sem "da transfusão" (administrador, 11/12/2026)
-const fxMsgOrc = (sexo, pac, resp, url) => 'Olá! Segue o orçamento ' + (E.fxEd && E.fxEd.itens && !E.fxEd.itens.some(x => fxEhBolsa(x) && x.marcado) ? '' : 'da transfusão ') + fxDoDa(sexo, pac ? String(pac).toLocaleUpperCase('pt-BR') : pac) + '!\n\n' + (resp ? 'Confira e responda pelo link.' : 'Confira e envie ao responsável pelo link.') + '\n\n' + url;
+const fxMsgOrc = (sexo, pac, resp, url) => 'Olá! Segue o orçamento de serviços hemoterápicos ' + fxDoDa(sexo, pac ? String(pac).toLocaleUpperCase('pt-BR') : pac) + '!\n\n' + (resp ? 'Confira e responda pelo link.' : 'Confira e envie ao responsável pelo link.') + '\n\n' + url;
 function fxTaxaMsgBloco(R) {
   if (!R.chave) return '';
   // sem o valor na mensagem: o orçamento pode mudar depois e o link mostra sempre o valor atual (administrador, 08/12/2026).
@@ -15387,8 +15445,8 @@ function fxOrcTopicos(d) {
   const tot = (pg.estornos || []).length && pg.valorLiquido != null ? pg.valorLiquido : d.total, soma = I.reduce((t, x) => t + (+x.valor || 0), 0), desc = tot != null ? Math.round((soma - tot) * 100) / 100 : 0;
   const lin = (a, b, f) => '<li style="display:flex;justify-content:space-between;gap:12px' + (f ? ';font-weight:700;border-top:1.5px solid #BFB6AD;padding-top:6px;margin-top:4px;list-style:none' : '') + '"><span>' + a + '</span><span style="white-space:nowrap">' + b + '</span></li>';
   if (!I.length) return '<p style="margin:2px 0 8px">' + esc(tot != null ? finR(tot) : 'sem itens') + '</p>';
-  return '<ul style="margin:2px 0 10px;padding-left:18px">' + I.map(x => lin(esc(x.nome || x.k), +x.valor ? finR(+x.valor) : +x.abonado ? '<s>' + finR(+x.abonado) + '</s> abonado' : 'a calcular')).join('') +
-    (desc > 0.009 ? lin('Desconto' + (pg.forma === 'pix' ? ' no Pix' : ''), '− ' + finR(desc)) : '') + (tot != null ? lin('Total', finR(tot), 1) : '') + '</ul>' + (d.obsOrcamento ? '<p class="nota" style="margin:0 0 10px"><b>Observação interna</b> · ' + esc(d.obsOrcamento) + '</p>' : '');
+  return '<ul style="margin:2px 0 10px;padding-left:18px">' + I.map(x => lin(fxServHtml(x, { esp: ((d.pedido || {}).paciente || {}).especie, vol: d.volume, desleuco: cvhServDesleuco(I.map(y => Object.assign({}, y, { marcado: true }))) }, true), +x.valor ? finR(+x.valor) : +x.abonado ? '<s>' + finR(+x.abonado) + '</s> abonado' : 'a calcular')).join('') +
+    (desc > 0.009 ? lin('Desconto' + (pg.forma === 'pix' ? ' no Pix' : ''), '− ' + finR(desc)) : '') + (tot != null ? lin('Total dos serviços', finR(tot), 1) : '') + '</ul>' + (d.obsOrcamento ? '<p class="nota" style="margin:0 0 10px"><b>Observação interna</b> · ' + esc(d.obsOrcamento) + '</p>' : '');
 }
 function fxDdCartao(d, j, n, P, Rs, atId) {
   const x = (((d || {}).pedido || {}).doadores || [])[j] || {}, ed = E.fxDdEd && E.fxDdEd.at === atId && E.fxDdEd.j === j, tit = n > 1 ? '<h4 class="fx-g" style="margin-top:' + (j ? 14 : 0) + 'px">Doador ' + (j + 1) + '</h4>' : '';
@@ -15561,13 +15619,13 @@ function fxTipPrevHtml(X) {
   return '<div style="padding:10px 0 12px;border-top:1px dashed #E0D8CE">' + h + '</div>';
 }
 function fxEdItensHtml(X, D) {
-  return X.itens.map((x, i) => '<div class="fx-ed-l" style="display:grid;grid-template-columns:26px minmax(0,1fr) 84px;overflow-wrap:break-word;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #EDE8E1"><input type="checkbox" data-ed-ck="' + i + '"' + (x.marcado ? ' checked' : '') + ' style="accent-color:#7E287F;width:22px;height:22px"><span><b>' + esc(x.nome) + '</b>' + (fxTemQtd(x) ? '<span class="fx-qtd"><button type="button" data-acao="fx-ed-qtd" data-i="' + i + '" data-v="-1"' + ((+x.qtd || 1) <= 1 ? ' disabled' : '') + ' aria-label="Menos">−</button><b>' + (+x.qtd || 1) + '</b><button type="button" data-acao="fx-ed-qtd" data-i="' + i + '" data-v="1" aria-label="Mais">+</button></span>' : '') + (x.transp ? '<small style="display:block;color:#7A6079">' + (x.manual ? 'valor ajustado pela equipe' : x.semEndereco ? 'a calcular pela clínica' : 'calculado na taxa de transporte') + '</small>' + '<button type="button" class="btn sec2 peq" data-acao="fx-orc-taxa" style="margin-top:6px">' + (x.semEndereco && !x.manual ? 'Calcular pela clínica' : 'Calcular de novo pela clínica') + '</button>' : '') + (x.cod === 'ALIQ' ? '<span style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px"><label style="font-size:12px;color:#7A6079">Alíquotas<input type="text" inputmode="numeric" data-ed-an="' + i + '" value="' + esc(x.aliqN || '') + '" placeholder="2"></label><label style="font-size:12px;color:#7A6079">mL cada<input type="text" inputmode="decimal" data-ed-am="' + i + '" value="' + esc(x.aliqMl || '') + '" placeholder="65"></label></span><small style="display:block;color:#7A6079">No link, o CH sai com as alíquotas no lugar do "até 250 mL".</small>' : '') + (x.transp ? '' : '<button type="button" class="fx-abn' + (x.abonado ? ' on' : '') + '" data-acao="fx-ed-abonar" data-i="' + i + '">' + (x.abonado ? 'Abonado · desfazer' : 'Abonar') + '</button>') + '</span>' +
+  return X.itens.map((x, i) => '<div class="fx-ed-l" style="display:grid;grid-template-columns:26px minmax(0,1fr) 84px;overflow-wrap:break-word;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #EDE8E1"><input type="checkbox" data-ed-ck="' + i + '"' + (x.marcado ? ' checked' : '') + ' style="accent-color:#7E287F;width:22px;height:22px"><span>' + fxServHtml(x, { esp: X.D && X.D.esp, vol: X.D && X.D.vol, tipo: X.D && X.D.bolsaInfo, desleuco: cvhServDesleuco(X.itens.map(y => Object.assign({}, y, { fixo: false }))) }) + (fxTemQtd(x) ? '<span class="fx-qtd"><button type="button" data-acao="fx-ed-qtd" data-i="' + i + '" data-v="-1"' + ((+x.qtd || 1) <= 1 ? ' disabled' : '') + ' aria-label="Menos">−</button><b>' + (+x.qtd || 1) + '</b><button type="button" data-acao="fx-ed-qtd" data-i="' + i + '" data-v="1" aria-label="Mais">+</button></span>' : '') + (x.transp ? '<small style="display:block;color:#7A6079">' + (x.manual ? 'valor ajustado pela equipe' : x.semEndereco ? 'a calcular pela clínica' : 'calculado na taxa de transporte') + '</small>' + '<button type="button" class="btn sec2 peq" data-acao="fx-orc-taxa" style="margin-top:6px">' + (x.semEndereco && !x.manual ? 'Calcular pela clínica' : 'Calcular de novo pela clínica') + '</button>' : '') + (x.cod === 'ALIQ' ? '<span style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px"><label style="font-size:12px;color:#7A6079">Alíquotas<input type="text" inputmode="numeric" data-ed-an="' + i + '" value="' + esc(x.aliqN || '') + '" placeholder="2"></label><label style="font-size:12px;color:#7A6079">mL cada<input type="text" inputmode="decimal" data-ed-am="' + i + '" value="' + esc(x.aliqMl || '') + '" placeholder="65"></label></span>' : '') + (x.transp ? '' : '<button type="button" class="fx-abn' + (x.abonado ? ' on' : '') + '" data-acao="fx-ed-abonar" data-i="' + i + '">' + (x.abonado ? 'Abonado · desfazer' : 'Abonar') + '</button>') + '</span>' +
       (x.transp ? '<input type="text" inputmode="decimal" data-ed-v="' + i + '" placeholder="a calcular" value="' + (x.idaVolta ? esc(String(Math.round((x.idaVolta.ida + x.idaVolta.volta) * 100) / 100).replace('.', ',')) : '') + '" style="text-align:right">' : '<input type="text" inputmode="decimal" data-ed-v="' + i + '" value="' + esc(String(x.valor).replace('.', ',')) + '" style="text-align:right' + (x.abonado ? ';text-decoration:line-through;color:#8A7089' : '') + '">') + '</div>' + (x.k === 'tipagem' ? '<div id="fxEdTipPrev">' + fxTipPrevHtml(X) + '</div>' : '')).join('') +
     '<label class="rot" style="margin-top:10px">Acrescentar item da tabela de preços</label><select id="fxEdAdd"><option value="">Escolha o item…</option>' + X.precos.map(p => '<option value="' + esc(p.cod) + '">' + esc(p.nome + ' · ' + finR(p.valor)) + '</option>').join('') + '</select>' +
     '<div class="fx-bts" style="grid-template-columns:1fr;margin-top:8px"><button type="button" class="btn sec2" data-acao="fx-ed-transp2">Acrescentar outro transporte (outro lugar)</button></div>' +
     '<div class="fx-ed-l" style="display:grid;grid-template-columns:26px minmax(0,1fr) 84px;gap:8px;align-items:center;padding:8px 0;margin-top:10px;border-top:1px solid #EDE8E1"><span></span><span><b>Desconto no Pix (%)</b><small style="display:block;color:#7A6079">' + (pode('admin') ? 'só no Pix, sobre os itens da DEA+, sem o transporte. O crédito fica com o total cheio' : 'só no Pix, até 10%, sobre os itens da DEA+; acima disso, só o administrador') + '</small></span><input type="text" inputmode="decimal" id="fxEdDesc" placeholder="0" value="' + esc(X.desc || '') + '" style="text-align:right"></div>' +
     '<label class="rot" style="margin-top:12px">Observação interna</label><textarea id="fxEdObs" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box" placeholder="Só a equipe vê. Não aparece no link.">' + esc(X.obs || '') + '</textarea>' +
-    (t => '<div id="fxEdAb" style="display:flex;justify-content:space-between;margin-top:12px;color:#7A6079"' + (E.fxEd.ab > 0 ? '' : ' hidden') + '><span>Abonado</span><span>− ' + finR(E.fxEd.ab || 0) + '</span></div><div class="tot" style="display:flex;justify-content:space-between;margin-top:' + (E.fxEd.ab > 0 ? 4 : 12) + 'px;font-weight:700"><span>Total</span><span id="fxEdTot">' + finR(t) + '</span></div><p class="nota" id="fxEdPix">' + fxEdPixTxt() + '</p>')(fxEdTotal());
+    (t => '<div id="fxEdAb" style="display:flex;justify-content:space-between;margin-top:12px;color:#7A6079"' + (E.fxEd.ab > 0 ? '' : ' hidden') + '><span>Abonado</span><span>− ' + finR(E.fxEd.ab || 0) + '</span></div><div class="tot" style="display:flex;justify-content:space-between;margin-top:' + (E.fxEd.ab > 0 ? 4 : 12) + 'px;font-weight:700"><span>Total dos serviços</span><span id="fxEdTot">' + finR(t) + '</span></div><p class="nota" id="fxEdPix">' + fxEdPixTxt() + '</p>')(fxEdTotal());
 }
 // mudança na conferência da mesma tela: grava sozinha, o link fica sempre igual ao que está marcado
 function fxEdAuto() {
@@ -16488,7 +16546,7 @@ function pintarOrcMod() {
   const item = o => { const d = o.dados || {}, L0 = d.link || {}, I = omItens(o), x = situOrc(o), g = omGrupo(o), tem = !!o.chave && !!L0.itens;
     const pac = String(d.paciente || o.at_paciente || '').toUpperCase() || 'Paciente não informado';
     const tag = g === 'arquivados' ? '<span class="tag al">' + esc((d.arquivado ? 'arquivado' : ORC_MOT[x.m] || x.m || 'não seguiu')) + '</span>' : g === 'finalizados' ? '<span class="tag ok">finalizado</span>' : g === 'atendimentos' ? '<span class="tag ok">' + esc(o.at_etapa && ETAPA_PEDH[o.at_etapa] ? ETAPA_PEDH[o.at_etapa] : 'aceito') + '</span>' : '<span class="tag">' + (tem ? (L0.enviadoEm || (L0.visto || {}).primeiro ? 'link enviado' : 'link pronto') : 'só calculado') + '</span>';
-    const oque = tem ? I.map(y => String(y.nome || y.k).replace(/\s*·.*$/, '')).join(', ') : [d.comp && d.comp !== 'avulso' ? d.comp + (d.vol ? ' ' + d.vol + ' mL' : '') : '', d.esp].filter(Boolean).join(' · ');
+    const oque = tem ? I.map(y => cvhServCurto(y)).join(', ') : [d.comp && d.comp !== 'avulso' ? d.comp + (d.vol ? ' ' + d.vol + ' mL' : '') : '', d.esp].filter(Boolean).join(' · ');
     const tot = tem ? omTotal(o) : 0;
     const bts = g === 'abertos' ? (tem ? '<button class="btn" data-acao="om-abrir" data-id="' + esc(o.id) + '">Abrir o orçamento</button>' : '<button class="btn" data-acao="orc-retomar" data-id="' + esc(o.id) + '">Retomar o cálculo</button>') + '<button class="btn sec2" data-acao="om-arquivar" data-id="' + esc(o.id) + '">Arquivar</button>'
       : g === 'atendimentos' || g === 'finalizados' ? (o.atendimento ? '<button class="btn" data-acao="om-at" data-v="' + esc(o.atendimento) + '">Abrir o atendimento</button>' : '') + (tem ? '<button class="btn sec2" data-acao="om-abrir" data-id="' + esc(o.id) + '">Ver o orçamento</button>' : '')
