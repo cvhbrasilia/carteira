@@ -62,7 +62,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261231151556';
+  var VERSAO = '20261231155235';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -2192,11 +2192,52 @@ window.CVH_DOCX = (() => {
 // Só no módulo que tem window.CVH_LAT_MOD = { barra: 'seletor da barra de fora' }. A barra é a mesma (ações e classes), só muda de lugar; a de dentro de uma aba continua em cima.
 // [data-latfora] fica embaixo, fora da página. No computador nada muda.
 (function () {
+  // MEDIDA ÚNICA das abas na lateral, para as telas do painel (Index.html) e para os módulos (administrador, 31/12/2026: sem espaço branco à toa, sempre uma marca do pattern em
+  // cima e embaixo, e as abas todas à vista). A página tem a altura do que há nela (ou da tela); as abas cabem todas na tela, com o nome em duas linhas quando precisa (letra
+  // nunca menor que 13); se ainda assim não couberem, a coluna corre com o dedo, ocupa sempre a altura que está à vista e a aba aberta aparece inteira
+  var st0 = document.createElement('style');
+  st0.textContent = '.lat-abas.lat-2>button>span{display:inline-flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px!important;font-size:var(--lat-f,14.5px);line-height:1.12;white-space:normal!important;text-align:center;max-height:var(--lat-m,none);overflow-wrap:normal;word-break:normal;hyphens:none}.lat-abas.lat-2>button>span>b{font-size:11.5px!important;padding:3px 0!important}' +
+    '.lat-abas.lat-abas.lat-abas.lat-abas.lat-rola{grid-auto-rows:var(--lat-l,110px)!important;padding-bottom:0!important}.lat-abas.lat-rola>button{min-height:0}';
+  (document.head || document.documentElement).appendChild(st0);
+  var M = 46, ROLOU = {};
+  var por = function (x, a, v) { if (x.style.getPropertyValue(a) !== v) x.style.setProperty(a, v); };
+  window.CVH_LAT_MEDE = function (el, R) { // R: alt (altura à vista), base (topo da página na rolagem), livre (altura até o fim da tela), sc (quem rola), pos() (quanto já rolou)
+    var ab = el.querySelector(':scope>.lat-abas'), pg = el.querySelector(':scope>.lat-pg'), c = pg.querySelector(':scope>.lat-c'), B = [].filter.call(ab.children, function (x) { return x.tagName === 'BUTTON' && !x.hidden; }), n = B.length; if (!n) return;
+    var on = B.findIndex(function (x) { return x.matches('.on,.sel,.ativa'); }), k = Math.max(0, on >= 0 ? on : +el.dataset.n || 0), g = (n - 1) * 4, livre = Math.max(260, R.livre); el.__k = k;
+    var S = B.map(function (x) { return x.firstElementChild; }), nomes = B.map(function (x) { return x.textContent; }).join('|'), sig = livre + '|' + nomes, chave = B.map(function (x) { return x.dataset.v || ''; }).join(), Z = el.__z;
+    if (!Z || Z.sig !== sig) {
+      ab.classList.remove('lat-2'); var um = Math.max.apply(null, S.map(function (x) { return x.offsetHeight; })) + 16; Z = { sig: sig, rola: false };
+      if (n * um + g > livre) {
+        var h0 = (livre - g) / n, serve = function (fo, m) { por(ab, '--lat-f', fo + 'px'); por(ab, '--lat-m', m + 'px'); return S.every(function (x) { return x.offsetWidth <= 49 && x.scrollHeight <= x.offsetHeight + 1 && x.offsetHeight <= m + 1; }); }, coube = false;
+        ab.classList.add('lat-2'); [14.5, 14, 13.5, 13].some(function (fo) { return (coube = serve(fo, Math.floor(h0 - 6))); });
+        if (!coube) { var m = 60; while (m < um && !serve(14.5, m)) m += 6; Z.rola = true; Z.linha = m + 14; }
+      }
+      el.__z = Z; ab.classList.toggle('lat-rola', Z.rola); if (Z.rola) por(ab, '--lat-l', Z.linha + 'px');
+    }
+    var alturaAbas = function () { por(ab, '--lat-a', (Z.rola ? Math.max(200, Math.min(el.offsetHeight || livre, R.alt - Math.max(4, R.base - R.pos()) - 6)) : livre) + 'px'); };
+    alturaAbas(); if (Z.rola) por(ab, '--lat-a', livre + 'px');
+    var h = Z.rola ? Z.linha : (livre - g) / n, y = k * (h + 4);
+    if (Z.rola) {
+      if (!el.__v) { el.__v = 1; ab.scrollTop = ROLOU[chave] || 0; if (y < ab.scrollTop) ab.scrollTop = y; else if (y + h > ab.scrollTop + livre) ab.scrollTop = y + h - livre; ab.addEventListener('scroll', function () { ROLOU[chave] = ab.scrollTop; }, { passive: true });
+        (R.sc || window).addEventListener('scroll', function sobe() { if (!el.isConnected) return (R.sc || window).removeEventListener('scroll', sobe); alturaAbas(); }, { passive: true }); }
+      y = Math.max(0, y - ab.scrollTop); if (R.pos() > 0) alturaAbas();
+    }
+    // conteúdo na altura da aba aberta; quem está escrevendo não vê a tela pular
+    var ch = c.offsetHeight, H = Math.max(livre, ch + 2 * M), t = Math.max(M, Math.min(H - ch - M, y + h / 2 - ch / 2)), foco = document.activeElement;
+    if (el.__t != null && (el.__l === livre || c.contains(foco)) && c.querySelector('input,textarea,select')) t = Math.max(M, Math.min(el.__t, H - ch - M));
+    el.__t = t; el.__l = livre; por(el, '--lat-h', H + 'px'); por(pg, '--lat-t', Math.round(t) + 'px');
+    // pattern: no espaço que sobra, em cima e embaixo; onde a aba aberta encosta na borda, só a marca no canto, para o branco dela emendar na página
+    var a = Math.min(t, y) - 6, b = Math.max(t + ch, y + h) + 6, Q = function (cor) { var f = [], T = Math.round(a), D = Math.round(H - b), sobe = a >= M - 12, desce = D >= M - 12;
+      f.push(sobe ? 'linear-gradient(180deg,' + cor + ',transparent) 0 0/100% ' + T + 'px no-repeat' : 'radial-gradient(ellipse 88% 100% at 100% 0,' + cor + ',transparent) 0 0/100% ' + (M + 4) + 'px no-repeat');
+      f.push(desce ? 'linear-gradient(0deg,' + cor + ',transparent) 0 100%/100% ' + D + 'px no-repeat' : 'radial-gradient(ellipse 88% 100% at 100% 100%,' + cor + ',transparent) 0 100%/100% ' + (M + 4) + 'px no-repeat'); return f.join(','); };
+    var I = pg.querySelectorAll(':scope>i'), F = Q('A') ; if (el.__f !== F) { el.__f = F; I[0].style.background = Q('var(--lt-off,#E6E1DB)'); I[1].style.background = Q('var(--lt-fim,#BFB6AD)'); }
+  };
+
   var C = window.CVH_LAT_MOD; if (!C || window.CVH_LAT) return;
   var A = '.lat-abas.lat-abas.lat-abas.lat-abas';
   var css = '.lat{--lt-off:#E6E1DB;--lt-tx:#7A4678;--lt-on:#7E287F;--lt-fio:#BFB6AD;--lt-fim:#BFB6AD;--lt-n:#F3F0EC;display:grid;grid-template-columns:52px minmax(0,1fr);align-items:stretch}' +
     A + '{display:grid!important;grid-auto-rows:minmax(0,1fr);gap:4px!important;position:sticky!important;top:4px!important;align-self:start;z-index:2;height:var(--lat-a,560px);width:auto;margin:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;overflow:visible!important}' +
-    A + '.lat-rola{grid-auto-rows:minmax(var(--lat-l,90px),1fr);overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:none;overscroll-behavior:auto;width:54px;margin-right:-2px!important;padding-bottom:var(--lat-b,0px)!important}.lat-abas.lat-rola::-webkit-scrollbar{display:none}' +
+    A + '.lat-rola{grid-auto-rows:minmax(var(--lat-l,90px),1fr);overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:none;overscroll-behavior:auto;width:54px;margin-right:-2px!important;}.lat-abas.lat-rola::-webkit-scrollbar{display:none}' +
     A + '>button:not([hidden]){display:flex!important;align-items:center;justify-content:center;width:52px!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:14px 0 0 14px!important;background:var(--lt-off)!important;color:var(--lt-tx)!important;font-size:15.5px!important;font-weight:700!important;line-height:1;box-shadow:none!important;transform:none!important;-webkit-tap-highlight-color:transparent}' +
     A + '>button.on{width:54px!important;margin-right:-2px!important;background:#fff!important;color:var(--lt-on)!important;border:1.5px solid var(--lt-fio)!important;border-right:0!important;border-bottom:6px solid var(--lc,#BFB6AD)!important}' +
     '.lat-abas>button:nth-child(4n+1){--lc:var(--lt-c1,#7E287F)}.lat-abas>button:nth-child(4n+2){--lc:var(--lt-c2,#BFB6AD)}.lat-abas>button:nth-child(4n+3){--lc:var(--lt-c3,#7E287F)}.lat-abas>button:nth-child(4n+4){--lc:var(--lt-c4,#BFB6AD)}' +
@@ -2208,23 +2249,12 @@ window.CVH_DOCX = (() => {
     '.wrap:has(>.lat){padding-bottom:max(14px,env(safe-area-inset-bottom))!important}.wrap:has(>.lat)>.topo{margin-bottom:10px}';
   var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
   var cel = function () { return window.matchMedia('(max-width:760px)').matches; };
-  var por = function (x, a, v) { if (x.style.getPropertyValue(a) !== v) x.style.setProperty(a, v); };
-  var ROL = {}; // onde a coluna das abas estava ao redesenhar a tela
   function mede(el) {
     if (!el.isConnected || !el.offsetWidth) return;
-    var ab = el.querySelector(':scope>.lat-abas'), pg = el.querySelector(':scope>.lat-pg'), c = pg.querySelector(':scope>.lat-c'), B = [].filter.call(ab.children, function (x) { return !x.hidden; }), n = B.length; if (!n) return;
-    var k = Math.max(0, B.findIndex(function (x) { return x.classList.contains('on'); })), alt = document.documentElement.clientHeight || innerHeight; el.__k = k;
-    var nome = Math.max.apply(null, B.map(function (x) { return x.firstElementChild.offsetHeight; })) + 16, base = el.getBoundingClientRect().top + (window.scrollY || 0), fora = el.nextElementSibling ? el.nextElementSibling.offsetHeight + 16 : 0;
-    // cabendo todas com menos folga, ficam todas à vista; senão, folga normal e a coluna corre
-    var livre = Math.floor(alt - base - fora - (parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 14)); if (n * nome + (n - 1) * 4 > livre) nome += 18;
-    var H = Math.max(livre, n * nome + (n - 1) * 4), h = (H - (n - 1) * 4) / n, y = k * (h + 4), ch = c.offsetHeight, vis = alt - 8;
-    var t = Math.max(12, Math.min(H - ch - 14, y + h / 2 - ch / 2 - 1.5)); if (c.querySelector('input,textarea,select') && el.__t != null && el.__h === H) t = el.__t; if (base + H > alt + 24) t = 12; el.__t = t; el.__h = H;
-    por(ab, '--lat-a', Math.min(H, vis) + 'px'); por(ab, '--lat-l', H > vis ? Math.floor(nome) + 'px' : '0px'); if (ab.classList.contains('lat-rola') !== H > vis) ab.classList.toggle('lat-rola', H > vis);
-    por(ab, '--lat-b', Math.max(0, Math.ceil(base + 4)) + 'px'); por(el, '--lat-h', H + 'px'); por(pg, '--lat-t', Math.round(t) + 'px');
-    var a = Math.min(t, y) - 6, b = Math.max(t + ch, y + h) + 6, G = function (c0, c1) { return 'linear-gradient(180deg,' + (a > 10 ? c1 + ' 0,' : '') + c0 + ' ' + Math.max(0, Math.round(a)) + 'px,' + c0 + ' ' + Math.round(b) + 'px' + (b < H - 10 ? ',' + c1 + ' ' + H + 'px' : '') + ')'; }, I = pg.querySelectorAll(':scope>i');
-    por(I[0], 'background-image', G('#fff', 'var(--lt-off)')); por(I[1], 'background-image', G('transparent', 'var(--lt-fim)'));
-    // muitas abas: a coluna corre com o dedo e a aberta fica sempre à vista
-    if (!el.__v && ab.classList.contains('lat-rola')) { el.__v = 1; ab.scrollTop = ROL[C.barra] || 0; var o = B[k], topo = o.offsetTop - ab.offsetTop; if (o.offsetParent === ab) topo = o.offsetTop; if (topo < ab.scrollTop) ab.scrollTop = topo; else { var ve = Math.min(ab.clientHeight, alt - Math.max(4, ab.getBoundingClientRect().top)) - 6; if (topo + o.offsetHeight > ab.scrollTop + ve) ab.scrollTop = topo + o.offsetHeight - ve; } ab.addEventListener('scroll', function () { ROL[C.barra] = ab.scrollTop; }, { passive: true }); }
+    var alt = document.documentElement.clientHeight || innerHeight, base = el.getBoundingClientRect().top + (window.scrollY || 0), fora = el.nextElementSibling ? el.nextElementSibling.offsetHeight + 16 : 0;
+    // página que começa lá embaixo (app Conecta, depois dos bancos): vale a tela inteira
+    var livre = Math.floor(alt - base - fora - (parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 14)); if (base > alt * 0.4) livre = Math.floor(alt - fora - 24);
+    window.CVH_LAT_MEDE(el, { alt: alt, base: base, livre: livre, sc: window, pos: function () { return window.scrollY || 0; } });
   }
   window.CVH_LAT = function () {
     if (!cel()) return;
@@ -2471,7 +2501,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Monitoramento da transfusão · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261231151556">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Monitoramento da transfusão · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20261231155235">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ficha de monitoramento da transfusão · DEA+</title>
 <style>
