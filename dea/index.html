@@ -2467,7 +2467,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261231184145">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carteira de saúde"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#BFB6AD"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icone-escuro-192.png?v=2"><link rel="icon" type="image/png" href="icone-192.png?v=2"><link rel="manifest" href="carteira.webmanifest?v=20261231190612">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -4011,7 +4011,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261231184145';
+  var VERSAO = '20261231190612';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -13755,12 +13755,23 @@ async function fxFaltaExames(a) {
     M[ch] = a.falta_laudo.filter(k => k === 'coombs' || (k === 'tipagem' ? X.tip : X.prova).some(x => !T[x.k])); } catch (_) { return; } }
   a.falta_laudo = M[ch];
 }
+// arquivado ou excluído pelo × do quadro: só a linha sai; o quadro continua aberto, na mesma aba e na mesma altura, para arquivar o próximo (administrador, 31/12/2026)
+async function fxqSaiu(o, at) {
+  const box = $('#pedHome'); if (!box) return telaHome();
+  const x = [...box.querySelectorAll('.fx-x')].find(b => b.dataset.o === (o || '') && b.dataset.a === (at || '')), li = x && x.closest('.fx-li');
+  if (li) { const rol = box.closest('main.tela') || document.scrollingElement, L = [...li.closest('.fx-subq').querySelectorAll('.fx-li')], ant = L[L.length - 1] === li ? L[L.length - 2] : null, y = li.getBoundingClientRect().top, a = li.previousElementSibling, d = li.nextElementSibling;
+    li.remove(); if (a && a.classList.contains('fx-dia') && (!d || d.classList.contains('fx-dia'))) a.remove();
+    if (ant) rol.scrollTop += ant.getBoundingClientRect().top - y; }   // era o último da lista: o de cima vem para o mesmo lugar do dedo
+  E.fxqSeg = true; try { await pedidosHome(); } finally { E.fxqSeg = false; }
+}
 async function pedidosHome() {
   let r; try { r = await api('estPedidosAbertos', E.sessao); } catch (_) { return; }
   const box = $('#pedHome'); if (!box || !r) return;
   let F = []; try { F = await api('fxAbertos', E.sessao) || []; } catch (_) {}
   if (podeVivo()) { try { E.emRota = await api('trpEmRota', E.sessao); } catch (_) {} }
   await Promise.all(F.filter(a => a.com_bolsa === false && ['entregue', 'concluido'].includes(a.etapa) && (a.falta_laudo || []).some(k => k !== 'coombs')).slice(0, 8).map(fxFaltaExames));
+  // o quadro refeito fica na mesma altura da tela (fxqSaiu): mede agora e acerta logo depois de desenhar
+  if (E.fxqSeg) { const rol = box.closest('main.tela') || document.scrollingElement, t0 = box.getBoundingClientRect().top; queueMicrotask(() => { const d = box.getBoundingClientRect().top - t0; if (Math.abs(d) > 1) rol.scrollTop += d; }); }
   F.sort((a, b) => tsDe(b.criado, b.atualizado) - tsDe(a.criado, a.atualizado));
   // entregue e não marcado como transfundido até o dia seguinte: vai para a aba "Marcar transfusão" (administrador, 09/12/2026)
   const diaSP = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('sv', { timeZone: 'America/Sao_Paulo' }); };
@@ -21486,11 +21497,11 @@ const ACOES = {
       const mrc = () => bm.forEach(x => { const on = x.dataset.m === tm.value.trim(); x.setAttribute('aria-pressed', on); });
       bm.forEach(x => { x.onclick = () => { tm.value = tm.value.trim() === x.dataset.m ? '' : x.dataset.m; mrc(); }; }); tm.oninput = mrc;
       if (ex) ex.onclick = async () => { if (!confirm('Excluir ' + nome + '? O link deixa de abrir e sai das listas e das estatísticas.')) return; ex.disabled = true;
-        try { await api('fxAtExcluir', E.sessao, at ? { atendimento: at, motivo: c.querySelector('#fxqMot').value.trim() || 'excluído no quadro' } : { orcamento: o, motivo: c.querySelector('#fxqMot').value.trim() || 'excluído no quadro' }); E.txEst = null; fecharFolha(); toast('Excluído.'); telaHome(); } catch (e) { ex.disabled = false; toast(e.message, 7000); } };
+        try { await api('fxAtExcluir', E.sessao, at ? { atendimento: at, motivo: c.querySelector('#fxqMot').value.trim() || 'excluído no quadro' } : { orcamento: o, motivo: c.querySelector('#fxqMot').value.trim() || 'excluído no quadro' }); E.txEst = null; fecharFolha(); toast('Excluído.'); fxqSaiu(o, at); } catch (e) { ex.disabled = false; toast(e.message, 7000); } };
       c.querySelector('#fxqArq').onclick = async ev => { const bt = ev.currentTarget, mot = c.querySelector('#fxqMot').value.trim();
         if (!mot) { toast('Escolha ou escreva o motivo para arquivar.', 5000); return; }
         if (!o) { toast('Este atendimento não tem orçamento para arquivar. Peça ao administrador.', 7000); return; }
-        bt.disabled = true; try { await api('fxOrcArquivar', E.sessao, o, { motivo: mot }); E.txEst = null; fecharFolha(); toast('Arquivado.', 4000); telaHome(); } catch (e) { bt.disabled = false; toast(e.message, 7000); } };
+        bt.disabled = true; try { await api('fxOrcArquivar', E.sessao, o, { motivo: mot }); E.txEst = null; fecharFolha(); toast('Arquivado.', 4000); fxqSaiu(o, at); } catch (e) { bt.disabled = false; toast(e.message, 7000); } };
     }); },
   'fx-orc-excluir': async b => { if (!confirm('Excluir este orçamento? O link deixa de abrir e o orçamento sai da lista e das estatísticas.')) return; b.disabled = true;
     try { await api('fxAtExcluir', E.sessao, { orcamento: b.dataset.id, motivo: 'excluído no editor' }); E.orc = (E.orc || []).filter(x => x.id !== b.dataset.id); E.orcM = (E.orcM || []).filter(x => x.id !== b.dataset.id); E.orcRel = null; toast('Orçamento excluído.'); ACOES['fx-orc-ed-voltar'](); } catch (e) { b.disabled = false; toast(e.message, 6000); } },
