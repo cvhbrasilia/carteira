@@ -64,7 +64,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261231155235';
+  var VERSAO = '20261231162009';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -72,7 +72,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
     try { var u = new URL(W.location.href); u.searchParams.set('atualizado', v); W.location.replace(u.toString()); } catch (e) { try { W.location.reload(); } catch (e2) { location.reload(); } } }
   if (q.get('atualizado')) { try { var u0 = new URL(location.href); u0.searchParams.delete('atualizado'); history.replaceState(history.state, '', u0.toString()); } catch (e) {} }
   function conferirVersao() {
-    if (document.hidden) return;
+    if (document.hidden || window.name === 'cvhPagina') return;   // página por cima do painel: quem avisa é o painel, depois
     fetch('versao.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (v) {
       v = String(v || '').trim(); if (!v || v === VERSAO || document.getElementById('cvhVersao')) return;
       // o Cartão doador só mostra o cartão: troca de versão sozinho, sem pedir toque
@@ -1471,6 +1471,48 @@ window.__dbg={S:S,integrity:integrity};
   window.open = function (u) { var id = idDe(u); if (id && painel()) { ver(id, 'Arquivo', String(u)); return { closed: false, close: function () {}, focus: function () {} }; } return abrir.apply(window, arguments); };
 })();
 
+// Páginas do próprio app abertas de dentro do painel no celular (vistoria e demonstração, termos, monitoramento, links do responsável etc.) (administrador, 31/12/2026):
+// no app instalado, o iPhone abria a página no lugar do painel e, ao voltar, o painel recomeçava do início. Agora ela abre por cima, com Voltar e Painel no alto,
+// e fechar devolve a tela exatamente como estava. No computador continua em outra aba; fora do painel nada muda.
+(function () {
+  var NOME = 'cvhPagina', dentro = window.name === NOME && window.parent !== window;
+  if (dentro) { var volta = function () { try { window.parent.CVH_PAGINA_FECHAR(window); } catch (e) {} }; try { history.back = volta; window.close = volta; } catch (e) {} }
+  var ua = navigator.userAgent, cel = /iPhone|iPad|iPod|Android|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
+  var PAG = /\/(vistoria|monitoramento|termo|termo-camara|termo-testes|termo-pcr|acompanhar|orcamento|parcela|entrega|requisicao|cadastro-doador|doacao|laudos|campanha|manual-transfusao)\.html$/;
+  function painel() { try { return window.CVH_PAINEL && typeof window.CVH_PONTE === 'function' ? window : window.parent !== window && window.parent.CVH_PAINEL && typeof window.parent.CVH_PONTE === 'function' ? window.parent : null; } catch (e) { return null; } }
+  function interna(u) { var w = cel && u ? painel() : null; if (!w) return null; try { var x = new URL(String(u), w.location.href); return x.origin === w.location.origin && PAG.test(x.pathname) ? { w: w, u: x.href } : null; } catch (e) { return null; } }
+  if (window.CVH_PAINEL && window.parent === window) {
+    window.CVH_PAGINA_FECHAR = function (de) {
+      var L = document.querySelectorAll('.cvh-pag:not([hidden])'), ov = null, i; for (i = L.length - 1; i >= 0; i--) if (!de || L[i].querySelector('iframe').contentWindow === de) { ov = L[i]; break; }
+      if (!ov) return; ov.hidden = true;
+      // a página guarda o que estava preenchido antes de sair (o mesmo de quando era fechada) e só depois é retirada
+      try { var w = ov.querySelector('iframe').contentWindow; w.dispatchEvent(new w.Event('pagehide')); } catch (e) {}
+      setTimeout(function () { ov.remove(); }, 5000);
+    };
+    window.CVH_PAGINA = function (u) {
+      if (!document.getElementById('cvhPagCss')) { var s = document.createElement('style'); s.id = 'cvhPagCss'; s.textContent = '.cvh-pag{position:fixed;inset:0;z-index:300;background:#F8F6F4;display:flex;flex-direction:column}.cvh-pag[hidden]{display:none}.cvh-pag .mod-barra{position:static;flex:none}.cvh-pag iframe{flex:1;width:100%;min-height:0;border:0;background:#F8F6F4}'; document.head.appendChild(s); }
+      var ov = document.createElement('div'); ov.className = 'cvh-pag'; ov.innerHTML = '<div class="mod-barra"><button type="button" data-pg="voltar">‹ Voltar</button><button type="button" data-pg="painel">Painel</button><b></b></div><iframe name="' + NOME + '" allow="camera; microphone; geolocation; clipboard-write; web-share"></iframe>';
+      var f = ov.querySelector('iframe'), b = ov.querySelector('b');
+      if (window.CVH_APP === 'conecta') ov.querySelector('[data-pg=painel]').remove();
+      f.onload = function () { try { b.textContent = f.contentDocument.title || ''; } catch (e) {} };
+      ov.addEventListener('click', function (ev) { var x = ev.target.closest('[data-pg]'); if (!x) return; var p = x.dataset.pg; window.CVH_PAGINA_FECHAR(f.contentWindow); if (p === 'painel' && typeof irPainel === 'function') irPainel(); });
+      f.src = u; document.body.appendChild(ov); return true;
+    };
+  }
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest && ev.target.closest('a[href]'), x; if (!a || ev.defaultPrevented || a.hasAttribute('download') || !(x = interna(a.href))) return;
+    ev.preventDefault(); x.w.CVH_PAGINA(x.u);
+  });
+  var abrir = window.open;
+  window.open = function (u) { var x = interna(u); if (x) { x.w.CVH_PAGINA(x.u); return { closed: false, close: function () {}, focus: function () {}, location: {} }; } return abrir.apply(window, arguments); };
+  // endereço que ainda depende do servidor: no computador a aba é aberta antes (senão o navegador bloqueia); no celular, só quando o endereço chega
+  window.cvhAbrirPagina = async function (pega) {
+    var w = cel && painel() ? null : abrir.call(window, '', '_blank'), u;
+    try { u = await pega(); } catch (e) { if (w) w.close(); throw e; }
+    if (w) w.location = u; else { var x = interna(u); if (x) x.w.CVH_PAGINA(x.u); else location.href = u; }
+  };
+})();
+
 // Painel DEA+ · campo de digitação sempre visível acima do teclado do celular (vale para todas as telas e módulos).
 // O iPhone não rola a tela quando o campo está no fim da página ou dentro de um módulo: aqui o sistema abre espaço
 // embaixo e sobe o campo para o meio da parte visível, e repete enquanto o teclado abre ou muda de tamanho.
@@ -1802,7 +1844,7 @@ function cropLigar(d) {
 
 // Puxar para baixo no alto da tela atualiza o app (busca a versão nova e recarrega), como nos apps do celular.
 (function () {
-  if (window.__puxar) return; window.__puxar = 1;
+  if (window.__puxar || window.name === 'cvhPagina') return; window.__puxar = 1;
   // o Chrome do Android tem o próprio "puxar para atualizar", que recarregava em qualquer arrastada: fica só o do painel
   try { document.documentElement.style.overscrollBehaviorY = 'contain'; if (document.body) document.body.style.overscrollBehaviorY = 'contain'; } catch (_) {}
   // dentro de um módulo (iframe do painel), atualiza o painel inteiro e volta ao mesmo módulo; só nos módulos de consulta,
