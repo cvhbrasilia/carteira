@@ -380,15 +380,21 @@ async function bancosDaRede() {
     el.innerHTML = "<span><b>" + esc(brl(r.receita[u])) + "</b><small>faturamento em " + mes3(r.meses[u]) + "</small></span><span><b>" + est + "</b><small>bolsas disponíveis</small></span><span><b>" + ((r.clube || {}).ativos || 0) + "</b><small>doadores ativos</small></span>"; })
     .catch((e) => { const el = $("#cbn-" + b.k); if (el) el.innerHTML = "<small>" + esc(e.message) + "</small>"; }));
 }
+// partes em abas de pasta (administrador, 30/12/2026): a aba fica guardada ao voltar de dentro de uma parte
+const GRUPOS_CN = [["com", "Comunicação", ["comunicados", "grupos", "chamados", "evento", "sugestao"]], ["bol", "Bolsas", ["pedidos"]], ["qua", "Qualidade", ["docs", "checklist", "auditoria", "nc", "indicador"]], ["equ", "Equipe", ["treinamento", "colaborador"]]];
+const espera = (k) => { const [n, r] = pendentes(k); return n && /ler|você|fazer|lidas/.test(r) ? n : 0; };
 function telaHome() {
   const eu = S.D.eu, T = { comunicados: ["Comunicados internos", "Avisos da rede com confirmação de leitura"], chamados: ["Chamados e solicitações", "Técnico, financeiro e outros pedidos entre os bancos"], grupos: ["Café na Rede", "Um espaço para conversar, compartilhar e conectar"], pedidos: ["Pedidos de bolsas", "O sistema consulta quem tem estoque para ceder e você escolhe as ofertas"], docs: ["Documentos e POPs", "Documentos da rede e os próprios do banco, com versões e leitura"] };
   $("#app").innerHTML = '<div class="padrao-fundo" aria-hidden="true"><i></i></div>' + (APP_CONECTA
       ? '<header class="cn-cab"><img src="hbsvet-logo.png?v=2" alt="HBSVet"><div><span>Rede HBSVet</span><b>Conecta HBSVet</b></div></header><p class="nota" style="margin:2px 0 12px"><span class="cn-quem">' + esc(eu.nome + " · " + eu.nomeBanco) + "</span></p>" +
         '<h3 class="cn-h3">Bancos de sangue da rede</h3><div class="cn-bancos" id="cnBancos"><p class="vazio">Carregando os bancos…</p></div><h3 class="cn-h3">Conecta HBSVet</h3>'
       : topo("Conecta HBSVet", "Comunicação da rede HBSVet") + '<p class="nota" style="margin:-4px 0 12px"><span class="cn-quem">' + esc(eu.nome + " · " + eu.nomeBanco) + "</span></p>") +
-    '<div class="secs">' + ORDEM.filter((k) => (eu.partes || ORDEM).includes(k)).map((k) => { const [t, d] = T[k] || [PARTES_UI[k].t, PARTES_UI[k].d], [n, r0] = pendentes(k), rot = n === 1 ? ({ "agendadas": "agendada", "próximos": "próximo", "pessoas": "pessoa" })[r0] || r0 : r0, atencao = n && /ler|você|fazer|lidas/.test(rot);
-      return '<button data-a="' + (k === "docs" ? "docs" : "sec") + '" data-v="' + k + '">' + (atencao ? '<span class="conta">' + n + "</span>" : "") + "<i><svg viewBox=\"0 0 24 24\">" + (ICONES[k] || "") + '</svg></i><span class="t"><b>' + esc(t) + "</b><small>" + esc(d) + "</small></span>" + (n != null && !atencao ? '<span class="n"><b>' + n + "</b>" + esc(rot) + "</span>" : "") + "</button>"; }).join("") + "</div>" +
-    (eu.adm ? '<div class="bts1" style="margin-top:16px"><button class="btn sec" data-a="acesso">Ajustes do Conecta</button></div>' : "") +
+    (() => { const tem = (k) => (eu.partes || ORDEM).includes(k), G = GRUPOS_CN.map(([k, t, L]) => [k, t, L.filter(tem)]).filter((g) => g[2].length);
+      if (S.sec) { const g = G.find((x) => x[2].includes(S.sec)); if (g) S.grp = g[0]; } if (!G.some((g) => g[0] === S.grp)) S.grp = (G[0] || [""])[0];
+      const g = G.find((x) => x[0] === S.grp);
+      return '<div class="tabs cn-abas">' + G.map(([k, t, L]) => { const n = L.reduce((a, x) => a + espera(x), 0); return '<button type="button" class="' + (k === S.grp ? "on" : "") + '" data-a="grp" data-v="' + k + '">' + t + (n ? " <b>" + n + "</b>" : "") + "</button>"; }).join("") + (eu.adm ? '<button type="button" data-a="acesso">Ajustes</button>' : "") + "</div>" +
+        '<div class="cx">' + (g ? g[2] : []).map((k) => { const [t, d] = T[k] || [PARTES_UI[k].t, PARTES_UI[k].d], [n, r0] = pendentes(k), rot = n === 1 ? ({ "agendadas": "agendada", "próximos": "próximo", "pessoas": "pessoa" })[r0] || r0 : r0;
+          return '<button class="lin" data-a="' + (k === "docs" ? "docs" : "sec") + '" data-v="' + k + '"><div class="t"><b>' + esc(t) + "</b><small>" + esc(d) + "</small></div>" + (n != null ? '<div class="d"><b>' + n + "</b><small>" + esc(rot) + "</small></div>" : "") + "</button>"; }).join("") + "</div>"; })() +
     (APP_CONECTA ? '<div class="bts2" style="margin-top:16px"><button class="btn sec" data-a="redeAcao" data-v="conta">Minha conta</button><button class="btn sec" data-a="redeAcao" data-v="sair">Sair</button></div>' : "");
   if (APP_CONECTA) bancosDaRede();
 }
@@ -1126,6 +1132,7 @@ document.addEventListener("click", async (ev) => {
   if (await acaoChat(a, v, b, trava, de)) return;
   if (await acaoTrp(a, v, b, trava, de)) return;
   if (a === "acesso") { S.tela = "acesso"; window.scrollTo(0, 0); return pintar(); }
+  if (a === "grp") { S.grp = v; S.sec = ""; return telaHome(); }
   if (a === "precos") { S.tela = "precos"; window.scrollTo(0, 0); return pintar(); }
   if (a === "precosSalvar") return trava(async () => { const T = {}; $$(".prV").forEach((y) => { (T[y.dataset.c] = T[y.dataset.c] || {})[y.dataset.e] = y.value; }); const r = await cn("cnPrecosSalvar", T); S.D.precos = r.precos; toast("Tabela salva."); telaPrecos(); });
   if (a === "acParte") { const x = S.A.usuarios.find((y) => y.id === b.dataset.u), base = /^gq_/.test(v) && !x.partes.some((y) => /^gq_/.test(y)) ? x.partes.concat(S.A.gq || []) : x.partes, P0 = base.includes(v) ? base.filter((k) => k !== v) : base.concat(v), P = /^gq_/.test(v) && !P0.some((y) => /^gq_/.test(y)) ? P0.filter((k) => k !== "auditoria") : P0; // sem nenhuma parte da qualidade, sai a Gestão da Qualidade
