@@ -2322,7 +2322,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261231011719">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Logística DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel-dea.webmanifest?v=20261231012230">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -3842,7 +3842,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20261231011719';
+  var VERSAO = '20261231012230';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -4058,7 +4058,18 @@ const marcaDea = () => window.CVH_MARCA === 'DEA+' || !!(E.u && /conta_dea/.test
 function aplicarMarca() { try { document.documentElement.classList.toggle('marca-dea', marcaDea()); } catch (_) {} }
 function vetLogado() { return (E.u && E.u.vetId && (E.d.vets || []).find(v => v.id === E.u.vetId)) || null; }
 const produtos = r => ((r.dados || {}).etiquetas || []).map(e => e.produto).filter(Boolean);
-function sobrepoe(a, b) { if (a.tipo !== 'vacina') return true; const pa = produtos(a); return produtos(b).some(p => pa.includes(p)); }
+// grupo da vacina pela doença (administrador, 30/12/2026: carteirinha de fora com marcas diferentes): a raiva nova substitui a antiga de outra marca, e o mesmo na múltipla e na tosse dos cães
+function famVac(r) {
+  const d = r.dados || {}, t = String((d.etiquetas || []).map(function (e) { return e.produto; }).join(' ') + ' ' + (d.doencas || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), F = [];
+  if (/raiva|rabi|rabmune|canigen r\b|imunocan r\b|defensor/.test(t)) F.push('raiva');
+  if (/bronch|bordetella|traqueo|tosse|pneumodog|nobivac kc|respira/.test(t)) F.push('tosse');
+  if (/leish/.test(t)) F.push('leish');
+  if (/leucemia|felv|leucogen/.test(t)) F.push('felv');
+  if (/panleuc|rinotraq|calici|tricat/.test(t)) F.push('felina');
+  if (/cinomose|parvov|dapp|dhpp|vanguard|viratec|imunocan v|duramune|\bv ?(8|10|12)\b/.test(t)) F.push('multipla', 'corona'); else if (/corona|1-cv/.test(t)) F.push('corona');
+  return F;
+}
+function sobrepoe(a, b) { if (a.tipo !== 'vacina') return true; const pa = produtos(a), fb = famVac(b), fa = famVac(a); return produtos(b).some(p => pa.includes(p)) || (fb.length > 0 && fb.every(f => fa.includes(f))); }
 function ultimos(regs) {
   const s = new Set();
   regs.forEach(r => {
@@ -5461,9 +5472,11 @@ function cVacina(r, ult, ed) {
     '<div class="linha"><div><span class="rot">Vacinado em</span><b class="val">' + br(r.data) + '</b></div>' + (novo ? chip(r.proxima) : '<span class="chip neutro">Concluída</span>') + '</div>' +
     '<div class="etqs">' + (d.etiquetas || []).map(etiqueta).join('') + '</div>' +
     (d.doencas ? '<p class="prot"><b>Protege contra</b> ' + esc(d.doencas) + '.</p>' : '') +
-    '<div class="linha"><div><span class="rot">Revacinar em</span><b class="val">' + (br(r.proxima) || '·') + '</b></div>' + carimbo(vetDe(r), -3) + '</div>' +
-    assinaturaLinha(r) + '</article>';
+    '<div class="linha"><div><span class="rot">Revacinar em</span><b class="val">' + (br(r.proxima) || '·') + '</b></div>' + carimbo(d.aplicada ? { nome: d.aplicada.vet || '', crmv: d.aplicada.crmv || '' } : vetDe(r), -3) + '</div>' +
+    (d.aplicada ? notaAplicada(r) : assinaturaLinha(r)) + '</article>';
 }
+// vacina aplicada em outra clínica (administrador, 30/12/2026): o carimbo é de quem aplicou e, no lugar da assinatura, quem passou a carteirinha para o painel
+function notaAplicada(r) { const v = vetDe(r); return '<div class="asl resp"><i></i><p><b>Aplicada em outra clínica</b>Transcrita da carteirinha por ' + esc(r.vetNome || v.nome || '') + ' · ' + quandoAss(r) + (r.codigo ? ' · Código ' + esc(r.codigo) : '') + '</p></div>'; }
 // registro feito pelo próprio responsável: sem carimbo nem assinatura de médico veterinário
 const porResp = r => !!(r && r.dados && r.dados.porResponsavel);
 const respPode = () => E.modo !== 'painel' && !!E.token && !(E.d && E.d.temporario);
@@ -19475,7 +19488,8 @@ function abrirFormRegistro(r, pre) {
   if (tipo === 'vacina') {
     html += campo('fProx', 'Revacinar em', inp('fProx', prox, 'type="date"')) + '</div>' +
       (E.d.config.temGemini ? '<button class="ia" data-acao="ler-etiqueta">Ler etiquetas por foto</button>' : '') +
-      '<div class="leg">Etiquetas</div><div id="etqs" style="display:flex;flex-direction:column;gap:10px"></div><button class="btn sec2 peq" data-acao="mais-etq">+ Adicionar etiqueta</button>';
+      '<div class="leg">Etiquetas</div><div id="etqs" style="display:flex;flex-direction:column;gap:10px"></div><button class="btn sec2 peq" data-acao="mais-etq">+ Adicionar etiqueta</button>' +
+      '<label class="check" style="margin-top:12px"><input type="checkbox" id="fFora"' + (d.aplicada ? ' checked' : '') + '> Aplicada em outra clínica</label><div class="grade" id="fForaCx"' + (d.aplicada ? '' : ' hidden') + '>' + campo('fForaVet', 'Quem aplicou', inp('fForaVet', (d.aplicada || {}).vet || '', 'autocomplete="off"')) + campo('fForaCrmv', 'CRMV', inp('fForaCrmv', (d.aplicada || {}).crmv || '', 'autocomplete="off"')) + '</div>';
   } else if (tipo === 'vermifugo') {
     const ra = novo ? reforcoDe(an.id, data) : null, prox0 = ra ? proxDepoisDoReforco(ra, data) : prox;
     html += campo('fProd', 'Vermífugo', inp('fProd', d.produto || (ra ? ra.dados.produto || '' : ''), 'list="dlVerm" autocomplete="off"')) +
@@ -19526,6 +19540,7 @@ function abrirFormRegistro(r, pre) {
     const fData = $('#fData');
     if (tipo === 'vacina') {
       let proxMexido = false;
+      $('#fFora').onchange = () => { $('#fForaCx').hidden = !$('#fFora').checked; };
       $('#fProx').oninput = $('#fProx').onchange = () => proxMexido = true;
       const cat = catalogo(an);
       const linhaEtq = e => {
@@ -19598,6 +19613,7 @@ function abrirFormRegistro(r, pre) {
           if (fv && fi && fv < fi) o.avisos.push(e.produto + ' tem o vencimento (' + e.venc + ') antes da fabricação (' + e.fab + ').');
         });
         // uma vacina por registro: a múltipla (as duas etiquetas) num registro e cada outra vacina (raiva etc.) em outro, cada um com a assinatura
+        if ($('#fFora').checked) o.dados.aplicada = { vet: vl('fForaVet'), crmv: vl('fForaCrmv') };
         const grupos = separarEtiquetas(o.dados.etiquetas).map(g => g.map(e => Object.assign({}, e, { produto: (o.dados.etiquetas.find(x => normProduto(x.produto) === e.produto) || e).produto })));
         o.extras = grupos.slice(1);
         o.dados.etiquetas = grupos.length ? grupos[0] : o.dados.etiquetas;
@@ -19646,7 +19662,7 @@ function abrirFormRegistro(r, pre) {
       if (i >= 0) E.d.registros[i] = salvo; else E.d.registros.push(salvo);
       // as outras vacinas da mesma linha viram registros próprios, com a mesma data, a mesma revacinação e a mesma assinatura
       for (const g of extras) {
-        const d2 = { etiquetas: g.map(e => { const x = Object.assign({}, e); delete x.doencas; return x; }), doencas: juntaDoencas(g.map(e => e.doencas)) };
+        const d2 = { etiquetas: g.map(e => { const x = Object.assign({}, e); delete x.doencas; return x; }), doencas: juntaDoencas(g.map(e => e.doencas)) }; if (o.dados.aplicada) d2.aplicada = o.dados.aplicada;
         const s2 = await api('salvarRegistro', E.sessao, Object.assign({}, o, { id: '', dados: d2, grupo: d2.etiquetas.map(e => e.produto).sort().join(' + ') }));
         E.d.registros.push(s2);
       }
@@ -20506,7 +20522,9 @@ function importarItem(i) {
   E.impRevendo = i;
   // carimbo lido no cartão: quem não é médico veterinário já encontra o médico veterinário do carimbo escolhido para assinar
   { const sel = $('#fVetAss'), n = semAc(x.vet || ''), c = String(x.crmv || '').replace(/\D/g, '');
-    if (sel && (n || c)) { const v = (E.d.vets || []).find(v => (c && String(v.crmv || '').replace(/\D/g, '') === c) || (n && semAc(v.nome).split(' ')[0] === n.split(' ')[0] && semAc(v.nome).includes(n.split(' ').slice(-1)[0]))); if (v) sel.value = v.id; } }
+    if (sel && (n || c)) { const v = (E.d.vets || []).find(v => (c && String(v.crmv || '').replace(/\D/g, '') === c) || (n && semAc(v.nome).split(' ')[0] === n.split(' ')[0] && semAc(v.nome).includes(n.split(' ').slice(-1)[0]))); if (v) sel.value = v.id; }
+    // carimbo de médico veterinário que não é do banco: a vacina entra como aplicada em outra clínica
+    if ((n || c) && $('#fFora') && !(E.d.vets || []).some(v => (c && String(v.crmv || '').replace(/\D/g, '') === c) || (n && semAc(v.nome) === n))) { $('#fFora').checked = true; $('#fFora').onchange(); $('#fForaVet').value = x.vet || ''; $('#fForaCrmv').value = x.crmv || ''; } }
   // sem data no cartão: o campo fica vazio, para não entrar com a data de hoje sem querer
   if (!pre.data && $('#fData')) { $('#fData').value = ''; $('#fData').focus(); toast('Esta linha do cartão está sem data. Informe a data antes de salvar.', 5000); }
 }
