@@ -2091,12 +2091,21 @@ function sincAc() {
 const chaveDoacao = (s) => { const c = codNorm(s).replace(/^(\d{1,3})\.(\d{3}-\d)$/, "$1$2"), m = c.match(/^0*(\d{2,6})[-.](\d{1,2})$/) || c.match(/^0*(\d{3,6})(\d)$/); return m ? m[1] + "-" + (+m[2]) : ""; };
 const acharDoacao = (cod) => { const c = codNorm(cod); if (!c) return null; const k = chaveDoacao(c); return DOACOES.find((d) => codNorm(d.numero) === c) || (k ? DOACOES.find((d) => chaveDoacao(d.numero) === k) : null) || null; };
 const sexoTxt = (s) => /^m/i.test(s || "") ? "Macho" : /^f/i.test(s || "") ? "Fêmea" : s || "";
+// doação do PDF que não é do doador escolhido, ou que não está no cadastro
+const RX_AVDOA = /^(O PDF é da doação|Não achei a doação)/;
+function avisoDoa(cod) {
+  const d = acharDoacao(codNorm(cod)); if (d && d.animalId === estado.animalId) return "";
+  if (d && estado.animalId) return `O PDF é da doação ${cod}, de outro doador (${(ANIMAIS.find((a) => a.id === d.animalId) || {}).nome || "outro cadastro"}), e o animal escolhido neste laudo é ${an.nome || "outro"}.`;
+  return estado.animalId ? `Não achei a doação ${cod} nas fichas deste animal.` : `Não achei a doação ${cod} no cadastro. Escolha o doador em "Animal do cadastro".`;
+}
 function usarAnimal(id) {
   const a = ANIMAIS.find((x) => x.id === id); if (!a) return;
   estado.animalId = a.id; an = a; rp = { nome: a.resp || "", cpf: a.respCpf || "" }; delete estado.paciente.tipo;
   Object.assign(estado.paciente, { nome: a.nome || "", especie: a.especie || "", raca: a.raca || "", sexo: sexoTxt(a.sexo), idade: a.idade || "", peso: a.peso || "", microchip: a.microchip || "" });
   // CPF do responsável do cadastro também quando o doador é escolhido dentro do laudo (administrador, 21/12/2026: o CPF não saía)
   estado.resp.nome = a.resp || ""; estado.resp.cpf = a.respCpf || "";
+  // doador trocado depois de lido o PDF: o aviso da doação é refeito para o doador novo
+  { const cod = estado.lido && ["idexx", "citopet"].includes(estado.tipo) ? LIDOS.map((r) => (r.cab || {}).codigo).find(Boolean) : ""; if (cod) { const d = acharDoacao(codNorm(cod)), av = avisoDoa(cod); estado.avisos = (av ? [av] : []).concat((estado.avisos || []).filter((x) => !RX_AVDOA.test(x))); if (d && d.animalId === a.id) estado.exame.doacao = d.numero; } }
   // animal escolhido depois de abrir o laudo: tipagem e FIV e FeLV pegam o número e a data da última doação, como quando o laudo abre pelo animal
   const ult = doacoesDoAnimal()[0]; if (ult && (estado.tipo === "tipagem" || estado.tipo === "fiv") && !estado.exame.doacao) { estado.exame.doacao = ult.numero; if (ult.data) estado.exame.data = ult.data; }
 }
@@ -2360,6 +2369,8 @@ function avisoNome(c, an, av) {
 }
 let GRAF = {}, LIDOS = [];
 function aplicarLeitura(lidos) {
+  // sem doador escolhido, o número da doação do PDF (ou o nome com o responsável) escolhe sozinho, como no PCR (administrador, 30/12/2026: dizia "é de outro doador" sem haver doador nenhum)
+  if (!estado.receptor && !estado.animalId) { const c0 = lidos[0].cab, cod0 = (lidos.map((r) => r.cab.codigo).find(Boolean)) || "", d0 = cod0 ? acharDoacao(codNorm(cod0)) : null, a0 = d0 ? { id: d0.animalId } : cod0 ? null : doadorPeloNome({ nome: c0.nome, tutor: c0.responsavel }); if (a0) usarAnimal(a0.id); }
   estado.arquivos = lidos.map((r) => r.nome);
   // IDEXX e laboratório externo (Citopet, Animalex) juntos no mesmo laudo: cada resultado fica com o laboratório e a referência dele
   const ext = (r) => !!r.labInfo, cit = lidos.some(ext), misto = cit && lidos.some((r) => !ext(r)); estado.misto = misto;
@@ -2396,8 +2407,7 @@ function aplicarLeitura(lidos) {
   } else {
     if (cod) {
       if (doEste) estado.exame.doacao = doa.numero;
-      else if (doa) av.push(`A doação ${c.codigo} do PDF é de outro doador (${(ANIMAIS.find((a) => a.id === doa.animalId) || {}).nome || "outro cadastro"}), não deste animal.`);
-      else av.push(`Não achei a doação ${c.codigo} nas fichas deste animal.`);
+      else { const a = avisoDoa(c.codigo); if (a) av.push(a); }
     } else avisoNome(c, an, av);
     // os dois números à vista para escolher o certo (administrador, 21/12/2026)
     estado.chipPdf = "";
@@ -4624,7 +4634,11 @@ function ligar() {
     }
     if (t.id === "arqC" && t.files.length) {
       const st = $("#stLer");
-      try { await citoArquivo(t.files[0]); t.value = ""; }
+      try { const f = t.files[0];
+        // hemograma e bioquímica escolhidos aqui passam sozinhos para o tipo certo, com a tabela e as referências (administrador, 30/12/2026)
+        let H = null; try { H = await lerArquivos([f]); } catch (_) {}
+        if (H && H[0].lab === "citopet" && H[0].linhas.filter((l) => l.v != null).length >= 5) { iniciarTipo("idexx"); LIDOS = H; aplicarLeitura(LIDOS); estado.origens = await origensDe([f]); salvo = null; $("#salvo").hidden = true; montarForm(); renderPrevia(); marcarSujo(true); return; }
+        await citoArquivo(f); t.value = ""; }
       catch (e) { st.className = "st erro"; st.textContent = e.message || String(e); }
       return;
     }
