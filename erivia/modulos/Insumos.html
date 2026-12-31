@@ -165,7 +165,14 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && CAM
 /* ── telas ── */
 async function carregar(manter) { try { S.D = await ins("insDados"); if (!manter) pintar(); return S.D; } catch (e) { $("#app").innerHTML = '<div class="cx">' + esc(e.message) + "</div>"; } }
 function ir(tela) { camDesligar(); S.tela = tela; window.scrollTo(0, 0); pintar(); }
-const topo = (t, sub) => '<div class="topo"><h1>' + esc(t) + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</h1>" + (S.tela !== "inicio" ? '<button class="voltar" data-a="ir" data-v="inicio">‹ Voltar</button>' : "") + "</div>";
+// abas de pasta no alto (administrador, 30/12/2026); as telas de dentro voltam para a aba de onde vieram
+const PAI = { peguei: "inicio", nota: "chegou", comp: "materiais", importar: "materiais", contagem: "contar" };
+function abasIns() {
+  const q = S.D.qual || {}, N = { chegou: S.D.notas.filter((n) => !["recebida", "ignorada"].includes(n.situacao) && !n.cancelada).length, comprar: S.D.sugestoes, contar: S.D.contagens, qualidade: (q.insp || 0) + (q.lib || 0) + (q.rnc || 0) };
+  return '<div class="tabs ins-abas">' + [["inicio", "Hoje"], ["chegou", "Chegou material"], ["materiais", "Materiais"], ["comprar", "Comprar"], ["contar", "Contar"], ["qualidade", "Qualidade"], ["fornecedores", "Fornecedores"], ["relatorios", "Relatórios"]].map(([k, t]) => '<button type="button" class="' + (S.tela === k ? "on" : "") + '" data-a="' + (["inicio", "chegou", "materiais"].includes(k) ? "ir" : k) + '" data-v="' + k + '">' + t + (N[k] ? " <b>" + N[k] + "</b>" : "") + "</button>").join("") + "</div>";
+}
+const topo = (t, sub) => PAI[S.tela] ? '<div class="topo"><h1>' + esc(t) + (sub ? "<small>" + esc(sub) + "</small>" : "") + '</h1><button class="voltar" data-a="' + (S.tela === "contagem" ? "contar" : "ir") + '" data-v="' + PAI[S.tela] + '">‹ Voltar</button></div>'
+  : '<div class="topo"><h1>Estoque de insumos</h1></div>' + abasIns();
 function pintar() {
   if (!S.D) return; const t = S.tela;
   if (t === "peguei") return telaPeguei();
@@ -194,15 +201,7 @@ function pendencias() {
 function telaInicio() {
   const { P, notas } = pendencias(), M = S.D.materiais;
   $("#app").innerHTML = topo("Estoque de insumos", "Seringas, bolsas de coleta, testes e reagentes") +
-    '<div class="grandes"><button class="g1" data-a="ir" data-v="peguei">Peguei<small>Aponte a câmera para o código e a baixa sai na hora</small></button>' +
-    '<button class="g2" data-a="ir" data-v="chegou">Chegou material<small>Nota fiscal e conferência da caixa' + (notas.length ? " · " + notas.length + (notas.length === 1 ? " nota esperando" : " notas esperando") : "") + "</small></button>" +
-    '<button class="g3" data-a="ir" data-v="materiais">Materiais<small>' + M.length + (M.length === 1 ? " material cadastrado" : " materiais cadastrados") + ", lotes e saldos</small></button>" +
-    '<button class="g4" data-a="descarte">Descarte e ajuste<small>Vencido, avaria, devolução ou contagem</small></button>' +
-    '<button class="g3" data-a="comprar">Comprar<small>Sugestão pelo estoque e pedidos aos fornecedores' + (S.D.sugestoes ? " · " + S.D.sugestoes + (S.D.sugestoes === 1 ? " sugestão" : " sugestões") : "") + "</small></button>" +
-    '<button class="g4" data-a="fornecedores">Fornecedores<small>Contatos, documentos e qualificação</small></button>' +
-    '<button class="g3" data-a="contar">Contar<small>Inventário rotativo pelo celular' + (S.D.contagens ? " · " + S.D.contagens + (S.D.contagens === 1 ? " contagem aberta" : " contagens abertas") : "") + "</small></button>" +
-    '<button class="g4" data-a="relatorios">Relatórios<small>Estoque, consumo, perdas, custos e fornecedores, em Excel e PDF</small></button>' +
-    '<button class="g1" style="grid-column:1/-1;min-height:74px" data-a="qualidade">Qualidade<small>' + esc([S.D.qual.insp ? S.D.qual.insp + (S.D.qual.insp === 1 ? " inspeção para fazer" : " inspeções para fazer") : "", S.D.qual.lib ? S.D.qual.lib + (S.D.qual.lib === 1 ? " lote para liberar" : " lotes para liberar") : "", S.D.qual.rnc ? S.D.qual.rnc + (S.D.qual.rnc === 1 ? " não conformidade aberta" : " não conformidades abertas") : ""].filter(Boolean).join(" · ") || "Inspeção de recebimento, não conformidades e fichas") + "</small></button></div>" +
+    '<div class="cx"><div class="bts2" style="margin-top:0"><button class="btn" data-a="ir" data-v="peguei">Peguei</button><button class="btn sec" data-a="descarte">Descarte e ajuste</button></div></div>' +
     '<div class="cx"><h2>Precisa de atenção</h2>' + (P.length || notas.length ? P.map(([cor, tit, L]) => '<div style="margin-top:8px"><span class="chip ' + cor + '">' + esc(tit) + " · " + L.length + "</span></div>" + L.slice(0, 12).map((m) => '<button class="lin" data-a="mat" data-v="' + m.id + '"><div class="t"><b>' + esc(m.nome) + "</b><small>" + esc(resumoMat(m)) + '</small></div><div class="d"><b>' + nfmt(m.disponivel) + "</b><small>" + esc(m.unidade) + "</small></div></button>").join("")).join("") +
       notas.map((n) => '<button class="lin" data-a="nota" data-v="' + n.id + '"><div class="t"><b>Nota ' + esc(n.numero) + " · " + esc(forn(n.fornecedor_id).fantasia || forn(n.fornecedor_id).razao || "Fornecedor") + "</b><small>" + (n.sem_ligacao ? n.sem_ligacao + (n.sem_ligacao === 1 ? " item para ligar a um material" : " itens para ligar a um material") : "Pronta para conferir a caixa") + '</small></div><div class="d"><span class="chip av">' + (n.situacao === "parcial" ? "Parcial" : "Esperando a caixa") + "</span></div></button>").join("")
       : '<p class="vazio">' + (M.length ? "Nada pendente. Estoque em dia." : "Nenhum material cadastrado ainda. Comece por Chegou material com o XML de uma nota, ou cadastre em Materiais.") + "</p>") + "</div>";
