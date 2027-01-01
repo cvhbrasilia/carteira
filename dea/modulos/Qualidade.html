@@ -1380,15 +1380,33 @@ function resultadoEx(bs) {
     pts.slice().sort((a, b) => S.ex.ordem === "antiga" ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data)).map((p) => `<tr class="cl" data-a="bolsa" data-v="${esc(p.bolsa)}"><td><b>${esc(p.bolsa)}</b></td><td>${br(p.data)}</td><td class="${confEx(X.id, p.x)}">${X.tipo === "num" ? fmt(p.x, 2) : X.tipo === "data" ? br(p.x) : esc(X.id === "mes" ? mesTxt(p.x) : p.x)}</td>${Y ? `<td class="${confEx(Y.id, p.y)}">${Y.tipo === "num" ? fmt(p.y, 2) : esc(p.y)}</td>` : ""}${G ? `<td>${esc(p.g == null ? "–" : G.id === "mes" ? mesTxt(p.g) : p.g)}</td>` : ""}</tr>`).join("") + "</table></div>";
   return cartao(Y ? esc(X.nome) + " × " + esc(Y.nome) : esc(X.nome), "", graf + lg + resumo, '<button class="info" data-a="excsv">Baixar planilha</button>') + cartao("Bolsas do gráfico", "Toque numa linha para abrir a bolsa.", tabela);
 }
-// estudo do micro-Ht pela foto inteiro: resumo, amostras e gráficos, com as amostras que estão na tela (todos, cães ou gatos)
-function mfvPlanilha() {
+// foto da amostra pronta para o arquivo: o capilar com as marcas desenhadas por cima, ou o escalímetro
+async function mfvFotoArq(id, q) {
+  const k = id + "|" + q; if (!MFVF[k]) { const r = await ponte("est", "estMicroValFoto", id, q); if (!r) return null; MFVF[k] = { url: "data:" + r.mime + ";base64," + r.b64, pontos: r.pontos }; }
+  const F = MFVF[k], im = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error("A foto não abriu.")); i.src = F.url; });
+  const e = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight)), W = Math.round(im.naturalWidth * e), H = Math.round(im.naturalHeight * e), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const c = cv.getContext("2d"); c.drawImage(im, 0, 0, W, H); const P = Array.isArray(F.pontos) ? F.pontos : [];
+  if (q === "cap" && P.length === 3) { const r = Math.max(W, H) * 0.022, Q = P.map((p) => [p.x / 1000 * W, p.y / 1000 * H]); c.strokeStyle = "#BFB6AD"; c.lineWidth = r / 4; c.setLineDash([r / 1.5, r / 2]); c.beginPath(); Q.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); c.setLineDash([]);
+    c.textAlign = "center"; c.textBaseline = "middle"; c.font = "700 " + r * 1.15 + "px sans-serif"; Q.forEach((p, i) => { c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fillStyle = "rgba(126,40,127,.88)"; c.fill(); c.strokeStyle = "#fff"; c.lineWidth = r / 5; c.stroke(); c.fillStyle = "#fff"; c.fillText(String(i + 1), p[0], p[1]); }); }
+  const url = cv.toDataURL("image/jpeg", 0.85); cv.width = cv.height = 0; return { url, w: W, h: H };
+}
+// estudo do micro-Ht pela foto inteiro: resumo, amostras, gráficos e fotos, com as amostras que estão na tela (todos, cães ou gatos)
+let MFV_ARQ = false;
+async function mfvPlanilha() {
+  if (MFV_ARQ) return;
   const esp = S.mfvEsp == null ? S.esp : S.mfvEsp, nc = (c) => { const m = /^\s*(\d+)/.exec(String(c || "")); return m ? +m[1] : 1e9; };
   const L = (MFV || []).filter((x) => !esp || (x.especie === "gato" ? "gato" : "cao") === esp).sort((a, b) => nc(a.coleta) - nc(b.coleta) || String(a.criado).localeCompare(String(b.criado))); if (!L.length) return toast("Nenhuma amostra.");
   const A = mfvEst(L, "foto"), B = mfvEst(L, "ia"), r = (v) => v == null ? "" : Math.round(v * 10) / 10, lin = (t, f) => [t, A ? f(A) : "", B ? f(B) : ""], dif = (x, k) => x[k] == null || x.regua == null ? "" : r(x[k] - x.regua);
   const linhas = [["Resumo"], ["Medida", "Foto (marcas conferidas)", "Marcas automáticas"], lin("Amostras", (e) => e.n), lin("Diferença média (pontos)", (e) => mfvF1(e.m)), lin("Desvio padrão das diferenças", (e) => fmt(e.sd, 2)), lin("Limites de concordância (±1,96 DP)", (e) => mfvF1(e.li) + " a " + mfvF1(e.ls)), lin("Maior diferença (pontos)", (e) => fmt(e.max, 1)), lin("Até 1 ponto do escalímetro", (e) => e.d1 + " de " + e.n), lin("Até 2 pontos do escalímetro", (e) => e.d2 + " de " + e.n), lin("Coeficiente de concordância de Lin", (e) => e.ccc == null ? "" : fmt(e.ccc, 3)), [], ["Amostras"],
     ["Data", "Coleta", "Espécie", "Escalímetro (%)", "Foto (%)", "Diferença da foto", "Automática (%)", "Diferença da automática", "Por"]].concat(L.map((x) => [br(String(x.criado).slice(0, 10)), x.coleta, ESP_MFV[x.especie] || "", x.regua == null ? "" : x.regua, x.foto == null ? "" : x.foto, dif(x, "foto"), x.ia == null ? "" : x.ia, dif(x, "ia"), x.por || ""]));
   const svg = (h) => (/<svg[\s\S]*?<\/svg>/.exec(h) || [""])[0], G = L.length < 2 ? [] : [["Leituras de cada amostra", grafMfvTres(L), mfvTxTres(L)], ["Concordância com o escalímetro", grafMfvDisp(L), mfvTxDisp(L)], ["Bland-Altman · leitura ajustada", grafBA(L, "foto", "#7E287F"), mfvTxBA(L, "foto")], ["Bland-Altman · leitura automática", grafBA(L, "ia", "#BFB6AD"), mfvTxBA(L, "ia")]].map(([t, h, x]) => ({ t, svg: svg(h), x, baixo: /^Bland/.test(t) })).filter((g) => g.svg);
-  ponte("verPlanilha", "Validação do micro-Ht pela foto" + (esp ? (esp === "gato" ? " · gatos" : " · cães") : ""), linhas, { graficos: G }).catch((e) => toast(e.message, 6000));
+  // fotos do capilar e do escalímetro, quatro por vez para não pesar no celular
+  const fotos = L.map((x) => ({ t: x.coleta + (x.especie === "gato" ? " · gato" : ""), s: br(String(x.criado).slice(0, 10)) + " · escalímetro " + (x.regua == null ? "–" : fmt(x.regua, 1) + "%") + " · automática " + (x.ia == null ? "–" : fmt(x.ia, 1) + "%") + " · ajustada " + (x.foto == null ? "–" : fmt(x.foto, 1) + "%"), ims: [{ l: "Capilar com as marcas" }, { l: "Escalímetro" }] })), fila = [];
+  L.forEach((x, i) => [["cap", x.foto_arq], ["escal", x.foto_escal]].forEach(([q, tem], j) => { if (tem) fila.push([x.id, q, fotos[i].ims[j]]); else fotos[i].ims[j].v = "Sem foto"; }));
+  let erros = 0, feitas = 0; const total = fila.length, um = async () => { let it; while ((it = fila.shift())) { try { const f = await mfvFotoArq(it[0], it[1]); if (f) Object.assign(it[2], f); else { erros++; it[2].v = "Foto não encontrada"; } } catch (_) { erros++; it[2].v = "A foto não carregou"; } feitas++; if (feitas % 4 === 0) toast("Carregando as fotos… " + feitas + " de " + total, 30000); } };
+  MFV_ARQ = true; if (total) toast("Carregando as fotos…", 30000); try { await Promise.all([um(), um(), um(), um()]); } finally { MFV_ARQ = false; }
+  if (total) toast(erros ? (erros === 1 ? "1 foto não carregou." : erros + " fotos não carregaram.") + " As outras estão no arquivo." : "Fotos carregadas.", erros ? 6000 : 1500);
+  ponte("verPlanilha", "Validação do micro-Ht pela foto" + (esp ? (esp === "gato" ? " · gatos" : " · cães") : ""), linhas, { graficos: G, fotos }).catch((e) => toast(e.message, 6000));
 }
 function csvEx() {
   const E = S.ex, X = VAR[E.x], Y = VAR[E.y], G = VAR[E.g], todas = [...new Set(regsP().map((r) => r.bolsa))].filter((b) => !E.fora[b] && (!E.meses.length || E.meses.includes(dataColeta(b).slice(0, 7))));
