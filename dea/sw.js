@@ -42,7 +42,7 @@ self.addEventListener('notificationclick', (e) => {
     // o destino fica guardado sempre, antes de tudo; qualquer janela do painel serve (no iPhone o app pode estar em outro endereço do mesmo site)
     pend = { url, t: Date.now() };
     try { const cc = await caches.open('cvh-abrir'); await cc.put('/pendente', new Response(JSON.stringify({ url, t: Date.now() }))); } catch (_) {}
-    const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|carteira|orcamento|acompanhar)\b/i.test(c.url));
+    const mesma = abertos.find((c) => c.url.replace(/[?#].*$/, '') === pag) || abertos.find((c) => new URL(c.url).origin === new URL(url).origin && !/\/(motoboy|fiorino|coleta|carteira|orcamento|acompanhar)\b/i.test(c.url));
     passos = []; await rastro(url.replace(/^.*\?/, '').slice(0, 60) + ' janelas=' + abertos.length + (mesma ? ' visível=' + mesma.visibilityState : ''));
     if (mesma) { try { mesma.postMessage({ tipo: 'cvh-abrir', url }); } catch (_) {} 
       // no iPhone o focus às vezes não traz o app para a frente e o toque não faz nada (administrador, 22/12/2026): confere e, se ele continuar escondido, abre pelo endereço
