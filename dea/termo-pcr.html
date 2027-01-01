@@ -62,7 +62,7 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   }
   window.CVH_SERVIDOR = { api: API, chamar: chamar, arquivo: arquivo };
   // versão nova publicada: aparece um aviso pequeno, lá em cima, para recarregar (o app aberto não troca sozinho de versão)
-  var VERSAO = '20270101010708';
+  var VERSAO = '20270101023357';
   // o app instalado no iPhone às vezes recarrega a página guardada: abre o endereço com a versão nova no fim, que obriga a buscar de novo
   // atualizar o app volta para a mesma tela: o painel guarda onde estava (módulo aberto) e recarrega inteiro, com o módulo junto (administrador, 12/12/2026)
   function recarregar(v) { var W = window; try { if (window.top && window.top !== window && window.top.location.host === location.host) W = window.top; } catch (e) { W = window; }
@@ -108,6 +108,12 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   function ver(x, nome, url) { var w = painel(); if (w) Promise.resolve(w.CVH_PONTE('verArquivo', [x, nome])).catch(function () { if (url) location.href = url; }); }
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest && ev.target.closest('a[href]'), w; if (!a || !(w = painel())) return;
+    // planilha montada num módulo: abre no painel, em folhas, com Excel e PDF (administrador, 31/12/2026)
+    if (w !== window && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.(csv|xlsx)$/i.test(a.download)) {
+      var nomeP = a.download, urlP = a.href; ev.preventDefault();
+      fetch(urlP).then(function (r) { return /csv$/i.test(nomeP) ? r.text() : r.arrayBuffer(); }).then(function (d) { return w.CVH_PONTE('verPlanilha', [nomeP, d]); }).catch(function () { window.open(urlP, '_blank'); });
+      return;
+    }
     // PDF montado na hora e baixado por código (só no iPhone; no Android o download funciona)
     if (ios && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.pdf$/i.test(a.download)) {
       var nome = a.download, url = a.href; ev.preventDefault();
@@ -208,9 +214,11 @@ window.CVH_DOM = "painel.deapositivo.com.br";
     // dentro de um módulo (moldura) ou de um painel que rola, o alto é o começo dele, não o da tela
     alvo = Math.max(alvo, off + (doc ? 0 : r.getBoundingClientRect().top) + 8);
     // cabeçalho preso no alto (título da folha, barra do módulo): o campo para logo abaixo dele
-    try { var e = document.elementFromPoint(b.left + b.width / 2, alvo - off + 2);
-      for (var p = e; p && p !== r && p !== document.body && p !== document.documentElement; p = p.parentElement) { var ps = getComputedStyle(p).position;
-        if ((ps === 'fixed' || ps === 'sticky') && !p.contains(foco)) { alvo = Math.max(alvo, off + p.getBoundingClientRect().bottom + 8); break; } } } catch (e2) {}
+    try { var px = b.left + b.width / 2, py = alvo - off + 2;
+      // olha tudo o que está naquele ponto, não só o de cima: um aviso passageiro por cima escondia a barra presa
+      document.elementsFromPoint(px, py).forEach(function (e) { if (!e.closest || e.closest('.toast')) return;
+        for (var p = e; p && p !== r && p !== document.body && p !== document.documentElement; p = p.parentElement) { var ps = getComputedStyle(p).position;
+          if ((ps === 'fixed' || ps === 'sticky') && !p.contains(foco) && p.getBoundingClientRect().height < alt * 0.4) { alvo = Math.max(alvo, off + p.getBoundingClientRect().bottom + 8); break; } } }); } catch (e2) {}
     var delta = off + b.top - alvo; if (Math.abs(delta) < 5) return;
     if (doc) window.scrollBy(0, delta); else r.scrollTop += delta;
   }
@@ -255,6 +263,21 @@ window.CVH_DOM = "painel.deapositivo.com.br";
   var kbAntes = 0, rq = 0;
   vv.addEventListener('scroll', function () { if (!foco || rq) return; rq = requestAnimationFrame(function () { rq = 0; if (foco && document.contains(foco) && folhaCurta(rolador(foco))) ajustar(); }); });
   vv.addEventListener('resize', function () { if (!foco) return; var kb = alturaTeclado(); if (Math.abs(kb - kbAntes) < 60) return; kbAntes = kb; agendar(); });
+})();
+
+// × para apagar a pesquisa de uma vez, em todo campo de busca (administrador, 31/12/2026)
+(function () {
+  var st = document.createElement('style'); st.textContent = 'input[type=search]::-webkit-search-cancel-button{display:none;-webkit-appearance:none}.bx-x{position:absolute;width:40px;height:40px;margin:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:3;min-height:0!important}.bx-x i{width:24px;height:24px;border-radius:50%;background:#BFB6AD;color:#fff;font:700 15px/24px sans-serif;text-align:center}.bx-x[hidden]{display:none!important}';
+  (document.head || document.documentElement).appendChild(st);
+  function lugar(inp) { var b = inp.__bx; if (!b) return; var on = !!inp.value && inp.offsetParent !== null && !inp.disabled; b.hidden = !on; inp.style.paddingRight = on ? '46px' : ''; if (!on) return; b.style.left = (inp.offsetLeft + inp.offsetWidth - 44) + 'px'; b.style.top = (inp.offsetTop + (inp.offsetHeight - 40) / 2) + 'px'; }
+  function liga(inp) { if (inp.__bx || !inp.parentElement || inp.hasAttribute('data-semx') || inp.parentElement.querySelector('.nv-bx')) return; var p = inp.parentElement; if (getComputedStyle(p).position === 'static') p.style.position = 'relative';
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'bx-x'; b.setAttribute('aria-label', 'Apagar a pesquisa'); b.innerHTML = '<i>×</i>'; b.hidden = true; inp.__bx = b; inp.after(b);
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); lugar(inp); });
+    inp.addEventListener('input', function () { lugar(inp); }); lugar(inp); }
+  var q = 0; function todos() { q = 0; document.querySelectorAll('input[type=search]').forEach(function (x) { liga(x); lugar(x); }); }
+  function pede() { if (!q) q = requestAnimationFrame(todos); }
+  function comeca() { todos(); new MutationObserver(pede).observe(document.documentElement, { childList: true, subtree: true }); addEventListener('resize', pede); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', comeca); else comeca();
 })();
 
 // "Quero ajudar a divulgar" (administrador, 16/12/2026): a pessoa escolhe o post do feed (carrossel de 3 imagens), o story ou o WhatsApp.
@@ -2275,7 +2298,7 @@ window.CVH_DOCX = (() => {
       }
       el.__z = Z; ab.classList.toggle('lat-rola', Z.rola); if (Z.rola) por(ab, '--lat-l', Z.linha + 'px');
     }
-    if (Z.alta) { livre = Math.max(livre, n * Z.linha + g); ab.style.setProperty('top', Math.min(0, Math.round(R.alt - livre - 8)) + 'px', 'important'); } else if (ab.style.top) ab.style.removeProperty('top');
+    if (Z.alta) { livre = Math.max(livre, n * Z.linha + g); ab.style.setProperty('top', Math.min(R.topo || 0, Math.round(R.alt - livre - 8)) + 'px', 'important'); } else if (ab.style.top) ab.style.removeProperty('top');
     var alturaAbas = function () { por(ab, '--lat-a', (Z.rola ? Math.max(200, Math.min(el.offsetHeight || livre, R.alt - Math.max(4, R.base - R.pos()) - 6)) : livre) + 'px'); };
     alturaAbas(); if (Z.rola) por(ab, '--lat-a', livre + 'px');
     var h = Z.rola ? Z.linha : (livre - g) / n, y = k * (h + 4);
@@ -2285,7 +2308,7 @@ window.CVH_DOCX = (() => {
       y = Math.max(0, y - ab.scrollTop); if (R.pos() > 0) alturaAbas();
     }
     // conteúdo na altura da aba aberta; quem está escrevendo não vê a tela pular
-    var ch = c.offsetHeight, H = Math.max(livre, ch + 2 * M), t = Math.max(M, Math.min((Z.alta ? Math.min(H, Math.max(260, R.livre)) : H) - ch - M, y + h / 2 - ch / 2)), foco = document.activeElement;
+    var ch = c.offsetHeight, H = Math.max(livre, ch + 2 * M), t = Math.max(M, Math.min((Z.alta ? Math.min(H, Math.max(260, R.livre)) : H) - ch - M, y + h / 2 - ch / 2)), foco = document.activeElement; if (el.closest('[data-lattopo]')) t = M;
     if (el.__t != null && (el.__l === livre || c.contains(foco)) && (k0 == null || k0 === k) && [].some.call(c.querySelectorAll('input,textarea,select'), function (x) { return x.offsetParent !== null; })) t = Math.max(M, Math.min(el.__t, H - ch - M));
     el.__t = t; el.__l = livre; por(el, '--lat-h', H + 'px'); por(pg, '--lat-t', Math.round(t) + 'px');
     // pattern: no espaço que sobra, em cima e embaixo; onde a aba aberta encosta na borda, só a marca no canto, para o branco dela emendar na página
@@ -2564,7 +2587,7 @@ window.CVH_DOCX = (() => {
 })();
 
 </script>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20270101010708">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Termo de consentimento · DEA+"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F7F5F2"><link rel="apple-touch-icon" href="painel-180.png"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="painel-escuro-192.png?v=2"><link rel="icon" type="image/png" href="painel-192.png?v=2"><link rel="manifest" href="painel.webmanifest?v=20270101023357">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Termo de consentimento · DEA+</title>
 <style>

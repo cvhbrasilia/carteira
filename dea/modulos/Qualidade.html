@@ -738,7 +738,7 @@ function telaMicroFoto() {
   // ordem pelo número da doação (600, 601, 602...), não pela ordem em que foram feitas (administrador, 18/12/2026)
   const numColeta = (c) => { const m = /^\s*(\d+)/.exec(String(c || "")); return m ? +m[1] : 1e9; };
   const T = MFV.slice().sort((a, b) => numColeta(a.coleta) - numColeta(b.coleta) || String(a.coleta).localeCompare(String(b.coleta)) || String(a.criado).localeCompare(String(b.criado)));
-  const nC = T.filter((x) => x.especie !== "gato").length, nG = T.filter((x) => x.especie === "gato").length, esp = S.mfvEsp || "";
+  const nC = T.filter((x) => x.especie !== "gato").length, nG = T.filter((x) => x.especie === "gato").length, esp = S.mfvEsp == null ? S.esp : S.mfvEsp;
   const L = esp ? T.filter((x) => (x.especie === "gato" ? "gato" : "cao") === esp) : T, n = L.length;
   const chips = '<div class="mfv-esp">' + [["", "Todos", T.length], ["cao", "Cães", nC], ["gato", "Gatos", nG]].map(([k, t, q]) => `<button data-a="mfvEsp" data-v="${k}" class="${esp === k ? "on" : ""}">${t} (${q})</button>`).join("") + "</div>";
   const bloco = (t, e) => { if (!e) return ""; const l = (k, v) => '<span style="color:#6B526A">' + k + '</span><b style="text-align:right;white-space:nowrap">' + v + "</b>";
@@ -1330,6 +1330,16 @@ function resultadoEx(bs) {
     pts.slice().sort((a, b) => S.ex.ordem === "antiga" ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data)).map((p) => `<tr class="cl" data-a="bolsa" data-v="${esc(p.bolsa)}"><td><b>${esc(p.bolsa)}</b></td><td>${br(p.data)}</td><td class="${confEx(X.id, p.x)}">${X.tipo === "num" ? fmt(p.x, 2) : X.tipo === "data" ? br(p.x) : esc(X.id === "mes" ? mesTxt(p.x) : p.x)}</td>${Y ? `<td class="${confEx(Y.id, p.y)}">${Y.tipo === "num" ? fmt(p.y, 2) : esc(p.y)}</td>` : ""}${G ? `<td>${esc(p.g == null ? "–" : G.id === "mes" ? mesTxt(p.g) : p.g)}</td>` : ""}</tr>`).join("") + "</table></div>";
   return cartao(Y ? esc(X.nome) + " × " + esc(Y.nome) : esc(X.nome), "", graf + lg + resumo, '<button class="info" data-a="excsv">Baixar planilha</button>') + cartao("Bolsas do gráfico", "Toque numa linha para abrir a bolsa.", tabela);
 }
+// estudo do micro-Ht pela foto inteiro: resumo, amostras e gráficos, com as amostras que estão na tela (todos, cães ou gatos)
+function mfvPlanilha() {
+  const esp = S.mfvEsp == null ? S.esp : S.mfvEsp, nc = (c) => { const m = /^\s*(\d+)/.exec(String(c || "")); return m ? +m[1] : 1e9; };
+  const L = (MFV || []).filter((x) => !esp || (x.especie === "gato" ? "gato" : "cao") === esp).sort((a, b) => nc(a.coleta) - nc(b.coleta) || String(a.criado).localeCompare(String(b.criado))); if (!L.length) return toast("Nenhuma amostra.");
+  const A = mfvEst(L, "foto"), B = mfvEst(L, "ia"), r = (v) => v == null ? "" : Math.round(v * 10) / 10, lin = (t, f) => [t, A ? f(A) : "", B ? f(B) : ""], dif = (x, k) => x[k] == null || x.regua == null ? "" : r(x[k] - x.regua);
+  const linhas = [["Resumo"], ["Medida", "Foto (marcas conferidas)", "Marcas automáticas"], lin("Amostras", (e) => e.n), lin("Diferença média (pontos)", (e) => mfvF1(e.m)), lin("Desvio padrão das diferenças", (e) => fmt(e.sd, 2)), lin("Limites de concordância (±1,96 DP)", (e) => mfvF1(e.li) + " a " + mfvF1(e.ls)), lin("Maior diferença (pontos)", (e) => fmt(e.max, 1)), lin("Até 1 ponto do escalímetro", (e) => e.d1 + " de " + e.n), lin("Até 2 pontos do escalímetro", (e) => e.d2 + " de " + e.n), lin("Coeficiente de concordância de Lin", (e) => e.ccc == null ? "" : fmt(e.ccc, 3)), [], ["Amostras"],
+    ["Data", "Coleta", "Espécie", "Escalímetro (%)", "Foto (%)", "Diferença da foto", "Automática (%)", "Diferença da automática", "Por"]].concat(L.map((x) => [br(String(x.criado).slice(0, 10)), x.coleta, ESP_MFV[x.especie] || "", x.regua == null ? "" : x.regua, x.foto == null ? "" : x.foto, dif(x, "foto"), x.ia == null ? "" : x.ia, dif(x, "ia"), x.por || ""]));
+  const svg = (h) => (/<svg[\s\S]*?<\/svg>/.exec(h) || [""])[0], G = L.length < 2 ? [] : [["Concordância com o escalímetro", grafMfvDisp(L)], ["Bland-Altman · foto (marcas conferidas)", grafBA(L, "foto", "#7E287F")], ["Bland-Altman · marcas automáticas", grafBA(L, "ia", "#BFB6AD")]].map(([t, h]) => ({ t, svg: svg(h) })).filter((g) => g.svg);
+  ponte("verPlanilha", "Validação do micro-Ht pela foto" + (esp ? (esp === "gato" ? " · gatos" : " · cães") : ""), linhas, { graficos: G }).catch((e) => toast(e.message, 6000));
+}
 function csvEx() {
   const E = S.ex, X = VAR[E.x], Y = VAR[E.y], G = VAR[E.g], todas = [...new Set(regsP().map((r) => r.bolsa))].filter((b) => !E.fora[b] && (!E.meses.length || E.meses.includes(dataColeta(b).slice(0, 7))));
   const c = (v) => v == null ? "" : typeof v === "number" ? String(v).replace(".", ",") : '"' + String(v).replace(/"/g, '""') + '"';
@@ -1538,7 +1548,7 @@ document.addEventListener("click", (ev) => {
   // somente leitura: nada que grave ou mexa nos dados do banco
   if (RO && ["novo", "params", "salvarparams", "salvar", "salvarnovo", "salvarlote", "apagar", "pdfs", "pdfsArq", "pdfsRecebidos", "flFoto", "flSalvar", "flArq", "flMicro", "flOp", "padrao", "nr", "cel", "concluida", "microft", "lotegrupo", "voltalote", "procyte", "plgoogle", "verpdf", "SAG", "mfvEsc", "mfvEscX", "mfvx"].includes(a)) return toast("Controle de qualidade de outro banco: somente leitura.");
   if (a === "aba") { S.aba = v; pintar(); window.scrollTo(0, 0); }
-  else if (a === "esp") { S.esp = v; try { localStorage.setItem("cvh_cq_esp", v); } catch (_) {} pintar(); }
+  else if (a === "esp") { S.esp = v; S.mfvEsp = v; try { localStorage.setItem("cvh_cq_esp", v); } catch (_) {} pintar(); }
   else if (a === "espSet") { espDefinir(b.dataset.b, v, b); }
   if (a === "flSalvar") return salvarFalta(b);
   if (a === "flArq") return arquivarFalta(b);
@@ -1575,14 +1585,13 @@ document.addEventListener("click", (ev) => {
   else if (a === "exmes") { if (!v) S.ex.meses = []; else S.ex.meses = S.ex.meses.includes(v) ? S.ex.meses.filter((m) => m !== v) : S.ex.meses.concat(v); pintarAba(); }
   else if (a === "exbol") { if (v === "*") { const t = [...new Set(regsP().map((r) => r.bolsa))]; S.ex.fora = Object.keys(S.ex.fora).length ? {} : Object.fromEntries(t.map((b) => [b, 1])); } else if (S.ex.fora[v]) delete S.ex.fora[v]; else S.ex.fora[v] = 1; const d = document.querySelector(".ex-bol"); const ab = d && d.open; pintarAba(); const d2 = document.querySelector(".ex-bol"); if (d2 && ab) d2.open = true; }
   else if (a === "excsv") csvEx();
-  else if (a === "mfvEsp") { S.mfvEsp = v; pintarAba(); }
+  else if (a === "mfvEsp") { S.mfvEsp = v; if (v && v !== S.esp) { S.esp = v; try { localStorage.setItem("cvh_cq_esp", v); } catch (_) {} pintar(); } else pintarAba(); }
   else if (a === "mfvEsc") mfvEscolher(v);
   else if (a === "mfvEscCrop") mfvRecortarEscal(v);
   else if (a === "mfvEscX") { if (!confirm("Tirar a foto do escalímetro desta amostra?")) return; ponte("est", "estMicroValEscal", v, "").then(() => { delete MFVF[v + "|escal"]; MFV = null; pintarAba(); }).catch((e) => alert(e.message)); }
   else if (a === "mfvVer") { const F = MFVF[v]; if (F) mfvSvg(F).then((h) => abrirGaveta(v.split("|")[1] === "escal" ? "Foto do escalímetro" : "Capilar com as marcas", '<div class="mfv-grande">' + h + "</div>")); }
   else if (a === "mfvx") { if (!confirm("Tirar esta amostra da validação?")) return; ponte("est", "estMicroValExcluir", v).then(() => { MFV = null; pintarAba(); }).catch((e) => alert(e.message)); }
-  else if (a === "mfvcsv") { const L = MFV || [], c = (x) => x == null ? "" : String(x).replace(".", ","), lin = ["Data;Coleta;Espécie;Escalímetro (%);Foto (%);Diferença foto;Automática (%);Diferença automática;Por;Foto do capilar;Foto do escalímetro"].concat(L.map((x) => [String(x.criado).slice(0, 10), x.coleta, ESP_MFV[x.especie] || "", c(x.regua), c(x.foto), x.foto == null || x.regua == null ? "" : c(Math.round((x.foto - x.regua) * 10) / 10), c(x.ia), x.ia == null || x.regua == null ? "" : c(Math.round((x.ia - x.regua) * 10) / 10), x.por, x.capilarUrl ? "sim" : "", x.escalUrl ? "sim" : ""].join(";")));
-    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["\ufeff" + lin.join("\n")], { type: "text/csv" })); el.download = "validacao-micro-ht-pela-foto.csv"; document.body.appendChild(el); el.click(); el.remove(); }
+  else if (a === "mfvcsv") mfvPlanilha();
   else if (a === "pl") { S.pl = v; pintarAba(); }
   else if (a === "plgoogle") exportarPl(false, b);
   else if (a === "plxlsx") exportarPl(true, b);
@@ -1630,6 +1639,12 @@ iniciar();
   function ver(x, nome, url) { var w = painel(); if (w) Promise.resolve(w.CVH_PONTE('verArquivo', [x, nome])).catch(function () { if (url) location.href = url; }); }
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest && ev.target.closest('a[href]'), w; if (!a || !(w = painel())) return;
+    // planilha montada num módulo: abre no painel, em folhas, com Excel e PDF (administrador, 31/12/2026)
+    if (w !== window && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.(csv|xlsx)$/i.test(a.download)) {
+      var nomeP = a.download, urlP = a.href; ev.preventDefault();
+      fetch(urlP).then(function (r) { return /csv$/i.test(nomeP) ? r.text() : r.arrayBuffer(); }).then(function (d) { return w.CVH_PONTE('verPlanilha', [nomeP, d]); }).catch(function () { window.open(urlP, '_blank'); });
+      return;
+    }
     // PDF montado na hora e baixado por código (só no iPhone; no Android o download funciona)
     if (ios && a.hasAttribute('download') && /^blob:/.test(a.href) && /\.pdf$/i.test(a.download)) {
       var nome = a.download, url = a.href; ev.preventDefault();
@@ -1730,9 +1745,11 @@ iniciar();
     // dentro de um módulo (moldura) ou de um painel que rola, o alto é o começo dele, não o da tela
     alvo = Math.max(alvo, off + (doc ? 0 : r.getBoundingClientRect().top) + 8);
     // cabeçalho preso no alto (título da folha, barra do módulo): o campo para logo abaixo dele
-    try { var e = document.elementFromPoint(b.left + b.width / 2, alvo - off + 2);
-      for (var p = e; p && p !== r && p !== document.body && p !== document.documentElement; p = p.parentElement) { var ps = getComputedStyle(p).position;
-        if ((ps === 'fixed' || ps === 'sticky') && !p.contains(foco)) { alvo = Math.max(alvo, off + p.getBoundingClientRect().bottom + 8); break; } } } catch (e2) {}
+    try { var px = b.left + b.width / 2, py = alvo - off + 2;
+      // olha tudo o que está naquele ponto, não só o de cima: um aviso passageiro por cima escondia a barra presa
+      document.elementsFromPoint(px, py).forEach(function (e) { if (!e.closest || e.closest('.toast')) return;
+        for (var p = e; p && p !== r && p !== document.body && p !== document.documentElement; p = p.parentElement) { var ps = getComputedStyle(p).position;
+          if ((ps === 'fixed' || ps === 'sticky') && !p.contains(foco) && p.getBoundingClientRect().height < alt * 0.4) { alvo = Math.max(alvo, off + p.getBoundingClientRect().bottom + 8); break; } } }); } catch (e2) {}
     var delta = off + b.top - alvo; if (Math.abs(delta) < 5) return;
     if (doc) window.scrollBy(0, delta); else r.scrollTop += delta;
   }
@@ -1777,6 +1794,21 @@ iniciar();
   var kbAntes = 0, rq = 0;
   vv.addEventListener('scroll', function () { if (!foco || rq) return; rq = requestAnimationFrame(function () { rq = 0; if (foco && document.contains(foco) && folhaCurta(rolador(foco))) ajustar(); }); });
   vv.addEventListener('resize', function () { if (!foco) return; var kb = alturaTeclado(); if (Math.abs(kb - kbAntes) < 60) return; kbAntes = kb; agendar(); });
+})();
+
+// × para apagar a pesquisa de uma vez, em todo campo de busca (administrador, 31/12/2026)
+(function () {
+  var st = document.createElement('style'); st.textContent = 'input[type=search]::-webkit-search-cancel-button{display:none;-webkit-appearance:none}.bx-x{position:absolute;width:40px;height:40px;margin:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:3;min-height:0!important}.bx-x i{width:24px;height:24px;border-radius:50%;background:#BFB6AD;color:#fff;font:700 15px/24px sans-serif;text-align:center}.bx-x[hidden]{display:none!important}';
+  (document.head || document.documentElement).appendChild(st);
+  function lugar(inp) { var b = inp.__bx; if (!b) return; var on = !!inp.value && inp.offsetParent !== null && !inp.disabled; b.hidden = !on; inp.style.paddingRight = on ? '46px' : ''; if (!on) return; b.style.left = (inp.offsetLeft + inp.offsetWidth - 44) + 'px'; b.style.top = (inp.offsetTop + (inp.offsetHeight - 40) / 2) + 'px'; }
+  function liga(inp) { if (inp.__bx || !inp.parentElement || inp.hasAttribute('data-semx') || inp.parentElement.querySelector('.nv-bx')) return; var p = inp.parentElement; if (getComputedStyle(p).position === 'static') p.style.position = 'relative';
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'bx-x'; b.setAttribute('aria-label', 'Apagar a pesquisa'); b.innerHTML = '<i>×</i>'; b.hidden = true; inp.__bx = b; inp.after(b);
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); lugar(inp); });
+    inp.addEventListener('input', function () { lugar(inp); }); lugar(inp); }
+  var q = 0; function todos() { q = 0; document.querySelectorAll('input[type=search]').forEach(function (x) { liga(x); lugar(x); }); }
+  function pede() { if (!q) q = requestAnimationFrame(todos); }
+  function comeca() { todos(); new MutationObserver(pede).observe(document.documentElement, { childList: true, subtree: true }); addEventListener('resize', pede); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', comeca); else comeca();
 })();
 
 // "Quero ajudar a divulgar" (administrador, 16/12/2026): a pessoa escolhe o post do feed (carrossel de 3 imagens), o story ou o WhatsApp.
@@ -3797,7 +3829,7 @@ window.CVH_DOCX = (() => {
       }
       el.__z = Z; ab.classList.toggle('lat-rola', Z.rola); if (Z.rola) por(ab, '--lat-l', Z.linha + 'px');
     }
-    if (Z.alta) { livre = Math.max(livre, n * Z.linha + g); ab.style.setProperty('top', Math.min(0, Math.round(R.alt - livre - 8)) + 'px', 'important'); } else if (ab.style.top) ab.style.removeProperty('top');
+    if (Z.alta) { livre = Math.max(livre, n * Z.linha + g); ab.style.setProperty('top', Math.min(R.topo || 0, Math.round(R.alt - livre - 8)) + 'px', 'important'); } else if (ab.style.top) ab.style.removeProperty('top');
     var alturaAbas = function () { por(ab, '--lat-a', (Z.rola ? Math.max(200, Math.min(el.offsetHeight || livre, R.alt - Math.max(4, R.base - R.pos()) - 6)) : livre) + 'px'); };
     alturaAbas(); if (Z.rola) por(ab, '--lat-a', livre + 'px');
     var h = Z.rola ? Z.linha : (livre - g) / n, y = k * (h + 4);
@@ -3807,7 +3839,7 @@ window.CVH_DOCX = (() => {
       y = Math.max(0, y - ab.scrollTop); if (R.pos() > 0) alturaAbas();
     }
     // conteúdo na altura da aba aberta; quem está escrevendo não vê a tela pular
-    var ch = c.offsetHeight, H = Math.max(livre, ch + 2 * M), t = Math.max(M, Math.min((Z.alta ? Math.min(H, Math.max(260, R.livre)) : H) - ch - M, y + h / 2 - ch / 2)), foco = document.activeElement;
+    var ch = c.offsetHeight, H = Math.max(livre, ch + 2 * M), t = Math.max(M, Math.min((Z.alta ? Math.min(H, Math.max(260, R.livre)) : H) - ch - M, y + h / 2 - ch / 2)), foco = document.activeElement; if (el.closest('[data-lattopo]')) t = M;
     if (el.__t != null && (el.__l === livre || c.contains(foco)) && (k0 == null || k0 === k) && [].some.call(c.querySelectorAll('input,textarea,select'), function (x) { return x.offsetParent !== null; })) t = Math.max(M, Math.min(el.__t, H - ch - M));
     el.__t = t; el.__l = livre; por(el, '--lat-h', H + 'px'); por(pg, '--lat-t', Math.round(t) + 'px');
     // pattern: no espaço que sobra, em cima e embaixo; onde a aba aberta encosta na borda, só a marca no canto, para o branco dela emendar na página
