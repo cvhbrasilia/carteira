@@ -349,7 +349,8 @@ function espBolsa(b) {
   const sg = sagDe(b), d = doacaoDe(b), e = (sg && sg.especie) || (d && d.especie) || "";
   if (/gat|fel/i.test(e)) return "gato"; if (e) return "cao";
   if (regsDa(b).some((r) => /^CHF[_ -]/i.test(String((r.dados || {}).arquivo || "")))) return "gato";
-  return "conferir";
+  // doação de antes do painel: a espécie vem do cadastro do HemoPlus, pelo número
+  return (S.espNum || {})[String(b).replace(/\D/g, "").replace(/^0+/, "")] || "conferir";
 }
 const daEsp = (r) => espBolsa(r.bolsa) === S.esp;
 const regsP = () => S.regs.filter((r) => noPeriodo(r.data) && daEsp(r));
@@ -569,20 +570,19 @@ const statusA = (a) => !a ? '<span class="st nd">não avaliado</span>' : a.ok ==
 function confComp(lista, comps) { let n = 0, ok = 0; ITENS.filter((i) => i.comp.some((c) => comps.includes(c))).forEach((i) => { const c = conformidade(lista.filter((r) => comps.includes(r.componente)), i.id); n += c.n; ok += c.ok; }); return { n, ok, pct: n ? 100 * ok / n : null }; }
 
 // tempo de processamento (administrador, 07/12/2026): da coleta até o CH pronto e até o PFC no congelador. Ideal até 6 h (crio), limite de 8 h (PFC).
-// Começou em 07/12/2026; as coletas anteriores não têm esse registro
 function telaTempo() {
   // o plasma tem que estar congelado até 8 h depois da coleta; no freezer de −30 °C o congelamento leva cerca de 2 h,
   // então o PFC precisa entrar no congelador até 6 h (Patrícia e administrador, 07/12/2026)
   const CONG = 120, LIM = 480, ALVO = LIM - CONG;
-  const L = (CTX.prodTempos || []).filter((p) => p.coletaEm).sort((a, b) => String(b.coletaEm).localeCompare(String(a.coletaEm)));
-  const mn = (a, b) => a && b ? Math.round((new Date(b) - new Date(a)) / 6e4) : null, txt = (m) => m == null ? "–" : m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min" : m + " min";
+  const L = (CTX.prodTempos || []).filter((p) => p.coletaEm && noPeriodo(new Date(p.coletaEm).toLocaleDateString("sv-SE")) && espBolsa(p.coleta) === S.esp).sort((a, b) => String(b.coletaEm).localeCompare(String(a.coletaEm)));
+  const mn = (a, b) => a && b ? Math.round((new Date(b) - new Date(a)) / 6e4) : null, txt = (m) => m == null ? "–" : m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min" : m + " min", cur = (m) => m == null ? "–" : Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0");
   const fims = L.map((p) => mn(p.coletaEm, p.fimEm)).filter((m) => m != null), chs = L.map((p) => mn(p.coletaEm, p.chEm)).filter((m) => m != null);
   const med = (a) => a.length ? Math.round(a.reduce((t, x) => t + x, 0) / a.length) : null, dentro = fims.filter((m) => m <= ALVO).length;
   const resumo = fims.length ? '<div class="g4" style="margin-bottom:12px"><div class="kpi">' + anel(Math.round(dentro / fims.length * 100), 66) + '<span class="tx"><b>Plasma dentro do tempo</b><span>' + dentro + " de " + fims.length + (fims.length === 1 ? " coleta" : " coletas") + " com o PFC no congelador até 6 h (congelado até 8 h)</span></span></div></div>" +
-    '<p class="sub">Média da coleta até o PFC no congelador ' + txt(med(fims)) + (chs.length ? " · até o CH pronto " + txt(med(chs)) : "") + "</p>" : "";
-  return cartao("Tempo de processamento", "Contado da coleta (fim da doação na ficha). O plasma tem que estar congelado até 8 h depois da coleta; no freezer de −30 °C o congelamento leva cerca de 2 h, então o PFC precisa entrar no congelador até 6 h. O registro começou em 07/12/2026.",
-    resumo + (L.length ? '<div class="tab-sc"><table class="tab"><thead><tr><th>Coleta</th><th>Data</th><th>CH pronto</th><th>PFC no congelador</th><th>Congelado (cerca de)</th></tr></thead><tbody>' + L.map((p) => { const c = mn(p.coletaEm, p.chEm), f = mn(p.coletaEm, p.fimEm);
-      return "<tr><td>" + esc(p.coleta) + "</td><td>" + esc(new Date(p.coletaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) + "</td><td>" + txt(c) + "</td><td>" + (f == null ? (p.etapa === "concluida" ? "–" : "em processamento") : txt(f)) + '</td><td>' + (f == null ? "–" : '<span class="st ' + (f <= ALVO ? "ok" : "no") + '">' + txt(f + CONG) + (f <= ALVO ? " ✓" : " · acima de 8 h") + "</span>") + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="vazio">Ainda não há coleta com o tempo registrado. Ele passa a ser contado nas produções feitas a partir de agora.</div>'));
+    '<p class="sub">Média até o PFC no congelador ' + txt(med(fims)) + (chs.length ? " · até o CH pronto " + txt(med(chs)) : "") + "</p>" : "";
+  return cartao("Tempo de processamento", "Contado do fim da triagem na ficha, poucos minutos antes da doação. O plasma tem que estar congelado até 8 h depois da coleta; no freezer de −30 °C o congelamento leva cerca de 2 h, então o PFC precisa entrar no congelador até 6 h.",
+    resumo + (L.length ? '<div class="tab-sc"><table class="tab"><thead><tr><th>Coleta</th><th>Fim da triagem</th><th>CH pronto</th><th>PFC no congelador</th><th>Congelado (cerca de)</th></tr></thead><tbody>' + L.map((p) => { const c = mn(p.coletaEm, p.chEm), f = mn(p.coletaEm, p.fimEm);
+      return "<tr><td>" + esc(p.coleta) + "</td><td>" + esc(new Date(p.coletaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) + "</td><td>" + cur(c) + "</td><td>" + (f == null ? (p.etapa === "concluida" ? "–" : "em processamento") : cur(f)) + '</td><td>' + (f == null ? "–" : '<span class="st ' + (f <= ALVO ? "ok" : "no") + '">' + cur(f + CONG) + (f <= ALVO ? " ✓" : " · acima de 8 h") + "</span>") + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="vazio">Nenhuma coleta com o tempo registrado neste período.</div>'));
 }
 function telaGeral() {
   const L = regsP(); if (!S.regs.length) return '<div class="cx vazio">Nenhuma análise ainda. Os PDFs do ProCyte que chegam da IDEXX entram sozinhos.</div>';
@@ -904,26 +904,6 @@ function comentariosHtml(b) {
   return L.length ? `<h3>Comentários da diretoria da rede</h3>${lista}` : "";
 }
 function abrirComentarios() { abrirGaveta(RO ? "Comentário geral" : "Comentários da diretoria da rede", RO ? comentariosHtml("") : (comentariosHtml(null) || '<p class="nota">Nenhum comentário da diretoria da rede.</p>')); }
-// bolsas "a conferir" lidas antes de o painel guardar a espécie (DEA+, 224 bolsas em 16/12/2026): abre de novo os PDFs recebidos da IDEXX e lê a espécie
-let ESP_LENDO = false;
-async function especieDosPdfs(manual) {
-  if (RO || ESP_LENDO) return; const alvo = {};
-  S.regs.forEach((r) => { if (espBolsa(r.bolsa) === "conferir" && r.dados && r.dados.arquivo) (alvo[r.bolsa] = alvo[r.bolsa] || []).push(r); });
-  const bolsas = Object.keys(alvo); if (!bolsas.length) { if (manual) toast("Nenhuma bolsa a conferir com PDF da IDEXX."); return; }
-  ESP_LENDO = true; let L = []; try { L = await ponte("labTodosQc"); } catch (_) { ESP_LENDO = false; return; }
-  const porNome = {}; L.forEach((x) => { if (x.nome && x.arquivoId) porNome[x.nome] = x.arquivoId; });
-  const lista = []; let k = 0;
-  for (const b of bolsas) { k++; if (k % 5 === 1) toast("Lendo a espécie nos PDFs: " + k + " de " + bolsas.length + "…", 4000);
-    let esp = "";
-    for (const r of alvo[b]) { const id = porNome[r.dados.arquivo]; if (!id) continue;
-      try { const x = await ponte("arquivoLab", id), u8 = Uint8Array.from(atob(x.base64), (c) => c.charCodeAt(0)), t = (await Promise.race([textoPdf(u8), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 15000))])).join("\n");
-        const m = t.match(/(?:Esp[ée]cie|SPECIES):?\s*([A-Za-zÀ-ÿ]+)/i); esp = m ? (/fel|gat/i.test(m[1]) ? "gato" : /can|c[aã]o/i.test(m[1]) ? "cao" : "") : ""; if (esp) break; } catch (_) {} }
-    if (esp) regsDa(b).forEach((r) => lista.push({ id: r.id, bolsa: r.bolsa, componente: r.componente, data: r.data, dados: Object.assign({}, r.dados, { especie: esp }) }));
-  }
-  let n = 0; for (let i = 0; i < lista.length; i += 25) { try { const rs = await qc("qcSalvarLote", lista.slice(i, i + 25)); rs.forEach((r) => { const j = S.regs.findIndex((x) => x.id === r.id); if (j >= 0) S.regs[j] = r; n++; }); } catch (e) { toast(e.message, 6000); break; } }
-  ESP_LENDO = false; const falta = new Set(S.regs.filter((r) => espBolsa(r.bolsa) === "conferir").map((r) => r.bolsa)).size;
-  toast("Espécie lida nos PDFs: " + new Set(lista.map((x) => x.bolsa)).size + " bolsas. " + (falta ? falta + " continuam a conferir." : "Nenhuma ficou a conferir."), 8000); pintar();
-}
 async function espDefinir(b, e, bt) {
   if (RO || !b || !["cao", "gato"].includes(e)) return; if (bt) bt.disabled = true;
   try { for (const r of regsDa(b)) { const n = await qc("qcSalvar", { id: r.id, bolsa: r.bolsa, componente: r.componente, data: r.data, dados: Object.assign({}, r.dados, { especie: e }) }); const j = S.regs.findIndex((x) => x.id === n.id); if (j >= 0) S.regs[j] = n; }
@@ -1072,7 +1052,10 @@ function sugerirTipo(h) { const ht = h.HCT, p = h.PLQ; if (ht != null && ht < 2)
 async function pdfsRecebidos(bt, auto) {
   if (bt) bt.disabled = true;
   try {
-    const L = await ponte("labQualidade");
+    let L = await ponte("labQualidade");
+    // o PDF que já foi lido e espera conferência não é lido de novo a cada entrada na tela (administrador, 01/01/2027); pelo botão Recebidos da IDEXX, lê todos
+    const LK = "cvh_cq_lidos"; let lidos = []; try { lidos = JSON.parse(localStorage.getItem(LK) || "[]"); } catch (_) {}
+    if (auto) L = L.filter((x) => !lidos.includes(x.labId));
     if (!L.length) { if (!auto) toast("Nenhum PDF novo da IDEXX para o controle de qualidade."); return; }
     const fs = [];
     for (let k = 0; k < L.length; k++) {
@@ -1080,6 +1063,7 @@ async function pdfsRecebidos(bt, auto) {
       try { const r = await ponte("arquivoLab", L[k].arquivoId), u8 = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)); const f = new File([u8], L[k].nome || r.nome || "idexx.pdf", { type: "application/pdf" }); f.labId = L[k].labId; fs.push(f); } catch (_) {}
     }
     if (fs.length) await lerArquivos(fs);
+    try { localStorage.setItem(LK, JSON.stringify([...new Set(lidos.concat(fs.map((f) => f.labId)))].slice(-600))); } catch (_) {}
     // os que já estavam no sistema saem da lista de recebidos
     const ja = LOTE.filter((o) => o.grupo === "ja" && o.file && o.file.labId).map((o) => o.file.labId); if (ja.length) ponte("labFeito", ja).catch(() => {});
     if (auto) {
@@ -1615,7 +1599,7 @@ async function iniciar() {
     S.P = r.params; S.padrao = r.padrao; S.regs = r.registros; S.sag = r.sag; S.sagP = r.sagParams; S.sagPG = r.sagParamsGato || Object.assign({}, r.sagParams, { tara: 24.6 }); S.admin = !!r.podeAjustar || S.admin;
     pintar();
     // PDFs de bolsas que chegaram da pasta da IDEXX entram sozinhos (sem laudo da DEA+); só o que precisa de conferência fica para você
-    if (!RO && !SO_FALTA) pdfsRecebidos(null, true).catch(() => {}).then(() => especieDosPdfs(false)).catch(() => {});
+    if (!RO && !SO_FALTA) { pdfsRecebidos(null, true).catch(() => {}); ponte("especieNumeros").then((m) => { if (m && Object.keys(m).length) { S.espNum = m; if (!$("#gaveta").classList.contains("on")) pintar(); } }).catch(() => {}); }
     // comentários da diretoria da rede: quem comenta vê os próprios; o administrador do banco vê os que recebeu
     S.coms = RO ? (CTX.rede.comentarios || []) : SO_FALTA ? [] : await qc("qcComentarios").catch(() => []);
     if (!RO && S.coms.length) pintar();
