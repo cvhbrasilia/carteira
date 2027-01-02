@@ -4825,7 +4825,9 @@ function aplicarPedido(p) {
   if (k === "requisicao" && p.req) { estado.t.linhas = p.req.linhas || []; estado.t.solicitante = p.req.solicitante || null; if (p.req.assinatura) estado.fotos.assSol = p.req.assinatura; estado.exame.data = p.req.data || estado.exame.data; estado.exame.hora = p.req.hora || ""; }
   if (k === "compat" && p.htReceptor && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = p.htReceptor;
   notaTipagemExterna(p); notaAlicotagem(p);
-  if (k === "compat" && (p.provas || []).length && false) estado.t.provas = p.provas.map((x) => Object.assign({ bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }, { bolsa: x.bolsa || "", doador: x.doador || "" }, x.maior ? { maior: x.maior } : {}));
+  // bolsa reservada para o atendimento (desde o orçamento) já vem na prova, com o segmento quando o estoque tem (administrador, 02/01/2027: "já estava selecionada desde o orçamento",
+  // e o laudo abria com o número da doação em branco; a linha estava desligada com um "&& false"). Prova com doador de fora (só exames) não tem bolsa do estoque.
+  if (k === "compat" && !p.compatExt && (p.provas || []).some((x) => x && x.doador)) estado.t.provas = p.provas.filter((x) => x && x.doador).map((x) => Object.assign({ bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }, { bolsa: x.bolsa || "", doador: x.doador || "", unidade: x.unidade || "" }, x.maior ? { maior: x.maior } : {}));
   // tipagem do receptor lançada no HemoPlusVet (DEA 1, DAL, grupos A, B e AB): já vem marcada, falta conferir e pôr as fotos
   const tp = tipAtual(); if (tp && (p.tipagemHP || []).length) { const R = {}; p.tipagemHP.forEach((x) => { R[semAc(x.exame)] = /posit/i.test(x.resultado) ? "Positivo" : /negat/i.test(x.resultado) ? "Negativo" : ""; });
     if (tp.dea1) { tp.dea1.on = !!R["dea 1"]; if (R["dea 1"]) tp.dea1.res = R["dea 1"]; } if (tp.dal) { tp.dal.on = !!R.dal; if (R.dal) tp.dal.res = R.dal; }
@@ -4984,7 +4986,7 @@ async function pintarProvasRes() {
   (sub || antes).insertAdjacentElement("beforebegin", box);
   try { if (!PROVAS_RES) PROVAS_RES = await ponte("provasReservadas"); } catch (_) { PROVAS_RES = []; }
   const em = (estado.t.provas || []).map((p) => p.doador), emU = (estado.t.provas || []).map((p) => p.unidade).filter(Boolean);
-  const usada = (x) => emU.length ? emU.includes(x.unidade) : em.includes(x.doacao);
+  const usada = (x) => emU.length ? emU.includes(x.unidade) || (x.aliquotas || []).some((q) => emU.includes(q)) : em.includes(x.doacao);
   // só as bolsas deste paciente (ou deste pedido); sem paciente preenchido, aparecem todas as separadas
   const pn = String((estado.paciente || {}).nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/)[0];
   const doPac = (x) => (estado.pedidoId && x.atendimento === estado.pedidoId) || (pn && String(x.paciente || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/)[0] === pn);
@@ -5001,7 +5003,7 @@ function trocaHtml(em) {
 }
 async function usarProva(i) {
   sairSub(); const x = (PROVAS_RES || [])[i]; if (!x || !estado.t || !Array.isArray(estado.t.provas)) return; const L = estado.t.provas;
-  { const j = L.findIndex((y) => (y.unidade && y.unidade === x.unidade) || (!y.unidade && y.doador === x.doacao)); if (j >= 0) { if (L.length > 1) L.splice(j, 1); else Object.assign(L[0], { bolsa: "", doador: "", unidade: "" }); mudou(true); return; } }
+  { const j = L.findIndex((y) => (y.unidade && (y.unidade === x.unidade || (x.aliquotas || []).includes(y.unidade))) || (!y.unidade && y.doador === x.doacao)); if (j >= 0) { if (L.length > 1) L.splice(j, 1); else Object.assign(L[0], { bolsa: "", doador: "", unidade: "" }); mudou(true); return; } }
   let p = L.find((y) => !String(y.doador || "").trim()); if (!p) { p = { bolsa: "", doador: "", maior: "Compatível", menor: "Compatível", acDoador: "Negativo" }; L.push(p); } p.doador = x.doacao; p.unidade = x.unidade; if (x.segmento && !String(p.bolsa || "").trim()) p.bolsa = x.segmento;
   if (x.atendimento) { const vazio = !String(estado.paciente.nome || "").trim(); try { const o = await ponte("pedidoParaLaudo", { id: x.atendimento, tipo: "compat" }); notaTipagemExterna(o); notaAlicotagem(o); if (o && o.htReceptor && estado.tipo === "compat" && !String(estado.t.htReceptor || "").trim()) estado.t.htReceptor = o.htReceptor; if (o && !vazio) { if (!estado.paciente.tipo && (o.paciente || {}).tipo) estado.paciente.tipo = o.paciente.tipo; } else if (o) { estado.receptor = true; estado.pedidoId = o.id; Object.assign(estado.paciente, o.paciente || {}); estado.resp.nome = o.resp || estado.resp.nome; if (!estado.exame.solicitante) { estado.exame.solicitante = o.solNome || o.solicitante || ""; if (o.solNome && !estado.exame.solicitanteCrmv) estado.exame.solicitanteCrmv = o.solCrmv || ""; } if (!estado.exame.clinica) estado.exame.clinica = o.clinica || ""; } } catch (_) {} }
   mudou(true); const st = $("#st"); if (st) { st.className = "st"; st.textContent = "Doação " + x.doacao + " na prova" + (x.paciente ? ", paciente " + x.paciente : "") + ". Confira."; }
@@ -5527,8 +5529,10 @@ function cropLigar(d) {
 // Puxar para baixo no alto da tela atualiza o app (busca a versão nova e recarrega), como nos apps do celular.
 (function () {
   if (window.__puxar || window.name === 'cvhPagina') return; window.__puxar = 1;
-  // o Chrome do Android tem o próprio "puxar para atualizar", que recarregava em qualquer arrastada: fica só o do painel
-  try { document.documentElement.style.overscrollBehaviorY = 'contain'; if (document.body) document.body.style.overscrollBehaviorY = 'contain'; } catch (_) {}
+  // o Chrome do Android tem o próprio "puxar para atualizar", que recarregava em qualquer arrastada: fica só o do painel.
+  // Só na raiz (html), NUNCA no body (02/01/2027, celular da recepção: o laudo não rolava): nos módulos o body é uma caixa de rolagem sem rolagem
+  // própria (overflow-x: hidden) e, com o contain nele, o Chrome do Android segura o gesto ali e a página não rola com o dedo. teste/rola_toque.py confere.
+  try { document.documentElement.style.overscrollBehaviorY = 'contain'; if (document.body) document.body.style.overscrollBehaviorY = ''; } catch (_) {}
   // dentro de um módulo (iframe do painel), atualiza o painel inteiro e volta ao mesmo módulo; só nos módulos de consulta,
   // nunca nos de preenchimento (ficha, laudo, receita, termo, cartão de vacina), para não perder o que está sendo digitado
   var W = window;
